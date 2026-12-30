@@ -1,4 +1,4 @@
-"""What is sent away before anything of it is read."""
+"""What is sent away before anything of it is read, and what every answer carries."""
 
 import asyncio
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import settings_for
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
@@ -161,3 +162,35 @@ def test_broken_json_gets_a_stranger_nowhere(stranger: TestClient, owner: TestCl
     headers = {"Content-Type": "application/json"}
     assert stranger.post("/api/people", content=b"{", headers=headers).status_code == 401
     assert owner.post("/api/people", content=b"{", headers=headers).status_code == 422
+
+
+# Headers
+
+
+@pytest.mark.parametrize("address", ["/", "/people", "/api/session", "/api/people", "/api/no"])
+def test_every_answer_has_safe_headers(stranger: TestClient, address: str):
+    headers = stranger.get(address).headers
+    policy = headers["content-security-policy"]
+    assert "default-src 'self'" in policy
+    assert "frame-ancestors 'none'" in policy
+    assert "unsafe" not in policy
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "no-referrer"
+    assert headers.get("cache-control") == ("no-store" if "/api/" in address else None)
+
+
+def test_refusals_have_safe_headers_too(stranger: TestClient):
+    for headers in ({"Host": "evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+        answer = stranger.post("/api/login", json=OWNER, headers=headers)
+        assert answer.status_code in {400, 403}
+        assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
+
+
+def test_a_route_can_choose_its_own_headers(app: FastAPI, owner: TestClient):
+    """Pictures in full size and downloads do. Their own tests say which."""
+    own = {"Cache-Control": "private, no-cache", "Content-Security-Policy": "default-src 'none'"}
+    app.add_api_route("/api/own", lambda: JSONResponse({}, headers=own))
+    app.router.routes.insert(0, app.router.routes.pop())  # before the web interface
+    headers = owner.get("/api/own").headers
+    assert headers.get_list("cache-control") == ["private, no-cache"]
+    assert headers.get_list("content-security-policy") == ["default-src 'none'"]

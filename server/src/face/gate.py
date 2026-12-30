@@ -1,4 +1,4 @@
-"""What every request has to pass before anything of it is read.
+"""What every request has to pass before anything of it is read, and what every answer gets.
 
 FastAPI reads the whole body of a request before it asks the guard in login.py. So whoever is not
 welcome has to be sent away here.
@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -19,6 +20,33 @@ THIS_COMPUTER = ["127.0.0.1", "localhost"]
 MAX_JSON = 1024 * 1024  # bytes. The largest action, with 10,000 faces, needs a fifth of it.
 # They take a photo as it is, part by part, and have their own limit.
 TAKE_PHOTOS = {"/api/uploads", "/api/search/example"}
+
+SAFE_HEADERS = {
+    # Only the app itself. The pages show the preview of a photo from outside as a data: address.
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none';"
+    " base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+class SafeHeaders:
+    """Adds headers to every answer, unless a route has already chosen its own."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_safely(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SAFE_HEADERS.items():
+                    headers.setdefault(name, value)
+                if headers.get("content-type", "").startswith("application/json"):
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_safely)
 
 
 class Gate:
@@ -77,3 +105,4 @@ def protect(app: FastAPI, engine: Engine, settings: Settings) -> None:
         allowed_hosts=[*THIS_COMPUTER, *settings.allowed_hosts.replace(",", " ").split()],
         www_redirect=False,
     )
+    app.add_middleware(SafeHeaders)
