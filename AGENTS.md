@@ -63,6 +63,7 @@ cd web && pnpm vitest run src/App.test.tsx
 - The server tests start their own Postgres in Docker. `make check-server` runs them in four processes, and each has its own. To use another one, set `FACE_TEST_DATABASE_URL`.
 - `make check-backup` uses two copies of the app with names of their own. Never run `make backup` or `make restore` to test something: they work on the owner's library.
 - `make check-app` downloads two test browsers the first time. On Linux they also need system libraries: run `pnpm exec playwright install-deps chromium-headless-shell webkit` in `web/`.
+- On Linux, do not run `make check-app` and `make check-backup` at the same time. Chromium stops loading a page when Docker adds a network.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
 - The model comparison tool is explained in `prototype/README.md`.
 - In a sandbox that shares its folder with a Mac, set `UV_PROJECT_ENVIRONMENT=.venv-sandbox`, so the two do not overwrite each other's Python packages.
