@@ -6,6 +6,9 @@ x-limited: &limited
   cap_drop: [ALL] # none of the special rights of an administrator
   security_opt: ["no-new-privileges:true"] # and no program can get them back
   read_only: true # only volumes and the folders in "tmpfs" can be written to
+  logging: # keeps at most 30 MB. Docker's own setting has no limit.
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
 
 # The memory limits only stop a container that has gone wrong from taking everything. They reserve
 # nothing, and may be larger than the memory that Docker has. The largest photos need about 2.2 GB,

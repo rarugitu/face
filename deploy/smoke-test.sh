@@ -147,6 +147,7 @@ for name, service in settings['services'].items():
     assert set(service.get('networks', {})) == networks, f'{name} is on other networks'
     assert 'network_mode' not in service, f'{name} has a network mode'
     assert int(service['mem_limit']) > 0, f'{name} may use all memory'
+    assert service['logging']['options'].keys() == {'max-size', 'max-file'}, f'{name} logs too much'
 socket.getaddrinfo('database', 5432)
 for address in '1.1.1.1', '2606:4700:4700::1111':
     try:
