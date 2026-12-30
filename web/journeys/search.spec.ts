@@ -67,7 +67,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test("a search is opened again from its address", async ({ page }) => {
-  await page.getByRole("link", { name: text.search }).click();
+  await page.getByRole("link", { name: text.search, exact: true }).click();
   const people = page.getByRole("group", { name: text.peopleInPhoto });
   const find = people.getByLabel(text.findPerson);
   await find.fill("example");
@@ -79,7 +79,9 @@ test("a search is opened again from its address", async ({ page }) => {
   await page
     .getByLabel(text.town, { exact: true })
     .selectOption({ label: text.withPhotos("Kraków", 1) });
-  await page.getByRole("button", { name: text.searchButton }).focus();
+  await page
+    .getByRole("button", { name: text.searchButton, exact: true })
+    .focus();
   await page.keyboard.press("Enter");
   await expect(headline(page)).toHaveText(text.photosFound(1));
   await expect(page).toHaveURL(/with=\d+&from=2023-07-01&to=2023-07-01/);

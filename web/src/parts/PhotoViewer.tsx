@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type FaceDetails,
   getOriginalProblem,
@@ -46,7 +53,8 @@ function useKeys(
   dialog: { current: HTMLDialogElement | null },
   onKey: (event: KeyboardEvent) => void,
 ) {
-  useEffect(() => {
+  // Before the browser draws, so that a key never meets the photo before this one.
+  useLayoutEffect(() => {
     function listen(event: KeyboardEvent) {
       const { target } = event;
       if (event.defaultPrevented || !(target instanceof Element)) return;
