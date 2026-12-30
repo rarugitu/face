@@ -59,6 +59,8 @@ def test_no_number_in_an_address_breaks_a_route(app: FastAPI, owner: TestClient,
         ("/api/people/NUMBER/faces/remove", {"faces": [None]}),
         ("/api/folder/remove", {"ids": [None]}),
         ("/api/accounts/NUMBER/password", {"password": "a long password"}),
+        ("/api/faces/NUMBER/history/undo", {"answers": [1]}),
+        ("/api/faces/1/history/undo", {"answers": [None]}),
     ],
 )
 def test_no_number_in_a_body_breaks_a_route(

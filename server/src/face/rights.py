@@ -66,9 +66,11 @@ RIGHTS = {
     "PUT /api/people/{person_id}/picture": Who.FAMILY,
     "DELETE /api/people/{person_id}/picture": Who.FAMILY,
     "GET /api/faces/{face_id}/picture": Who.FAMILY,
+    "GET /api/faces/{face_id}/history": Who.FAMILY,
+    "POST /api/faces/{face_id}/history/undo": Who.OWN,
     "GET /api/questions": Who.FAMILY,
     "POST /api/questions/answers": Who.FAMILY,
-    "POST /api/questions/answers/{answer_id}/undo": Who.FAMILY,
+    "POST /api/questions/answers/{answer_id}/undo": Who.OWN,
 }
 
 OPEN_ROUTES = {route.split(" ")[1] for route, who in RIGHTS.items() if who is Who.ANYONE}

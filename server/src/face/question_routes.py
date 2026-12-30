@@ -1,6 +1,7 @@
 """The "Is this Anna?" screen: which doubtful faces to ask about, the answers, and undoing them.
 
-Every user may answer, because families correct people together (U6).
+Every user may answer, because families correct people together (U6). Family members can undo only
+their own answers.
 """
 
 from typing import Annotated
@@ -11,6 +12,7 @@ from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from face import matching
+from face.history_routes import check_may_undo
 from face.ids import Id
 from face.login import CurrentLogin
 from face.matching import Gone, NewAnswer
@@ -135,6 +137,7 @@ def question_routes(engine: Engine) -> APIRouter:
     @router.post("/answers/{answer_id}/undo")
     def undo(answer_id: Id, wanted: Undo, login: CurrentLogin) -> Questions:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session, session.begin():
+            check_may_undo(session, login, [answer_id])
             try:
                 face_id = matching.undo_answer(session, answer_id, login.user_id)
             except Gone:
