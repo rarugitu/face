@@ -8,7 +8,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### Prototype
 
-- [ ] **T01 Model comparison tool**
+- [x] **T01 Model comparison tool**
   - Needs: nothing
   - Build: a command in `prototype/` that takes a photo folder and an output folder, both outside the repo. It finds faces with YuNet, saves face crops for the owner to sort into one folder per person, then measures SFace and AuraFace against that sorting.
   - Done when: it reports accuracy, suggested limits for matching, time per photo and peak memory for both models, as totals only. It runs on generated or openly licensed images without the owner's help.

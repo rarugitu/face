@@ -1,0 +1,34 @@
+[project]
+name = "face-prototype"
+version = "0.1.0"
+description = "Compares face models on sorted photos (tasks T01 to T03)"
+requires-python = ">=3.14"
+dependencies = [
+    "numpy",
+    "onnxruntime",
+    "opencv-python-headless",
+    "pillow",
+    "pillow-heif",
+]
+
+[project.scripts]
+face-compare = "face_prototype.cli:main"
+
+[dependency-groups]
+dev = ["pyright[nodejs]", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "N", "PTH", "RUF", "SIM", "UP"]
+
+[tool.pyright]
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

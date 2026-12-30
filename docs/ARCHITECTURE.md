@@ -81,7 +81,7 @@ A starting point for `T05`. Names may change, but the ideas behind them should n
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels.
-6. **Describe faces.** Align each face and calculate its vector.
+6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input, but AuraFace needs values from -1 to 1. `prototype/` has working code for both.
 7. **Match.** Compare it with faces people have confirmed, using the two limits below.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).

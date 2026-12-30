@@ -37,7 +37,7 @@ Ask before you change a requirement, add a service or container, replace a techn
 
 ## Commands
 
-There is no code yet. Task `T04` sets up the project and must replace this section with the real commands for starting the app, running all checks, and running a single test.
+The model comparison tool has its own commands, in `prototype/README.md`. There is no other code yet. Task `T04` sets up the project and must replace this section with the real commands for starting the app, running all checks, and running a single test.
 
 ## Git
 
