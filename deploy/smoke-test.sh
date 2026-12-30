@@ -30,6 +30,9 @@ address="http://127.0.0.1:$FACE_PORT"
 curl --fail --silent "$address/api/health" | grep -q '"ok"' || fail "the server is not healthy"
 curl --fail --silent "$address/" | grep -q 'id="root"' || fail "the page does not open"
 
+compose exec -T database psql --username face --tuples-only --command '\dt' | grep -q answers \
+  || fail "the database has no tables"
+
 for image in $(compose config --images | sort -u); do
   architecture=$(docker image inspect --format '{{.Architecture}}' "$image")
   [ "$architecture" = arm64 ] || fail "$image is $architecture, not arm64"

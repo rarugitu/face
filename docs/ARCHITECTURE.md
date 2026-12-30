@@ -39,8 +39,10 @@ TypeScript 7 and ESLint 10 exist, but on 2026-12-30 `typescript-eslint` and `esl
 ```
 server/          Python project: API, scanner, shared code
   src/face/
-  migrations/    database changes
+    tables.py    the database tables
+    migrations/  database changes, inside the package so that the image contains them
   tests/
+    samples/     made-up data for each database version
 web/             TypeScript web interface
   src/text/      all text people see
 deploy/
@@ -56,25 +58,26 @@ Photos, models, previews and database files are never stored in the repo. Model 
 
 ## Data model
 
-A starting point for `T05`. Names may change, but the ideas behind them should not.
+The details are in `server/src/face/tables.py`.
 
 | Table | Holds | Notes |
 |---|---|---|
 | `users` | Name, password hash, role | Roles are `owner` and `family`. |
 | `sources` | A connected folder, or uploads | The real path comes from settings, not the database. |
-| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. |
+| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
-| `faces` | Photo, position, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. |
+| `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `people` | Name, hidden or not | An unnamed group is a person without a name. |
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
-| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. This is the record that must survive everything. |
-| `scan_jobs` | Photo file, state, attempts, error | The waiting list. |
+| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts. This is the record that must survive everything. |
+| `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
 | `places` | Town, country, coordinates | Loaded from GeoNames. |
 
 **Rules**
 
 - Identify photos by content hash, and store paths relative to their source. Moving a library from the Mac to the Pi depends on this (`R6`).
+- The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones.
 - `face_people` can always be rebuilt from `face_vectors` and `answers`.
 - When only the recognition model changes, keep the rows in `faces` and calculate new vectors.
 - Vectors from different models are never compared.
@@ -126,4 +129,4 @@ Nothing in version 1 may block these:
 - All settings come from environment variables.
 - Containers keep no data of their own.
 - The server and scanner each have a health check.
-- Database changes run as a separate step before a new version starts.
+- Database changes run as a separate step before a new version starts. In Docker Compose this is the `update` service, which uses the same image and stops when it is done.

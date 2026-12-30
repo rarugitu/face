@@ -30,7 +30,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: the folders in `docs/ARCHITECTURE.md`, a server with a health check, an empty scanner, a web page that shows the server is reachable, Docker Compose, and one command that runs all checks. Add the same checks to GitHub Actions on ARM64 machines.
   - Done when: a fresh clone starts with one command, all images are ARM64, and the Commands section of `AGENTS.md` is filled in.
 
-- [ ] **T05 Database**: `R4`
+- [x] **T05 Database**: `R4`
   - Needs: T04
   - Build: the tables in `docs/ARCHITECTURE.md` and the step that applies database changes.
   - Done when: changes apply to an empty database and to one with data, and nothing is lost.

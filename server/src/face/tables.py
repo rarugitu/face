@@ -1,0 +1,268 @@
+"""The database tables. After changing them, add a migration: see "Commands" in AGENTS.md."""
+
+from datetime import datetime
+from enum import StrEnum
+
+from pgvector.sqlalchemy import VECTOR
+from sqlalchemy import (
+    ARRAY,
+    REAL,
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Double,
+    Enum,
+    ForeignKey,
+    Identity,
+    Index,
+    LargeBinary,
+    MetaData,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Role(StrEnum):
+    OWNER = "owner"
+    FAMILY = "family"
+
+
+class SourceKind(StrEnum):
+    FOLDER = "folder"
+    UPLOADS = "uploads"
+
+
+class DecidedBy(StrEnum):
+    SOFTWARE = "software"
+    USER = "user"
+
+
+class AnswerKind(StrEnum):
+    YES = "yes"
+    NO = "no"
+    NOT_SURE = "not sure"
+
+
+class JobState(StrEnum):
+    WAITING = "waiting"
+    DONE = "done"
+    SKIPPED = "skipped"
+
+
+def values(kind: type[StrEnum]) -> list[str]:
+    return [option.value for option in kind]
+
+
+def one_of(kind: type[StrEnum], name: str) -> Enum:
+    """Text that must be one of the listed values. Easier to extend than a Postgres enum."""
+    return Enum(
+        kind,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=20,
+        values_callable=values,
+    )
+
+
+class Table(DeclarativeBase):
+    # Fixed names, so that later migrations can refer to them.
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    type_annotation_map = {  # noqa: RUF012  # read by SQLAlchemy
+        int: BigInteger,
+        str: Text,
+        bytes: LargeBinary,
+        float: Double,
+        datetime: DateTime(timezone=True),
+    }
+
+
+class User(Table):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("name <> ''", name="name_not_empty"),
+        Index("uq_users_name", func.lower(text("name")), unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    name: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[Role] = mapped_column(one_of(Role, "role"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Source(Table):
+    """A connected folder, or the uploads. Its real path comes from the settings."""
+
+    __tablename__ = "sources"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    kind: Mapped[SourceKind] = mapped_column(one_of(SourceKind, "kind"))
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+class Place(Table):
+    """A town from GeoNames, with the number GeoNames gave it."""
+
+    __tablename__ = "places"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    name: Mapped[str]
+    country_code: Mapped[str]
+    latitude: Mapped[float]
+    longitude: Mapped[float]
+
+
+class Photo(Table):
+    """One distinct picture, however many files hold it."""
+
+    __tablename__ = "photos"
+    __table_args__ = (
+        CheckConstraint("octet_length(content_hash) = 32", name="content_hash_is_sha256"),
+        CheckConstraint("width > 0 AND height > 0", name="size_is_positive"),
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)"
+            " AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180",
+            name="coordinates_are_valid",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    content_hash: Mapped[bytes] = mapped_column(unique=True)
+    # Of the upright photo.
+    width: Mapped[int]
+    height: Mapped[int]
+    # What the camera's clock showed. Most cameras do not record a time zone.
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), index=True)
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    place_id: Mapped[int | None] = mapped_column(
+        ForeignKey(Place.id, ondelete="SET NULL"), index=True
+    )
+    added_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class PhotoFile(Table):
+    """Where a photo was found. The photo is unknown until the file has been read."""
+
+    __tablename__ = "photo_files"
+    __table_args__ = (UniqueConstraint("source_id", "path"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey(Source.id))
+    photo_id: Mapped[int | None] = mapped_column(
+        ForeignKey(Photo.id, ondelete="CASCADE"), index=True
+    )
+    path: Mapped[str]  # relative to the source, so that a library can move to another computer
+    size: Mapped[int]
+    modified_ns: Mapped[int]
+    missing_since: Mapped[datetime | None]
+
+
+class Face(Table):
+    """Positions are fractions of the upright photo, from 0 to 1."""
+
+    __tablename__ = "faces"
+    __table_args__ = (
+        CheckConstraint(
+            '0 <= "left" AND "left" < "right" AND "right" <= 1'
+            " AND 0 <= top AND top < bottom AND bottom <= 1",
+            name="position_is_inside_photo",
+        ),
+        CheckConstraint("cardinality(landmarks) = 10", name="landmarks_are_five_points"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    photo_id: Mapped[int] = mapped_column(ForeignKey(Photo.id, ondelete="CASCADE"), index=True)
+    left: Mapped[float]
+    top: Mapped[float]
+    right: Mapped[float]
+    bottom: Mapped[float]
+    # Eyes, nose and corners of the mouth, as x and y in turn. A new face model needs them to
+    # line up the face without finding it again. They can lie just outside the photo.
+    landmarks: Mapped[list[float]] = mapped_column(ARRAY(Double))
+    confidence: Mapped[float]
+
+
+class FaceVector(Table):
+    """What a face looks like to one model. Never compare vectors from different models."""
+
+    __tablename__ = "face_vectors"
+
+    face_id: Mapped[int] = mapped_column(ForeignKey(Face.id, ondelete="CASCADE"), primary_key=True)
+    model: Mapped[str] = mapped_column(primary_key=True)  # name and version
+    vector: Mapped[list[float]] = mapped_column(VECTOR())
+
+
+class Person(Table):
+    """Without a name, this is a group of similar faces that nobody has named yet."""
+
+    __tablename__ = "people"
+    __table_args__ = (CheckConstraint("name <> ''", name="name_not_empty"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    name: Mapped[str | None]
+    hidden: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class FacePerson(Table):
+    """Who each face is now. Can be rebuilt from the vectors and the answers."""
+
+    __tablename__ = "face_people"
+
+    face_id: Mapped[int] = mapped_column(ForeignKey(Face.id, ondelete="CASCADE"), primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey(Person.id, ondelete="CASCADE"), index=True)
+    decided_by: Mapped[DecidedBy] = mapped_column(one_of(DecidedBy, "decided_by"))
+    similarity: Mapped[float | None] = mapped_column(REAL)
+
+
+class Answer(Table):
+    """What people said. The newest answer for a face and person counts.
+
+    The database refuses to change an answer, and refuses to delete a face or person that has
+    answers. Code that is asked to delete one has to delete its answers first, on purpose.
+    """
+
+    __tablename__ = "answers"
+    __table_args__ = (Index(None, "face_id", "person_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    face_id: Mapped[int] = mapped_column(ForeignKey(Face.id))
+    person_id: Mapped[int] = mapped_column(ForeignKey(Person.id), index=True)
+    answer: Mapped[AnswerKind] = mapped_column(one_of(AnswerKind, "answer"))
+    # Empty once that user's account is removed. The answer stays.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
+    answered_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ScanJob(Table):
+    """The waiting list of the scanner."""
+
+    __tablename__ = "scan_jobs"
+    __table_args__ = (
+        Index("ix_scan_jobs_waiting", "id", postgresql_where=text("state = 'waiting'")),
+        CheckConstraint("state <> 'skipped' OR reason IS NOT NULL", name="skipped_has_reason"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    photo_file_id: Mapped[int] = mapped_column(
+        ForeignKey(PhotoFile.id, ondelete="CASCADE"), unique=True
+    )
+    state: Mapped[JobState] = mapped_column(
+        one_of(JobState, "state"), server_default=JobState.WAITING.value
+    )
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    reason: Mapped[str | None]  # why the file was skipped
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
