@@ -2,11 +2,13 @@
 
 Totals only: no names, file names or pictures. The tool is explained in `prototype/README.md`.
 
-## Face model (T02)
+## Face model, limits and targets (T02)
 
 **Decision on 2026-12-30:** Face uses **SFace**. The owner agreed. On these photos it is as accurate as AuraFace, also for children, and it is much faster and smaller.
 
 Measured on the owner's MacBook: 206 photos, 869 faces found.
+
+**Also agreed on 2026-12-30:** Face starts with an upper limit of **0.583** and a lower limit of **0.555**. The accuracy targets in section 6 of the PRD stay as they are. Both are checked again in the trial with 1,000 photos (T23).
 
 ### Second measurement, on 2026-12-30
 

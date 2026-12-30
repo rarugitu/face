@@ -13,10 +13,9 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: a command in `prototype/` that takes a photo folder and an output folder, both outside the repo. It finds faces with YuNet, saves face crops for the owner to sort into one folder per person, then measures SFace and AuraFace against that sorting.
   - Done when: it reports accuracy, suggested limits for matching, time per photo and peak memory for both models, as totals only. It runs on generated or openly licensed images without the owner's help.
 
-- [ ] **T02 Choose the face model** (**Owner**)
+- [x] **T02 Choose the face model** (**Owner**)
   - Needs: T01, and 100 to 200 photos sorted by the owner
   - Build: run T01 on the owner's photos. Write `docs/prototype-results.md` with totals only: no names, file names or pictures.
-  - Status: SFace is chosen, and the limits are measured with 5 people. The owner still has to agree to the limits and targets.
   - Done when: the owner has agreed on the model, the matching limits and the targets in section 6 of the PRD, and both documents say so.
 
 - [ ] **T03 Check the Raspberry Pi** (**Owner**)

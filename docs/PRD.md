@@ -258,7 +258,7 @@ These are starting points for the design, not final choices, except for Python, 
 
 LFW is an easy test, so our own photos decide. SFace is the default unless AuraFace is clearly better, especially on children, and fast enough on the Pi.
 
-**Decided on 2026-12-30: SFace.** On the owner's photos both were equally accurate, and SFace was much lighter. The sample was small, so the matching limits and the accuracy targets still have to be confirmed. See `docs/prototype-results.md`.
+**Decided on 2026-12-30: SFace.** On the owner's photos both were equally accurate, and SFace was much lighter. The matching limits start at 0.583 (add automatically) and 0.555 (ask). The accuracy targets in section 6 stay as they are. The sample was small, so the trial with 1,000 photos checks both again. See `docs/prototype-results.md`.
 
 **ARM64:** checked on 2026-12-30. ONNX Runtime, OpenCV, pillow-heif, Pillow, NumPy and the Postgres driver all have native ARM64 builds for Python 3.14. So do the `python:3.14-slim-trixie` and `pgvector/pgvector:pg18-trixie` images. New libraries and images are checked before they are adopted.
 
