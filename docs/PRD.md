@@ -241,7 +241,7 @@ These are starting points for the design, not final choices, except for Python, 
 | Need | Starting point | Notes |
 |---|---|---|
 | Finding faces | YuNet | MIT licence. Handles faces from about 10 to 300 pixels, so large photos and close-ups need resizing first. |
-| Telling people apart | SFace, compared with AuraFace | See below. |
+| Telling people apart | SFace | Chosen over AuraFace. See below. |
 | Running the models | ONNX Runtime, or OpenCV | OpenCV has built-in support for YuNet and SFace. AuraFace needs ONNX Runtime. |
 | Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. The ready-made package also contains the GPL encoder x265, so we build it without that. |
 | Place names | GeoNames city list | CC BY 4.0, so the app must credit GeoNames. |
@@ -257,6 +257,8 @@ These are starting points for the design, not final choices, except for Python, 
 | Fit for the Pi | Good | To be measured |
 
 LFW is an easy test, so our own photos decide. SFace is the default unless AuraFace is clearly better, especially on children, and fast enough on the Pi.
+
+**Decided on 2026-12-30: SFace.** On the owner's photos both were equally accurate, and SFace was much lighter. The sample was small, so the matching limits and the accuracy targets still have to be confirmed. See `docs/prototype-results.md`.
 
 **ARM64:** checked on 2026-12-30. ONNX Runtime, OpenCV, pillow-heif, Pillow, NumPy and the Postgres driver all have native ARM64 builds for Python 3.14. So do the `python:3.14-slim-trixie` and `pgvector/pgvector:pg18-trixie` images. New libraries and images are checked before they are adopted.
 

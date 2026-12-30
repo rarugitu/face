@@ -26,7 +26,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | API | FastAPI |
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
 | Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. |
-| Face models | YuNet to find faces. SFace or AuraFace to tell people apart, decided in `T02`. |
+| Face models | YuNet to find faces, and SFace to tell people apart. See `docs/prototype-results.md`. |
 | Web interface | React with React Router, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
 | Web checks | ESLint 9, Prettier, the TypeScript compiler, Vitest, and Playwright for whole journeys |
@@ -96,7 +96,7 @@ The details are in `server/src/face/tables.py`.
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels.
-6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input, but AuraFace needs values from -1 to 1. `prototype/` has working code for both.
+6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input.
 7. **Match.** Compare it with faces people have confirmed, using the two limits below.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
@@ -133,7 +133,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 | Between the limits | Added to the "Is this Anna?" list |
 | Below the lower limit | Grouped with similar unnamed faces, or left alone |
 
-- Both limits come from the prototype (`T02`) and belong to one model.
+- Both limits come from the prototype (`T02`) and belong to one model. The current ones are placeholders: see `docs/prototype-results.md`.
 - Compare with a person's individual faces, not an average. This is what lets one person look different at 2 and at 12 (`P6`).
 - A "no" answer rules out that person for that face permanently (`P5`).
 
