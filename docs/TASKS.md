@@ -1,0 +1,147 @@
+# Tasks
+
+Work in order, but tasks whose dependencies are done can run side by side. IDs such as `A7` refer to `docs/PRD.md`. **Owner** marks tasks that need the owner's photos, hardware or decision.
+
+Every task also has to meet the rules in `AGENTS.md`: tests for each requirement, all checks passing, docs updated.
+
+## Version 1
+
+### Prototype
+
+- [ ] **T01 Model comparison tool**
+  - Needs: nothing
+  - Build: a command in `prototype/` that takes a photo folder and an output folder, both outside the repo. It finds faces with YuNet, saves face crops for the owner to sort into one folder per person, then measures SFace and AuraFace against that sorting.
+  - Done when: it reports accuracy, suggested limits for matching, time per photo and peak memory for both models, as totals only. It runs on generated or openly licensed images without the owner's help.
+
+- [ ] **T02 Choose the face model** (**Owner**)
+  - Needs: T01, and 100 to 200 photos sorted by the owner
+  - Build: run T01 on the owner's photos. Write `docs/prototype-results.md` with totals only: no names, file names or pictures.
+  - Done when: the owner has agreed on the model, the matching limits and the targets in section 6 of the PRD, and both documents say so.
+
+- [ ] **T03 Check the Raspberry Pi** (**Owner**)
+  - Needs: T01, and access to the Pi
+  - Build: run T01 and start the Postgres image on the Pi 5. Record speed, memory and any problem with 16 KB memory pages.
+  - Done when: the results are in `docs/prototype-results.md` and the version 2 targets are confirmed or changed.
+
+### Foundation
+
+- [ ] **T04 Project setup**: `R1` `R2`
+  - Needs: nothing
+  - Build: the folders in `docs/ARCHITECTURE.md`, a server with a health check, an empty scanner, a web page that shows the server is reachable, Docker Compose, and one command that runs all checks. Add the same checks to GitHub Actions on ARM64 machines.
+  - Done when: a fresh clone starts with one command, all images are ARM64, and the Commands section of `AGENTS.md` is filled in.
+
+- [ ] **T05 Database**: `R4`
+  - Needs: T04
+  - Build: the tables in `docs/ARCHITECTURE.md` and the step that applies database changes.
+  - Done when: changes apply to an empty database and to one with data, and nothing is lost.
+
+- [ ] **T06 Owner login**: `U1` `U2` `U3`
+  - Needs: T05
+  - Build: first-time owner setup, login, logout, password change and slowed-down failed logins.
+  - Done when: a test proves that every route except the listed exceptions refuses visitors who are not logged in.
+
+- [ ] **T07 Web interface base**
+  - Needs: T04. Connects to T06 when that is ready.
+  - Build: page layout, login page, light and dark appearance, one place for all text, and shared parts such as the photo grid, dialogs and messages.
+  - Done when: it works with a keyboard and a screen reader, and no text is written directly in components.
+
+### Photos
+
+- [ ] **T08 Reading photos**: `A3` `A4` `A5`
+  - Needs: T04
+  - Build: decode each format, turn photos upright, read date and coordinates, make previews, and explain why a file was skipped.
+  - Done when: tests cover each format, all eight stored rotations, damaged files, missing dates, and the video half of a Live Photo.
+
+- [ ] **T09 Connected folder**: `A1` `A6` `A7` `A8`
+  - Needs: T05, T08
+  - Build: go through the folder, notice new, changed, moved and missing files, and ask before removing anything.
+  - Done when: tests cover each case, including a folder that is suddenly unavailable, and nothing is ever written to it.
+
+- [ ] **T10 Uploads**: `A2` `A9`
+  - Needs: T06, T08
+  - Build: upload and delete, on the server and in the web interface, with size and content checks.
+  - Done when: deleting an upload also removes its preview and face data.
+
+- [ ] **T11 Place names**: part of `F5`
+  - Needs: T05
+  - Build: load the GeoNames list and turn coordinates into a town and country. Credit GeoNames in the interface.
+  - Done when: lookups work without a network connection, and a photo at sea gets no town.
+
+- [ ] **T12 Scanner**: `S1` `S2` `S3` `S4`
+  - Needs: T02, T05, T08
+  - Build: the steps in the Scanning section of `docs/ARCHITECTURE.md`, plus progress for the web interface.
+  - Done when: stopping it halfway and starting it again finishes the job without repeating or losing a photo.
+
+### People
+
+- [ ] **T13 Grouping and matching**: `P4` `P5` `P6` `S5`
+  - Needs: T12
+  - Build: group unnamed faces, match new faces to people, and queue doubtful ones.
+  - Done when: tests prove that no rescan or regrouping changes a person's answer, and the accuracy targets are met with the prototype's tool.
+
+- [ ] **T14 Changing people**: `P1` `P2` `P3` `P7` `P8`
+  - Needs: T13
+  - Build: the server side of naming, merging, moving a face, renaming, deleting and hiding.
+  - Done when: every action is kept after a rescan, and deleting a person leaves the photos in place.
+
+- [ ] **T15 People screens**: `P1` `P2` `P3` `P7` `P8`
+  - Needs: T07, T14
+  - Build: the list of people and groups, and a page for each person with the actions from T14.
+  - Done when: a Playwright test names, merges and corrects people using only the keyboard.
+
+- [ ] **T16 "Is this Anna?" screen**: `P4`
+  - Needs: T07, T13
+  - Build: one question at a time with yes, no, not sure and undo.
+  - Done when: answers can be given with single keys, and later matches take them into account.
+
+### Search
+
+- [ ] **T17 Search on the server**: `F1` `F2` `F4` `F5` `F6`
+  - Needs: T11, T13
+  - Build: search by people to include and leave out, by date and by place, together.
+  - Done when: photos without a date or place are listed as such, and it meets the speed target with 1,000 photos.
+
+- [ ] **T18 Search with an example photo**: `F3`
+  - Needs: T13
+  - Build: search from a face in the library or a photo from outside it, on the server and in the web interface.
+  - Done when: a test proves that the outside photo is not kept anywhere after the search.
+
+- [ ] **T19 Search screen**: `F1` `F2` `F4` `F5` `F6`
+  - Needs: T07, T17
+  - Build: choose people, dates and places, and show the results.
+  - Done when: a search can be reopened from its web address, and empty results explain what to change.
+
+- [ ] **T20 Photo viewer**: `D1` `D2` `D3` `D4`
+  - Needs: T07, T17
+  - Build: large view with outlined faces, photo details, full size, download and keyboard control.
+  - Done when: outlines sit correctly on rotated photos, and HEIC opens in both Chrome and Safari.
+
+### Finish
+
+- [ ] **T21 Backup and restore**: `R3` `R4`
+  - Needs: T14
+  - Build: one command for each, and written steps.
+  - Done when: an automated test restores into an empty installation and finds every name, answer and upload.
+
+- [ ] **T22 Privacy and security check**
+  - Needs: T10, T18, T20
+  - Build: a test that runs a full scan and search with outgoing connections blocked, and a review against section 6 of the PRD.
+  - Done when: the test runs with the other checks, and everything found is fixed.
+
+- [ ] **T23 Version 1 trial** (**Owner**)
+  - Needs: all tasks above except T03
+  - Build: run the version 1 list in section 10 of the PRD with 1,000 real photos, in Chrome, Edge and Safari.
+  - Done when: every item passes and the owner accepts version 1.
+
+## Version 2
+
+Only outlined for now. Split these into proper tasks after T23, using what version 1 taught us.
+
+- [ ] **T30 k3s setup:** `R5`, HTTPS, network policy, memory and processor limits
+- [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
+- [ ] **T32 Moving a library to the Pi:** `R6`
+- [ ] **T33 Nightly backups:** `R7` `R8`
+- [ ] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
+- [ ] **T35 Phone layout:** `D5`
+- [ ] **T36 Resized and converted copies:** `A13`
+- [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

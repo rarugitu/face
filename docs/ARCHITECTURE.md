@@ -1,0 +1,123 @@
+# Architecture
+
+How Face is put together. `docs/PRD.md` says what it must do. This file describes the plan, and it is updated as the code takes shape.
+
+## Overview
+
+```
+Browser ──> Server ──────> Postgres + pgvector <────── Scanner
+              │                                           │
+              └──────> File storage (uploads, previews) <─┤
+                                                          │
+                       Connected photo folder (read-only) <┘
+```
+
+- **Server:** the API and the built web interface, in one container.
+- **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests.
+- **Postgres:** the only place that holds state, apart from image files.
+- The server and scanner share one Python project and one container image, started with different commands.
+- The server also needs read access to the connected folder, to show originals.
+
+## Technology
+
+| Area | Choice |
+|---|---|
+| Python | 3.14, managed with `uv` |
+| API | FastAPI |
+| Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
+| Images | Pillow with pillow-heif |
+| Face models | YuNet to find faces. SFace or AuraFace to tell people apart, decided in `T02`. |
+| Web interface | React, TypeScript in strict mode, Vite, `pnpm` |
+| Python checks | Ruff for style, Pyright for types, pytest |
+| Web checks | ESLint, the TypeScript compiler, Vitest, and Playwright for whole journeys |
+| Base images | `python:3.14-slim-trixie`, `pgvector/pgvector:pg18-trixie` |
+
+## Folders
+
+```
+server/          Python project: API, scanner, shared code
+  src/face/
+  migrations/    database changes
+  tests/
+web/             TypeScript web interface
+deploy/
+  compose.yaml   version 1
+  k3s/           version 2
+prototype/       model comparison for T01 to T03, removed once version 1 ships
+docs/
+```
+
+Photos, models, previews and database files are never stored in the repo. Model files are downloaded while the container image is built, and checked against a fixed SHA-256 value.
+
+## Data model
+
+A starting point for `T05`. Names may change, but the ideas behind them should not.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `users` | Name, password hash, role | Roles are `owner` and `family`. |
+| `sources` | A connected folder, or uploads | The real path comes from settings, not the database. |
+| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. |
+| `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
+| `faces` | Photo, position, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. |
+| `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
+| `people` | Name, hidden or not | An unnamed group is a person without a name. |
+| `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
+| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. This is the record that must survive everything. |
+| `scan_jobs` | Photo file, state, attempts, error | The waiting list. |
+| `places` | Town, country, coordinates | Loaded from GeoNames. |
+
+**Rules**
+
+- Identify photos by content hash, and store paths relative to their source. Moving a library from the Mac to the Pi depends on this (`R6`).
+- `face_people` can always be rebuilt from `face_vectors` and `answers`.
+- When only the recognition model changes, keep the rows in `faces` and calculate new vectors.
+- Vectors from different models are never compared.
+
+## Scanning
+
+1. **Find.** Go through the connected folder, or receive an upload. A new or changed file gets a `scan_jobs` row. Unchanged size and modified time means the file is skipped.
+2. **Identify.** Calculate the content hash. If the photo is already known, only record the new location.
+3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date.
+4. **Preview.** Save a preview of about 1,280 pixels on the long side.
+5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels.
+6. **Describe faces.** Align each face and calculate its vector.
+7. **Match.** Compare it with faces people have confirmed, using the two limits below.
+
+The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
+
+## Matching
+
+| Similarity to a person's confirmed faces | Result |
+|---|---|
+| Above the upper limit | Added automatically |
+| Between the limits | Added to the "Is this Anna?" list |
+| Below the lower limit | Grouped with similar unnamed faces, or left alone |
+
+- Both limits come from the prototype (`T02`) and belong to one model.
+- Compare with a person's individual faces, not an average. This is what lets one person look different at 2 and at 12 (`P6`).
+- A "no" answer rules out that person for that face permanently (`P5`).
+
+## Security
+
+- Every route needs a login unless it is on a short, explicit list of exceptions. A test goes through all routes and fails if a new one is open by accident.
+- Image files are served through the server after a login check, never from a public folder.
+- Logins use a session cookie that scripts cannot read. Passwords are hashed with Argon2.
+- Version 1 listens only on `127.0.0.1` on the Mac.
+- Logs never contain passwords, people's names or image data.
+
+## Testing
+
+- Tests use a real Postgres with pgvector, not a substitute.
+- Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable.
+- A few tests run the real models on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
+- All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
+
+## Version 2 is already in view
+
+Nothing in version 1 may block these:
+
+- All settings come from environment variables.
+- Containers keep no data of their own.
+- The server and scanner each have a health check.
+- Database changes run as a separate step before a new version starts.

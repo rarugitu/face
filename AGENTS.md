@@ -1,0 +1,51 @@
+# Instructions for coding agents
+
+Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS.
+
+## Read first
+
+| File | What it answers |
+|---|---|
+| `docs/PRD.md` | What to build and why. Requirement IDs such as `A7` or `P5` come from here. |
+| `docs/ARCHITECTURE.md` | How it fits together: folders, data model, scanning, conventions. |
+| `docs/TASKS.md` | What to do next, what depends on what, and when a task is done. |
+
+If these files disagree, the PRD wins. Point out the conflict instead of quietly choosing.
+
+## Rules that are never broken
+
+1. **Never open, view or describe the owner's photos.** Reading an image into an agent's context sends it to an outside service, which the product promises never happens. This includes face crops and previews. Run programs on the photos and look only at totals, such as counts, timings and accuracy.
+2. **Never commit photos, face data, people's names, database dumps or secrets.** Real photos stay outside the repo. Do not weaken the image rules in `.gitignore`.
+3. **Never add anything that contacts an outside service while the app is running.** No analytics, web fonts, map tiles, or models downloaded at startup.
+4. **Never write to the connected photo folder.** It is mounted read-only, and the code must not try.
+5. **ARM64 only.** Before adding a library or image, check that it has a native ARM64 build. No amd64 and no emulation.
+6. **Only use models and libraries whose licences allow commercial use and fit an MIT project.** InsightFace's ready-made models are not allowed. Do not copy code from Immich, which is AGPL.
+7. **A person's answer always beats the software's guess** (`P5`). No scan, regrouping or model change may override it.
+
+## How to work
+
+1. Take the first task in `docs/TASKS.md` that is open and whose dependencies are done, unless told otherwise.
+2. Create a branch named after the task, such as `t08-reading-photos`.
+3. Read the requirements the task lists. Build only what the task asks for.
+4. Write tests along with the code. Each requirement in the task needs at least one.
+5. Run all checks. Do not mark a task done while any of them fail.
+6. Tick the task in `docs/TASKS.md` in the same branch, and update the other docs if the work changed something they describe.
+
+Tasks marked **Owner** need the owner's photos, hardware or a decision. Prepare what you can, then ask.
+
+Ask before you change a requirement, add a service or container, replace a technology named in `docs/ARCHITECTURE.md`, or delete stored data. Make smaller choices yourself and mention them in your summary.
+
+## Commands
+
+There is no code yet. Task `T04` sets up the project and must replace this section with the real commands for starting the app, running all checks, and running a single test.
+
+## Git
+
+- One task per branch, with small commits. The first line says what changed, in the imperative and under 70 characters.
+- Use the Git identity already configured by the owner. Do not make one up.
+- Never open a pull request unless the owner asks. When asked, set it to squash merge and delete the branch afterwards.
+- Never put links to agent sessions in commits, pull requests, comments or files.
+
+## Writing
+
+Interface text and docs use plain, short English. Say "people", "faces" and "photos", not "clusters", "embeddings" or "assets", in anything a user can see.
