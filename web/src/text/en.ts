@@ -50,6 +50,8 @@ export const text = {
   addPhotos: "Add photos",
   addPhotosHint:
     "Or drop them anywhere on this page. JPEG, PNG, WebP and HEIC, up to 300 MB each.",
+  addPhotosFromMac:
+    "In the Photos app on a Mac, choose File > Export > Export Unmodified Originals, and add those files. Photos dragged straight from that app can be smaller copies with strange names.",
   uploading: (current: number, total: number) =>
     `Uploading ${String(current)} of ${String(total)}…`,
   uploaded: (added: number, known: number) =>

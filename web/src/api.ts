@@ -31,6 +31,8 @@ export interface FolderState {
 export interface Upload {
   id: number;
   name: string;
+  /** What the camera's clock showed. Known once the photo has been scanned. */
+  taken_at: string | null;
   state: "waiting" | "done" | "skipped";
 }
 

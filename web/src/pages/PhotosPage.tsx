@@ -11,12 +11,15 @@ import {
 import { Dialog } from "../parts/Dialog";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
+import { photoName } from "../parts/photoName";
 import { useMessage } from "../parts/useMessage";
 import { text } from "../text/en";
 
 const PHOTO_KINDS =
   "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 const LARGEST = 300 * 1024 * 1024; // the same limit as on the server
+
+const nameOf = (upload: Upload) => photoName(upload.name, upload.taken_at);
 
 interface Problem {
   id: number;
@@ -152,13 +155,14 @@ export function PhotosPage(props: {
           type="file"
           multiple
           accept={PHOTO_KINDS}
-          aria-describedby="add-photos-hint"
+          aria-describedby="add-photos-hint add-photos-mac"
           onChange={(event) => {
             addFiles([...(event.target.files ?? [])]);
             event.target.value = ""; // so that the same file can be chosen again
           }}
         />
         <small id="add-photos-hint">{text.addPhotosHint}</small>
+        <small id="add-photos-mac">{text.addPhotosFromMac}</small>
         <p role="status">
           {progress.total > 0 &&
             text.uploading(progress.done + 1, progress.total)}
@@ -186,12 +190,12 @@ export function PhotosPage(props: {
           <ul className="files">
             {uploads.uploads.map((upload) => (
               <li key={upload.id}>
-                <span className="path">{upload.name}</span>
+                <span className="path">{nameOf(upload)}</span>
                 <span>{text.scanStates[upload.state]}</span>
                 {props.account.role === "owner" && (
                   <button
                     type="button"
-                    aria-label={text.deletePhoto(upload.name)}
+                    aria-label={text.deletePhoto(nameOf(upload))}
                     onClick={() => {
                       setDeleting(upload);
                     }}
@@ -216,7 +220,7 @@ export function PhotosPage(props: {
             reasons={{}}
             onSend={async () => {
               await deleteUpload(deleting.id);
-              showMessage(text.deleted(deleting.name));
+              showMessage(text.deleted(nameOf(deleting)));
               setDeleting(undefined);
               await look();
             }}
@@ -231,7 +235,7 @@ export function PhotosPage(props: {
               </button>
             }
           >
-            <p>{text.deleteExplanation(deleting.name)}</p>
+            <p>{text.deleteExplanation(nameOf(deleting))}</p>
           </Form>
         </Dialog>
       )}

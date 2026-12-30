@@ -40,6 +40,7 @@ class Upload(BaseModel):
     name: str
     size: int
     uploaded_at: datetime
+    taken_at: datetime | None  # known once the photo has been scanned
     state: JobState
 
 
@@ -148,9 +149,10 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         with Session(engine) as session:
             count = session.scalar(select(func.count(PhotoFile.id)).join(Source).where(in_uploads))
             rows = session.execute(
-                select(PhotoFile, ScanJob.state)
+                select(PhotoFile, ScanJob.state, Photo.taken_at)
                 .join(Source)
                 .join(ScanJob)
+                .outerjoin(Photo)
                 .where(in_uploads)
                 .order_by(PhotoFile.id.desc())
                 .limit(LONGEST_LIST)
@@ -163,9 +165,10 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
                         name=PurePosixPath(file.path).name,
                         size=file.size,
                         uploaded_at=datetime.fromtimestamp(file.modified_ns / 1e9).astimezone(),
+                        taken_at=taken_at,
                         state=state,
                     )
-                    for file, state in rows
+                    for file, state, taken_at in rows
                 ],
             )
 

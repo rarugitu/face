@@ -28,7 +28,12 @@ function open(
       if (refusal) return new Response(null, { status: refusal });
       const already_there = uploads.some((upload) => upload.name === name);
       if (!already_there)
-        uploads.unshift({ id: nextId++, name, state: "waiting" });
+        uploads.unshift({
+          id: nextId++,
+          name,
+          taken_at: null,
+          state: "waiting",
+        });
       return Response.json({ id: 1, already_there });
     }
     if (options?.method === "DELETE") {

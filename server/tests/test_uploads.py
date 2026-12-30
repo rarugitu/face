@@ -249,6 +249,17 @@ def test_a_known_photo_needs_no_new_scan(owner: TestClient, storage: Storage, en
     assert owner.get("/api/uploads").json()["uploads"][0]["state"] == "done"
 
 
+def test_the_date_is_listed_once_the_photo_was_scanned(
+    owner: TestClient, storage: Storage, engine: Engine
+):
+    upload(owner, picture())
+    assert owner.get("/api/uploads").json()["uploads"][0]["taken_at"] is None
+    scan(engine, storage, picture())
+    run(engine, "UPDATE photos SET taken_at = '2023-07-01 12:30:05'")
+    listed = owner.get("/api/uploads").json()["uploads"][0]
+    assert listed["taken_at"] == "2023-07-01T12:30:05", "without a time zone"
+
+
 def test_family_members_can_upload_but_not_delete(owner: TestClient, engine: Engine):
     run(engine, "UPDATE users SET role = 'family'")
     file_id = upload(owner, picture()).json()["id"]
