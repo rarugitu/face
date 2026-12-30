@@ -101,7 +101,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: search by people to include and leave out, by date and by place, together.
   - Done when: photos without a date or place are listed as such, and it meets the speed target with 1,000 photos.
 
-- [ ] **T18 Search with an example photo**: `F3`
+- [x] **T18 Search with an example photo**: `F3`
   - Needs: T13
   - Build: search from a face in the library or a photo from outside it, on the server and in the web interface.
   - Done when: a test proves that the outside photo is not kept anywhere after the search.

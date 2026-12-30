@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { findPhotos } from "../api";
 import { FaceLink } from "../parts/FaceLink";
 import { Page } from "../parts/Page";
 import {
@@ -34,15 +35,28 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
     [pagesBefore],
   );
 
-  const { answer, busy, again } = useSearch(query, before, props.onLoggedOut);
+  const { answer, busy, again } = useSearch(
+    query,
+    before,
+    props.onLoggedOut,
+    findPhotos,
+  );
   const viewer = useViewer("/search", "/search/photos");
-  const neighbours = useResultNeighbours(answer, viewer.id, props.onLoggedOut);
+  const neighbours = useResultNeighbours(
+    answer,
+    viewer.id,
+    props.onLoggedOut,
+    findPhotos,
+  );
   const { choices, failed, load, people, nameOf } = useSearchChoices([
     ...new Set([...peopleIn(params), ...peopleOutside(params)]),
   ]);
 
   return (
     <Page title={text.search}>
+      <p>
+        <Link to="/search/example">{text.searchWithPhoto}</Link>
+      </p>
       {choices && (
         <SearchForm
           query={change(params, []).toString()}

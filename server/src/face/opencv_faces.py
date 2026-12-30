@@ -1,8 +1,8 @@
 """Finds faces with YuNet and describes them with SFace. Both run in OpenCV, without a network.
 
-Only the scanner uses this, through `face.recognition`. The matching limits belong to exactly these
-steps, so changing a scale, a limit or the way a face is lined up means measuring again and giving
-MODEL another name.
+Only the scanner and `example_worker.py` use this, through `face.recognition`. The matching limits
+belong to exactly these steps, so changing a scale, a limit or the way a face is lined up means
+measuring again and giving MODEL another name.
 """
 
 from dataclasses import dataclass

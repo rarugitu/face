@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { findPhotos, RequestFailed, type SearchPage } from "../api";
+import {
+  findPhotos,
+  RequestFailed,
+  type ResultPage,
+  type SearchPage,
+} from "../api";
 
 /** Why the server did not search. */
 export interface Refusal {
@@ -10,17 +15,17 @@ export interface Refusal {
   parts: { name: string; index?: number; tooLong: boolean }[];
 }
 
-export type Outcome =
-  | { kind: "found"; page: SearchPage }
+export type Outcome<Found extends ResultPage = SearchPage> =
+  | { kind: "found"; page: Found }
   | { kind: "refused"; refusal: Refusal }
   | { kind: "failed" };
 
-export interface Answer {
+export interface Answer<Found extends ResultPage = SearchPage> {
   /** What was asked, which is not always what the address bar says by now. */
   query: string;
   /** `after` of each page before this one. Unknown when someone opened a later page directly. */
   before: string[] | undefined;
-  outcome: Outcome;
+  outcome: Outcome<Found>;
   /** A new number for each answer, even if it says the same as the last. */
   turn: number;
   attempt: number;
@@ -45,24 +50,28 @@ function readRefusal(detail: unknown): Refusal | undefined {
   return { problem, people: people ?? [], parts: [] };
 }
 
-/** Asks for what the address says. An answer that comes after a newer question is ignored. */
-export function useSearch(
+/**
+ * Asks for what the address says. An answer that comes after a newer question is ignored. `find`
+ * must stay the same function for as long as it searches for the same.
+ */
+export function useSearch<Found extends ResultPage>(
   query: string,
   before: string[] | undefined,
   onLoggedOut: () => void,
+  find: (query: string) => Promise<Found>,
 ) {
-  const [answer, setAnswer] = useState<Answer>();
+  const [answer, setAnswer] = useState<Answer<Found>>();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let isOld = false;
-    function show(outcome: Outcome) {
+    function show(outcome: Outcome<Found>) {
       setAnswer((last) => ({
         ...{ query, before, outcome, attempt },
         turn: (last?.turn ?? 0) + 1,
       }));
     }
-    findPhotos(query).then(
+    find(query).then(
       (page) => {
         if (!isOld) show({ kind: "found", page });
       },
@@ -80,7 +89,7 @@ export function useSearch(
     return () => {
       isOld = true;
     };
-  }, [query, before, attempt, onLoggedOut]);
+  }, [query, before, attempt, onLoggedOut, find]);
 
   const again = useCallback(() => {
     setAttempt((last) => last + 1);

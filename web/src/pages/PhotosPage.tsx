@@ -19,17 +19,15 @@ import { FaceLink } from "../parts/FaceLink";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { PhotoGrid } from "../parts/PhotoGrid";
+import { LARGEST, PHOTO_KINDS } from "../parts/photoFiles";
 import { photoName } from "../parts/photoName";
 import { PhotoViewer } from "../parts/PhotoViewer";
 import { ScanStatus } from "../parts/ScanStatus";
+import { useDroppedFiles } from "../parts/useDroppedFiles";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
 import { useViewer } from "../parts/useViewer";
 import { text } from "../text/en";
-
-const PHOTO_KINDS =
-  "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
-const LARGEST = 300 * 1024 * 1024; // the same limit as on the server
 
 const PHOTOS_ON_A_PAGE = 60; // what the server gives
 
@@ -100,39 +98,6 @@ function useUploading(onChange: () => Promise<void>, onLoggedOut: () => void) {
     [onChange, onLoggedOut, showMessage],
   );
   return { add, progress, problems };
-}
-
-/** Accepts files dropped anywhere on the page. Without this, the browser would open them. */
-function useDroppedFiles(onFiles: (files: File[]) => void) {
-  const [hovering, setHovering] = useState(false);
-  useEffect(() => {
-    const stop = new AbortController();
-    const listen = { signal: stop.signal };
-    const holdsFiles = (event: DragEvent) =>
-      event.dataTransfer?.types.includes("Files") ?? false;
-
-    function over(event: DragEvent) {
-      if (!holdsFiles(event)) return;
-      event.preventDefault();
-      setHovering(true);
-    }
-    function leave(event: DragEvent) {
-      if (!event.relatedTarget) setHovering(false);
-    }
-    function drop(event: DragEvent) {
-      if (!holdsFiles(event)) return;
-      event.preventDefault();
-      setHovering(false);
-      onFiles([...(event.dataTransfer?.files ?? [])]);
-    }
-    document.addEventListener("dragover", over, listen);
-    document.addEventListener("dragleave", leave, listen);
-    document.addEventListener("drop", drop, listen);
-    return () => {
-      stop.abort();
-    };
-  }, [onFiles]);
-  return hovering;
 }
 
 /** The scanned photos, a page at a time. */

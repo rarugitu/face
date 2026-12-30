@@ -22,7 +22,7 @@ interface Picture {
 }
 
 /** Made while the test runs, so that the repo needs no more photos. The browser does the work. */
-async function draw(page: Page, picture: Picture): Promise<Buffer> {
+export async function draw(page: Page, picture: Picture): Promise<Buffer> {
   const source = (await readFile(astronaut)).toString("base64");
   const address = await page.evaluate(
     async ({ source, looks, mirrored, bright }) => {

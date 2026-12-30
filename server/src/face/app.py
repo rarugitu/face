@@ -18,6 +18,7 @@ from face.photo_routes import photo_routes
 from face.question_routes import question_routes
 from face.search_routes import search_routes
 from face.settings import Settings
+from face.similar_routes import similar_routes
 from face.storage import Storage
 from face.uploads import upload_routes
 from face.viewer_routes import viewer_routes
@@ -67,6 +68,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(upload_routes(engine, storage))
     app.include_router(photo_routes(engine, settings, storage))
     app.include_router(search_routes(engine))
+    app.include_router(similar_routes(engine, settings.models_dir))
     app.include_router(people_routes(engine, storage))
     app.include_router(question_routes(engine))
     app.include_router(viewer_routes(engine, settings, storage))

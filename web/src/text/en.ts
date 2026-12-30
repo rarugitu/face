@@ -268,6 +268,62 @@ export const text = {
     `Face does not understand this part of the web address: ${listOf(parts)}.`,
   searchWithoutPart: "Search without that part",
 
+  findSimilar: "Find similar faces",
+  similarFaces: "Similar faces",
+  exampleFace: "The face you are searching with",
+  photoOfExample: "Photo with this face",
+  similarFound: (count: number) =>
+    count === 0
+      ? "No photos with similar faces"
+      : `${photosOf(count)} with similar faces`,
+  onlySimilar:
+    "The most similar faces come first. They look alike, but they are not always the same person. The further down, the less certain it is.",
+  nothingSimilar:
+    "No face in your library looks enough like this one. A photo that shows the face larger, sharper or from the front may find more.",
+  ruledOut: (count: number) =>
+    count === 1
+      ? "1 photo is left out, because someone said that it shows a different person."
+      : `${numberOf(count)} photos are left out, because someone said that they show a different person.`,
+  similarProblems: {
+    unknown_face:
+      "This face is no longer in your library. Its photo may have been removed.",
+    face_not_ready:
+      "Face has not finished with this photo yet. Try again when the scan is done.",
+    other_model:
+      "Face was updated in the meantime. Please choose the photo again.",
+    wrong_page: "This page of the search does not exist.",
+  } as Record<string, string>,
+  similarRefused: "Face cannot search with this face.",
+  searchWithPhoto: "Search with a photo",
+  exampleIntroduction:
+    "Choose a photo of someone to find other photos with a similar face. The photo is only used for this search. Face forgets it when you leave or reload this page, unless you add it to the library.",
+  chooseExample: "Choose a photo",
+  chooseExampleHint:
+    "Or drop one anywhere on this page. JPEG, PNG, WebP or HEIC, up to 300 MB.",
+  lookingForFaces: "Looking for faces…",
+  examplePhoto: "The photo you chose",
+  facesInExample: (count: number) => {
+    if (count === 0)
+      return "No face was found in this photo. Try one that shows the face larger or from the front.";
+    return count === 1
+      ? "1 face was found."
+      : `${numberOf(count)} faces were found. Choose the one to search for.`;
+  },
+  chooseFace: "Faces in the photo you chose",
+  exampleProblems: {
+    413: "This photo is too large. It can have up to 300 MB and 200 megapixels.",
+    415: "This is not a kind of photo that Face can read. Choose a JPEG, PNG, WebP or HEIC file.",
+    422: "This photo is damaged and cannot be read.",
+    503: "Looking for faces in this photo failed. If it is a very large photo, try a smaller copy.",
+  } as Record<number, string>,
+  exampleNotKept: "Face has not added this photo to your library.",
+  addExample: "Add this photo to the library",
+  exampleStates: {
+    busy: "Adding the photo…",
+    added: "The photo was added to your library, and will be scanned soon.",
+    known: "This photo was uploaded before, so it is in your library already.",
+  },
+
   folder: "Photo folder",
   folderNotConnected:
     "No photo folder is connected. Set FACE_PHOTO_FOLDER in the file deploy/.env to the full path of a folder, then start the app again.",

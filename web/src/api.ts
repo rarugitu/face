@@ -64,14 +64,51 @@ export interface PhotoPage {
 /** Why no town can find a photo: it has no coordinates, or no town is near them. */
 export type NoTown = "none" | "no_town";
 
-export interface SearchPage {
+/** What every kind of search gives. */
+export interface ResultPage {
   photos: PhotoPage["photos"];
   /** `after` in the address of the next page. Empty on the last one. */
   next: string | null;
   /** On all pages together. */
   total: number;
+}
+
+export interface SearchPage extends ResultPage {
   /** Photos that may fit, but lack a date or town. These values find them. */
   left_out: { date: "none" | null; place: NoTown | null; photos: number }[];
+}
+
+/** Photos with faces that look like an example, the most similar first. */
+export interface SimilarPage extends ResultPage {
+  /** Photos left out because someone said that they show someone else. */
+  ruled_out: number;
+  /** The photo that the example is in, if it is in the library. */
+  photo_id?: number;
+}
+
+/** What a face looks like to one version of the software. Both belong together. */
+export interface Example {
+  model: string;
+  vector: number[];
+}
+
+/** Where a face is in a photo, as fractions of the upright photo from 0 to 1. */
+export interface FacePosition {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** A photo from outside the library. The server has forgotten it when this arrives. */
+export interface ExamplePhoto {
+  model: string;
+  width: number;
+  height: number;
+  /** A JPEG, encoded as Base64. */
+  preview: string;
+  /** From left to right. */
+  faces: (FacePosition & { vector: number[] })[];
 }
 
 export interface CountryChoice {
@@ -107,13 +144,8 @@ export interface Questions {
   questions: Question[];
 }
 
-export interface FaceDetails {
+export interface FaceDetails extends FacePosition {
   id: number;
-  /** Fractions of the upright photo, from 0 to 1. */
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
   /** Without a name, this is a group of similar faces. */
   person: { id: number; name: string | null } | null;
 }
@@ -270,6 +302,44 @@ export async function getOriginalProblem(
 export async function findPhotos(query: string): Promise<SearchPage> {
   const response = await request(`/api/search?${query}`);
   return (await response.json()) as SearchPage;
+}
+
+/** `query` holds nothing but the page, such as `after=0.7_12`. */
+export async function findSimilarToFace(
+  face: number,
+  query: string,
+): Promise<SimilarPage> {
+  const page = query && `&${query}`;
+  const response = await request(
+    `/api/search/similar?face=${String(face)}${page}`,
+  );
+  return (await response.json()) as SimilarPage;
+}
+
+/** For a face from outside. It goes into the body, because addresses end up in logs. */
+export async function findSimilarToExample(
+  example: Example,
+  query: string,
+): Promise<SimilarPage> {
+  const after = new URLSearchParams(query).get("after");
+  const response = await post("/api/search/similar", {
+    ...example,
+    ...(after !== null && { after }),
+  });
+  return (await response.json()) as SimilarPage;
+}
+
+/** Finds the faces in a photo, without adding it to the library. */
+export async function lookAtExample(
+  file: File,
+  signal: AbortSignal,
+): Promise<ExamplePhoto> {
+  const response = await request("/api/search/example", {
+    method: "POST",
+    body: file,
+    signal,
+  });
+  return (await response.json()) as ExamplePhoto;
 }
 
 export async function getSearchChoices(): Promise<SearchChoices> {

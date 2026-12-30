@@ -1,4 +1,7 @@
-"""What the scanner needs from the face models. Tests use a fake one with the same shape."""
+"""What the scanner and `example_worker.py` need from the face models.
+
+Tests use a fake one with the same shape.
+"""
 
 from dataclasses import dataclass
 from pathlib import Path

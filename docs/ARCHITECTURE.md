@@ -13,7 +13,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 ```
 
 - **Server:** the API and the built web interface, in one container.
-- **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests.
+- **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests. Only the photo of someone who searches with an example goes past it: a short-lived process of the server looks at that one, see "Searching with an example".
 - **Postgres:** the only place that holds state, apart from image files.
 - The server and scanner share one Python project and one container image, started with different commands.
 - The server also needs read access to the connected folder, to show originals.
@@ -100,7 +100,7 @@ The details are in `server/src/face/tables.py`.
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels. Boxes are cut off at the edge of the photo.
-6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. Only the scanner loads OpenCV.
+6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` does.
 7. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
@@ -216,6 +216,55 @@ A result opens in the photo viewer at `/search/photos/<id>`, followed by the sam
 - **Refused searches** get a sentence and links that lead to a search that works, such as the same one without a person who is gone.
 - **People** who are hidden, unnamed or gone are not offered, but are shown when an address contains them, so that they can be removed.
 
+## Searching with an example
+
+Someone can search with a face in the library, or with a photo from outside it (`F3`). `similar.py` finds the photos, and `similar_routes.py` has the addresses.
+
+| Address | Gives |
+|---|---|
+| `GET /api/search/similar?face=<id>` | Photos with faces like this one |
+| `POST /api/search/example` | The faces in a photo from outside, with their vectors and a preview. The photo is the plain body. |
+| `POST /api/search/similar` | Photos with faces like a vector from the answer above |
+
+**Results**
+
+- A photo is a result when one of its faces reaches the lower limit in `RULES`. The most similar face of a photo decides its place. The page says that these faces look alike, and are not always the same person.
+- **The photo that the example is in** is not a result. A photo from outside that is also in the library is one, because that is worth knowing.
+- **A person's answer wins** (`P5`). A face is left out when someone said "no" about it and the person of the example, or the other way round. So are faces that are confirmed as someone with another name, if the example is confirmed too. "Not sure" leaves out nothing. The page says how many photos are left out. For a photo from outside, nobody has said anything yet.
+- **Hidden people** are found. Hiding keeps strangers out of the list of people, and here someone asks for one face on purpose.
+- `next` holds the similarity and number of the last photo on a page, so photos that are deleted in the meantime change nothing else.
+
+**A photo from outside is never kept**
+
+- **In the server,** the photo goes from the request into a pipe, part by part. It is not read as a form, because the framework writes large form files to the disk. The server never holds the photo as a whole.
+- **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It has taken away its own right to write files, and leaves no memory dump when it crashes. It gets no settings, so it does not know the password of the database.
+- **If the person leaves,** the server stops that process at once. It also does so after 2 minutes, or when no part of the photo arrives for 30 seconds.
+- **Logs** contain only the address, which is the same for every photo. The file name is never sent. A failure is logged without its reason.
+- **In the browser,** the photo, the vectors and the page of the results are only in the memory of `ExamplePage`. They are not in the address or the history, so they are gone after leaving or reloading it. The address of a result that someone opens names only that photo of the library.
+- **Between pages,** the browser sends the vector again. The server checks its numbers and its model like any other input.
+- "Add this photo to the library" is an ordinary upload, which sends the file again.
+
+**Why a process of its own.** Handing the photo to the scanner would mean storing it somewhere, and waiting during a long scan. Loading OpenCV in the server would keep that memory in use forever, and a harmful or very large photo could take the website down with it. Starting a process for each photo costs a fraction of a second, which is part of the times below.
+
+- One photo is looked at at a time. Those who wait hold no thread, and their photo waits in their browser.
+- The process lets others go first. On Linux it is also the first to be stopped when memory runs out.
+- Measured on a MacBook in Docker, including the start of the process:
+
+| Photo | Time | Most memory |
+|---|---|---|
+| Less than 1 megapixel | 0.3 seconds | 170 MB |
+| 12 megapixels | 0.5 seconds | 400 MB |
+| 48 megapixels | 0.8 seconds | 660 MB |
+| 200 megapixels | 2 seconds | 2.2 GB |
+
+The server itself used 120 MB before and after. Finding the similar faces took less than 0.1 seconds with 50,000 faces, 6,000 of them similar. On the Pi, a very large photo from outside and another one in the scanner at the same moment can together need more than the 4 GB planned for the app.
+
+**In the web interface**
+
+- `FaceLink` leads from each face in the viewer to `/search/face/<id>`. That address can be opened again, also at a later page.
+- `/search/example` takes a photo from outside. With one face it searches at once, and with several it asks which one.
+- Both use `SimilarPhotos`, which shares its parts with the search page.
+
 ## Changing people
 
 `people.py` holds what users can do with people, and `people_routes.py` its addresses. It stores what users say as answers, and leaves the guesses to `matching.py`. This is what makes every action outlive a new scan, a rebuild and other limits.
@@ -301,7 +350,7 @@ How the page stays quick without mixing up answers:
 
 - `PhotoViewer` lies on top of the page that lists the photos. That page stays as it is, and tells the viewer which photo comes before and after.
 - `useViewer` keeps the open photo in the web address, such as `/photos/12`, together with the search behind it. The page and the photo need routes that share one element, as in `App.tsx`.
-- `FaceLink` leads from a face to its person. The page of a person leads back to the photo of each face, and to a search for all their photos.
+- `FaceLink` leads from a face to its person, and to similar faces. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
 
@@ -320,7 +369,8 @@ How the page stays quick without mixing up answers:
 
 - Tests use a real Postgres with pgvector, not a substitute.
 - Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable. `tests/fake_scanner.py` runs the whole scanner with it in its own process, so that tests can kill it.
-- A few tests run the real models, in `test_recognition.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
+- A few tests run the real models, in `test_recognition.py`, `test_example_photo.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
+- `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.

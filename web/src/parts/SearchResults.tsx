@@ -3,6 +3,7 @@ import { Link, type To } from "react-router";
 import { previewAddress, type SearchChoices, type SearchPage } from "../api";
 import { text } from "../text/en";
 import { PhotoGrid } from "./PhotoGrid";
+import { PHOTOS_ON_A_PAGE, ResultPages } from "./ResultPages";
 import {
   change,
   countryName,
@@ -17,7 +18,6 @@ import {
 } from "./searchAddress";
 import { type Answer, type Refusal, useCounts } from "./useSearch";
 
-const PHOTOS_ON_A_PAGE = 60; // what the server gives
 const MOST_ADVICE = 8; // each one is a search of its own
 
 type NameOf = (person: number) => string;
@@ -249,41 +249,6 @@ function LeftOut(props: {
   );
 }
 
-function Pages(props: {
-  isFirst: boolean;
-  /** Without knowing the page before this one, there is only a way to the first. */
-  isKnown: boolean;
-  isLast: boolean;
-  onNewer: () => void;
-  onOlder: () => void;
-}) {
-  const { isFirst, isLast } = props;
-  if (isFirst && isLast) return null;
-  return (
-    <nav className="pages" aria-label={text.photoPages}>
-      {/* Never disabled for real, because that would take the keyboard away from them. */}
-      <button
-        type="button"
-        aria-disabled={isFirst}
-        onClick={() => {
-          if (!isFirst) props.onNewer();
-        }}
-      >
-        {props.isKnown ? text.newerPhotos : text.firstPage}
-      </button>
-      <button
-        type="button"
-        aria-disabled={isLast}
-        onClick={() => {
-          if (!isLast) props.onOlder();
-        }}
-      >
-        {text.olderPhotos}
-      </button>
-    </nav>
-  );
-}
-
 /** The newest answer. It stays until the next one arrives, so that the page does not jump. */
 export function SearchResults(props: {
   answer: Answer | undefined;
@@ -372,7 +337,7 @@ export function SearchResults(props: {
               takenAt: photo.taken_at,
             }))}
           />
-          <Pages
+          <ResultPages
             isFirst={!after}
             isKnown={!!before}
             isLast={!found.next}

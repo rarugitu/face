@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { type Account, getSession, type SessionState } from "./api";
+import { ExamplePage } from "./pages/ExamplePage";
 import { FolderPage } from "./pages/FolderPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -10,6 +11,7 @@ import { PhotosPage } from "./pages/PhotosPage";
 import { QuestionsPage } from "./pages/QuestionsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SetupPage } from "./pages/SetupPage";
+import { SimilarFacesPage } from "./pages/SimilarFacesPage";
 import { Layout } from "./parts/Layout";
 import { Messages } from "./parts/Messages";
 import { text } from "./text/en";
@@ -70,6 +72,20 @@ export function App() {
               <Route path="photos/:photoId" element={null} />
             </Route>
             <Route path="search" element={<SearchPage onLoggedOut={logOut} />}>
+              <Route index element={null} />
+              <Route path="photos/:photoId" element={null} />
+            </Route>
+            <Route
+              path="search/face/:faceId"
+              element={<SimilarFacesPage onLoggedOut={logOut} />}
+            >
+              <Route index element={null} />
+              <Route path="photos/:photoId" element={null} />
+            </Route>
+            <Route
+              path="search/example"
+              element={<ExamplePage onLoggedOut={logOut} />}
+            >
               <Route index element={null} />
               <Route path="photos/:photoId" element={null} />
             </Route>

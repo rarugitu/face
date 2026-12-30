@@ -1,40 +1,12 @@
 import { type CSSProperties, type RefObject, useEffect } from "react";
-import {
-  type FaceDetails,
-  fullSizeAddress,
-  type PhotoDetails,
-  previewAddress,
-} from "../api";
+import { fullSizeAddress, type PhotoDetails, previewAddress } from "../api";
 import { text } from "../text/en";
 import { describeWithFaces } from "./describePhoto";
-
-const percent = (part: number) => `${String(part * 100)}%`;
+import { Outlines } from "./Outlines";
 
 function scrollTo(area: HTMLElement, left: number, top: number) {
   area.scrollLeft = left;
   area.scrollTop = top;
-}
-
-/** Frames around the faces. Screen readers get the same names from the list of faces. */
-function Outlines(props: { faces: FaceDetails[] }) {
-  return (
-    <div className="outlines" aria-hidden="true">
-      {props.faces.map((face, index) => (
-        <div
-          key={face.id}
-          className={face.bottom > 0.85 ? "outline low" : "outline"}
-          style={{
-            left: percent(face.left),
-            top: percent(face.top),
-            width: percent(face.right - face.left),
-            height: percent(face.bottom - face.top),
-          }}
-        >
-          <span>{face.person?.name ?? index + 1}</span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /**
@@ -122,7 +94,12 @@ export function PhotoPicture(props: {
             onError={props.onFullFailed}
           />
         )}
-        {props.outlines && <Outlines faces={photo.faces} />}
+        {props.outlines && (
+          <Outlines
+            faces={photo.faces}
+            names={photo.faces.map((face) => face.person?.name)}
+          />
+        )}
       </div>
     </div>
   );

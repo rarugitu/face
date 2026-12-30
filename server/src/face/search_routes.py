@@ -47,6 +47,11 @@ class SearchProblem(StrEnum):
     DATE_AND_NO_DATE = "date_and_no_date"
     PLACE_AND_NO_PLACE = "place_and_no_place"
     WRONG_PAGE = "wrong_page"
+    # Only when searching with an example.
+    UNKNOWN_FACE = "unknown_face"  # deleted with its photo
+    FACE_NOT_READY = "face_not_ready"  # the scanner has not seen it with the current model
+    OTHER_MODEL = "other_model"  # the vector comes from before an update
+    NOT_A_FACE = "not_a_face"  # no face model makes such a vector
 
 
 class SearchPage(BaseModel):

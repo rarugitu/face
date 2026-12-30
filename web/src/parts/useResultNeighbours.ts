@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { findPhotos, RequestFailed, type SearchPage } from "../api";
+import { RequestFailed, type ResultPage } from "../api";
 import { change } from "./searchAddress";
 import type { Answer } from "./useSearch";
 
 /** More pages of the same search, fetched to go on where the page on the screen ends. */
 interface More {
   turn: number;
-  newer: SearchPage[];
-  older: SearchPage[];
+  newer: ResultPage[];
+  older: ResultPage[];
 }
 
 /**
@@ -15,9 +15,11 @@ interface More {
  * nothing, and undefined when it is not known yet.
  */
 export function useResultNeighbours(
-  answer: Answer | undefined,
+  answer: Answer<ResultPage> | undefined,
   id: number | undefined,
   onLoggedOut: () => void,
+  /** The same as for `useSearch`. */
+  find: (query: string) => Promise<ResultPage>,
 ): { previous: number | null | undefined; next: number | null | undefined } {
   const [more, setMore] = useState<More>({ turn: 0, newer: [], older: [] });
   const page = answer?.outcome.kind === "found" ? answer.outcome.page : null;
@@ -44,7 +46,7 @@ export function useResultNeighbours(
         [],
         after ? { after } : {}, // empty for the first page
       );
-      findPhotos(params.toString()).then(
+      find(params.toString()).then(
         (found) => {
           if (isOld) return;
           setMore((last) => {
@@ -67,7 +69,7 @@ export function useResultNeighbours(
     return () => {
       isOld = true;
     };
-  }, [onLoggedOut, query, turn, wantedNewer, wantedOlder]);
+  }, [onLoggedOut, query, turn, wantedNewer, wantedOlder, find]);
 
   if (id === undefined || !answer)
     return { previous: undefined, next: undefined };

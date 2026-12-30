@@ -109,6 +109,7 @@ export function PhotoViewer(props: {
   const full = fullId === id;
 
   const lastId = useRef(id);
+  const ownTitle = useRef<string>(undefined);
   useEffect(() => {
     lastId.current = id;
   }, [id]);
@@ -119,7 +120,8 @@ export function PhotoViewer(props: {
     element?.showModal();
     return () => {
       element?.close();
-      document.title = titleBefore;
+      // A link to another page has already given that page its title.
+      if (document.title === ownTitle.current) document.title = titleBefore;
       focusPhoto(lastId.current);
     };
   }, []);
@@ -130,7 +132,8 @@ export function PhotoViewer(props: {
       (found) => {
         if (!current) return;
         setAnswer({ id, photo: found });
-        document.title = text.pageTitle(describePhoto(found.taken_at));
+        ownTitle.current = text.pageTitle(describePhoto(found.taken_at));
+        document.title = ownTitle.current;
       },
       (error: unknown) => {
         if (!current) return;
