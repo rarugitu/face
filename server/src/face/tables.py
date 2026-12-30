@@ -102,6 +102,26 @@ class User(Table):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class LoginSession(Table):
+    """A browser that is logged in. Its cookie holds the token, and this only a hash of it."""
+
+    __tablename__ = "sessions"
+
+    token_hash: Mapped[bytes] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(User.id, ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime]
+
+
+class FailedLogin(Table):
+    """Slows down guessing. The name is hashed, and may belong to nobody."""
+
+    __tablename__ = "failed_logins"
+
+    name_hash: Mapped[bytes] = mapped_column(primary_key=True)
+    failures: Mapped[int]
+    last_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class Source(Table):
     """A connected folder, or the uploads. Its real path comes from the settings."""
 

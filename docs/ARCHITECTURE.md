@@ -63,6 +63,8 @@ The details are in `server/src/face/tables.py`.
 | Table | Holds | Notes |
 |---|---|---|
 | `users` | Name, password hash, role | Roles are `owner` and `family`. |
+| `sessions` | Hash of the login cookie, user, when it ends | One row per logged-in browser. Changing a password removes the user's other rows. |
+| `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
@@ -108,9 +110,11 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 ## Security
 
-- Every route needs a login unless it is on a short, explicit list of exceptions. A test goes through all routes and fails if a new one is open by accident.
+- Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.
 - Image files are served through the server after a login check, never from a public folder.
-- Logins use a session cookie that scripts cannot read. Passwords are hashed with Argon2.
+- Logins use a session cookie that scripts cannot read. It lasts 30 days, and the database holds only a hash of it. Passwords are hashed with Argon2.
+- After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
+- Requests that change something are refused when the browser says they come from another website.
 - Version 1 listens only on `127.0.0.1` on the Mac.
 - The database and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. On k3s a network policy covers all three.
 - Logs never contain passwords, people's names or image data.

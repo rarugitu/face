@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import Literal
 
 import uvicorn
-from fastapi import FastAPI, Response
+from fastapi import Depends, FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
 from face import database
+from face.login import login_routes, make_guard
 from face.settings import Settings
 
 
@@ -37,7 +38,13 @@ class WebInterface(StaticFiles):
 def create_app(settings: Settings) -> FastAPI:
     engine = database.connect(settings)
     # FastAPI's own documentation pages load scripts from another site, so they stay off.
-    app = FastAPI(title="Face", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Face",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(make_guard(engine))],
+    )
 
     @app.get("/api/health")
     def health(response: Response) -> Health:  # pyright: ignore[reportUnusedFunction]
@@ -46,7 +53,9 @@ def create_app(settings: Settings) -> FastAPI:
         response.status_code = 503
         return Health(status="database unavailable")
 
+    app.include_router(login_routes(engine))
     if settings.web_dir:
+        # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))
     return app
 

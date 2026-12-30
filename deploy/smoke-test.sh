@@ -33,6 +33,11 @@ curl --fail --silent "$address/" | grep -q 'id="root"' || fail "the page does no
 compose exec -T database psql --username face --tuples-only --command '\dt' | grep -q answers \
   || fail "the database has no tables"
 
+status=$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST "$address/api/logout")
+[ "$status" = 401 ] || fail "the server answers without a login"
+curl --fail --silent --json '{"name": "Owner", "password": "smoke test password"}' \
+  "$address/api/setup" | grep -q '"owner"' || fail "the owner account cannot be made"
+
 compose exec -T scanner python -c "
 import sys, pillow_heif
 from face.photos import read

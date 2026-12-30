@@ -35,7 +35,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: the tables in `docs/ARCHITECTURE.md` and the step that applies database changes.
   - Done when: changes apply to an empty database and to one with data, and nothing is lost.
 
-- [ ] **T06 Owner login**: `U1` `U2` `U3`
+- [x] **T06 Owner login**: `U1` `U2` `U3`
   - Needs: T05
   - Build: first-time owner setup, login, logout, password change and slowed-down failed logins.
   - Done when: a test proves that every route except the listed exceptions refuses visitors who are not logged in.
