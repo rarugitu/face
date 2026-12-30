@@ -12,8 +12,8 @@ x-limited: &limited
 
 # The memory limits only stop a container that has gone wrong from taking everything. They reserve
 # nothing, and may be larger than the memory that Docker has. The largest photos need about 2.2 GB,
-# and the server can work on several at once. Beyond its limit, the process with an example photo is
-# stopped first, see example_worker.py.
+# and the server can work on several at once. Beyond its limit, a process that opens a photo is
+# stopped first, see confined.py.
 x-app: &app
   <<: *limited
   mem_limit: 4g

@@ -119,10 +119,10 @@ for service in database update server scanner; do
     || fail "the $service can do or write more than it should, or less: $found"
 done
 
-# The process for an example photo ignores it when this does not work, so nobody would notice.
+# The processes that open photos ignore it when this does not work, so nobody would notice.
 compose exec -T server python -c "
 import os, pathlib
-from face.example_worker import leave_no_trace, let_others_go_first
+from face.confined import leave_no_trace, let_others_go_first
 let_others_go_first()
 leave_no_trace()
 assert os.nice(0) == 10
@@ -133,7 +133,7 @@ except OSError:
     pass
 else:
     raise SystemExit('written')
-" || fail "the process for an example photo cannot limit itself"
+" || fail "the processes that open photos cannot limit themselves"
 
 for image in $(compose config --images | sort -u); do
   architecture=$(docker image inspect --format '{{.Architecture}}' "$image")
