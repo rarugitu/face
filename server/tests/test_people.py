@@ -319,6 +319,27 @@ def test_merging_does_not_bring_back_an_answer_that_was_overruled(family: Family
     family.after_everything()
 
 
+@pytest.mark.parametrize(
+    ("answers", "stays_with_anna"),
+    [
+        ([NO], True),
+        ([NOT_SURE], True),
+        ([NO, YES], False),  # the "no" counts again
+        ([NOT_SURE, NO], False),  # and so does the "not sure"
+    ],
+)
+def test_merging_does_not_bring_back_an_undone_answer(
+    family: Family, answers: list[AnswerKind], stays_with_anna: bool
+):
+    anna, ann = family.person("Anna", only(0)), family.person("Ann", only(3))
+    [face] = family.scan(like(0.9))
+    numbers = [family.answer((face, ann, answer))[0] for answer in answers]
+    family.undo(numbers[-1])
+    family.send(f"/{anna}/merge", others=[ann])
+    assert family.who(face) == (anna if stays_with_anna else None)
+    family.after_everything()
+
+
 def test_merging_someone_with_themselves_changes_nothing(family: Family):
     anna = family.person("Anna", only(0))
     assert family.send(f"/{anna}/merge", others=[anna])["faces"] == 1
