@@ -1,0 +1,216 @@
+"""Reads photos: the upright picture, when and where it was taken, and a small preview.
+
+Works on the bytes of a file and never writes to it. Damaged photos are expected here, and lead to
+a SkippedPhoto that says why.
+"""
+
+import hashlib
+import io
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path, PurePath
+
+from PIL import ExifTags, Image, UnidentifiedImageError
+from pillow_heif import register_heif_opener  # pyright: ignore[reportUnknownVariableType]
+
+register_heif_opener()
+
+PHOTO_ENDINGS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+# Files that come with photos but were never meant to be looked at.
+HELPER_FILES = {"thumbs.db", "desktop.ini"}
+HELPER_ENDINGS = {".aae", ".xmp"}
+
+# Only these decoders are used, whatever the file claims to be. Every other one is a needless risk.
+FORMATS = ("JPEG", "PNG", "WEBP", "HEIF")
+
+MAX_BYTES = 300 * 1024**2
+MAX_PIXELS = 200_000_000  # the largest phone cameras
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+PREVIEW_SIZE = 1280
+
+# How to turn a photo upright, for each rotation that EXIF can store. 1 is upright already.
+TURNS = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+
+class SkipReason(StrEnum):
+    """Stored in the database. The web interface turns these into sentences."""
+
+    UNSUPPORTED = "unsupported"
+    DAMAGED = "damaged"
+    TOO_LARGE = "too large"
+    NO_ACCESS = "no access"
+
+
+class SkippedPhoto(Exception):  # noqa: N818  # not an error, but a normal outcome
+    def __init__(self, reason: SkipReason) -> None:
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Photo:
+    content_hash: bytes
+    image: Image.Image  # upright, in RGB
+    taken_at: datetime | None  # what the camera's clock showed, without a time zone
+    coordinates: tuple[float, float] | None  # latitude and longitude
+
+
+def sort_names(names: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Splits the file names of one folder into photos and unsupported files.
+
+    Leaves out what nobody would call a skipped photo: hidden files, helper files, and the video
+    half of an Apple Live Photo, which has the same name as its photo.
+    """
+    visible = sorted(name for name in names if not name.startswith("."))
+    photos = [name for name in visible if PurePath(name).suffix.lower() in PHOTO_ENDINGS]
+    photo_stems = {PurePath(name).stem.lower() for name in photos}
+    unsupported: list[str] = []
+    for name in visible:
+        path = PurePath(name.lower())
+        is_helper = path.name in HELPER_FILES or path.suffix in HELPER_ENDINGS
+        is_live_photo_video = path.suffix == ".mov" and path.stem in photo_stems
+        if path.suffix not in PHOTO_ENDINGS and not is_helper and not is_live_photo_video:
+            unsupported.append(name)
+    return photos, unsupported
+
+
+def load(path: Path) -> bytes:
+    """The bytes of a file. Other errors, such as a NAS that is off, are not the photo's fault."""
+    try:
+        with path.open("rb") as file:
+            data = file.read(MAX_BYTES + 1)
+    except PermissionError as error:
+        raise SkippedPhoto(SkipReason.NO_ACCESS) from error
+    if len(data) > MAX_BYTES:
+        raise SkippedPhoto(SkipReason.TOO_LARGE)
+    return data
+
+
+def read(data: bytes) -> Photo:
+    try:
+        with Image.open(io.BytesIO(data), formats=FORMATS) as image:
+            if image.width * image.height > MAX_PIXELS:
+                raise SkippedPhoto(SkipReason.TOO_LARGE)
+            image.load()
+            exif = read_exif(image)
+            upright = turn_upright(to_rgb(image), exif)
+    except SkippedPhoto, MemoryError:
+        raise
+    except Image.DecompressionBombError as error:
+        raise SkippedPhoto(SkipReason.TOO_LARGE) from error
+    except UnidentifiedImageError as error:
+        raise SkippedPhoto(why_unidentified(data)) from error
+    except Exception as error:  # decoders fail in many different ways on damaged files
+        raise SkippedPhoto(SkipReason.DAMAGED) from error
+    return Photo(
+        content_hash=hashlib.sha256(data).digest(),
+        image=upright,
+        taken_at=read_date(exif),
+        coordinates=read_coordinates(exif),
+    )
+
+
+def make_preview(image: Image.Image) -> bytes:
+    """A small JPEG without the date, place or camera of the original."""
+    scale = min(1, PREVIEW_SIZE / max(image.size))
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    resize = image.resize  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    preview = resize(size, Image.Resampling.LANCZOS, reducing_gap=2)
+    file = io.BytesIO()
+    preview.save(file, "JPEG", quality=82, icc_profile=image.info.get("icc_profile"))
+    return file.getvalue()
+
+
+def why_unidentified(data: bytes) -> SkipReason:
+    """Tells a damaged photo from something else that has the name of a photo."""
+    starts_like_a_photo = (
+        data.startswith((b"\xff\xd8", b"\x89PNG"))
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        or (data[4:8] == b"ftyp" and data[8:12] in {b"heic", b"heix", b"mif1", b"msf1"})
+    )
+    is_blank = not data.strip(b"\0")
+    return SkipReason.DAMAGED if starts_like_a_photo or is_blank else SkipReason.UNSUPPORTED
+
+
+def to_rgb(image: Image.Image) -> Image.Image:
+    # The colour profile describes the original colours, so it only stays when those are kept.
+    profile = image.info.get("icc_profile") if image.mode in {"RGB", "RGBA"} else None
+    if image.mode.startswith("I;16"):
+        brightness = image.point(lambda value: value / 256)  # pyright: ignore[reportUnknownMemberType]
+        image = brightness.convert("L")
+    if image.has_transparency_data:
+        image = image.convert("RGBA")
+        white = Image.new("RGBA", image.size, "white")
+        image = Image.alpha_composite(white, image)
+    converted = image.convert("RGB")
+    converted.info = {"icc_profile": profile} if profile else {}
+    return converted
+
+
+def read_exif(image: Image.Image) -> Image.Exif:
+    """Damaged details are no reason to skip a photo that can be seen."""
+    try:
+        return image.getexif()
+    except Exception:
+        return Image.Exif()
+
+
+def read_part(exif: Image.Exif, part: ExifTags.IFD) -> dict[int, object]:
+    try:
+        return dict(exif.get_ifd(part))
+    except Exception:
+        return {}
+
+
+def turn_upright(image: Image.Image, exif: Image.Exif) -> Image.Image:
+    turn = TURNS.get(exif.get(ExifTags.Base.Orientation, 1))
+    return image if turn is None else image.transpose(turn)
+
+
+def read_date(exif: Image.Exif) -> datetime | None:
+    """Only the moment the photo was taken. Never the date it was edited, scanned or copied."""
+    value = read_part(exif, ExifTags.IFD.Exif).get(ExifTags.Base.DateTimeOriginal)
+    parts = re.match(r"(\d{4})\D(\d\d)\D(\d\d)\D(\d\d)\D(\d\d)\D(\d\d)", str(value), re.ASCII)
+    try:
+        return datetime.strptime("".join(parts.groups()), "%Y%m%d%H%M%S") if parts else None
+    except ValueError:  # such as 0000:00:00 00:00:00
+        return None
+
+
+def read_coordinates(exif: Image.Exif) -> tuple[float, float] | None:
+    gps = read_part(exif, ExifTags.IFD.GPSInfo)
+    latitude = to_degrees(gps.get(ExifTags.GPS.GPSLatitude), gps.get(ExifTags.GPS.GPSLatitudeRef))
+    longitude = to_degrees(
+        gps.get(ExifTags.GPS.GPSLongitude), gps.get(ExifTags.GPS.GPSLongitudeRef)
+    )
+    if latitude is None or longitude is None:
+        return None
+    if abs(latitude) > 90 or abs(longitude) > 180:
+        return None
+    if latitude == longitude == 0:  # what cameras write when they do not know
+        return None
+    return latitude, longitude
+
+
+def to_degrees(value: object, direction: object) -> float | None:
+    try:
+        degrees, minutes, seconds = (float(part) for part in value)  # type: ignore[union-attr]
+    except TypeError, ValueError, ZeroDivisionError:
+        return None
+    result = degrees + minutes / 60 + seconds / 3600
+    if not math.isfinite(result):
+        return None
+    return -result if str(direction).strip("\0 ").upper() in {"S", "W"} else result

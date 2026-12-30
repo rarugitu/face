@@ -243,7 +243,7 @@ These are starting points for the design, not final choices, except for Python, 
 | Finding faces | YuNet | MIT licence. Handles faces from about 10 to 300 pixels, so large photos and close-ups need resizing first. |
 | Telling people apart | SFace, compared with AuraFace | See below. |
 | Running the models | ONNX Runtime, or OpenCV | OpenCV has built-in support for YuNet and SFace. AuraFace needs ONNX Runtime. |
-| Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. |
+| Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. The ready-made package also contains the GPL encoder x265, so we build it without that. |
 | Place names | GeoNames city list | CC BY 4.0, so the app must credit GeoNames. |
 
 **Choosing the face model.** The same model must be used on the Mac and the Pi, because faces from different models cannot be compared. The Pi therefore decides.

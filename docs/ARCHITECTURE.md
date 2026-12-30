@@ -25,7 +25,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | Python | 3.14, managed with `uv` |
 | API | FastAPI |
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
-| Images | Pillow with pillow-heif |
+| Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. |
 | Face models | YuNet to find faces. SFace or AuraFace to tell people apart, decided in `T02`. |
 | Web interface | React, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
@@ -86,7 +86,7 @@ The details are in `server/src/face/tables.py`.
 
 1. **Find.** Go through the connected folder, or receive an upload. A new or changed file gets a `scan_jobs` row. Unchanged size and modified time means the file is skipped.
 2. **Identify.** Calculate the content hash. If the photo is already known, only record the new location.
-3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date.
+3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels.
 6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input, but AuraFace needs values from -1 to 1. `prototype/` has working code for both.

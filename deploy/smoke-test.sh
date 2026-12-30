@@ -33,6 +33,13 @@ curl --fail --silent "$address/" | grep -q 'id="root"' || fail "the page does no
 compose exec -T database psql --username face --tuples-only --command '\dt' | grep -q answers \
   || fail "the database has no tables"
 
+compose exec -T scanner python -c "
+import sys, pillow_heif
+from face.photos import read
+assert read(sys.stdin.buffer.read()).image.size == (64, 128)
+assert pillow_heif.libheif_info()['HEIF'] == '', 'contains an encoder, probably x265'
+" <../server/tests/fixtures/rotated.heic || fail "HEIC support is not as expected"
+
 for image in $(compose config --images | sort -u); do
   architecture=$(docker image inspect --format '{{.Architecture}}' "$image")
   [ "$architecture" = arm64 ] || fail "$image is $architecture, not arm64"

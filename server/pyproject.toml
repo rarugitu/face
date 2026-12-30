@@ -7,6 +7,8 @@ dependencies = [
     "alembic",
     "fastapi",
     "pgvector",
+    "pillow",
+    "pillow-heif",
     "psycopg[binary]",
     "pydantic-settings",
     "sqlalchemy",

@@ -47,7 +47,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### Photos
 
-- [ ] **T08 Reading photos**: `A3` `A4` `A5`
+- [x] **T08 Reading photos**: `A3` `A4` `A5`
   - Needs: T04
   - Build: decode each format, turn photos upright, read date and coordinates, make previews, and explain why a file was skipped.
   - Done when: tests cover each format, all eight stored rotations, damaged files, missing dates, and the video half of a Live Photo.
