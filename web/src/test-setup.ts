@@ -7,6 +7,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The test environment draws nothing, so there is nowhere to scroll to.
+if ("Element" in globalThis) Element.prototype.scrollIntoView = () => undefined;
+
 // The test environment has no dialogs. The journeys test them in real browsers.
 if ("HTMLDialogElement" in globalThis) {
   Object.assign(HTMLDialogElement.prototype, {

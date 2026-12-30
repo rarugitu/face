@@ -207,6 +207,8 @@ With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Po
 
 **The search page** is at `/search`, with the same parts in its address as `GET /api/search`. It passes the address on as it is, without `limit`, so the server alone decides what a search means. `/search?with=7` shows the photos of person 7. `searchAddress.ts` reads and writes addresses.
 
+A result opens in the photo viewer at `/search/photos/<id>`, followed by the same search. `useResultNeighbours` gives the photos before and after it, and asks for another page of results only when someone gets to the border. Closing the viewer does not search again.
+
 - **The form** holds a draft. Only the Search button changes the address. Each search is therefore one step for the Back button, and half a date is never searched.
 - **Results** stay until the next answer arrives. An answer that comes after a newer question is ignored. The number of photos is in one `status` area, which is read aloud once for each answer.
 - **Pages** have `after` in their address. The way back to newer pages is kept in the browser's history, because an address cannot tell it. Someone who opens the address of a later page gets a button to the first page instead.
@@ -237,6 +239,19 @@ With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Po
 - **Pictures of faces.** `GET /api/faces/<id>/picture` cuts a square of at most 256 pixels from the preview, each time it is needed. That takes about 10 ms, works while the folder is off, and leaves no more face data to delete. The price is that faces that are tiny in a photo look blurred.
 
 With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does merging two people with 14,000 faces together.
+
+**The People page** (`PeoplePage.tsx`) shows people with a name, then groups with the largest first, and hidden ones on request.
+
+- Naming goes from group to group: type a name, press Enter, and the next field has the focus. `NameForm` offers known people while someone types.
+- A group keeps its place on the screen whatever happens to it. During a scan, new groups are added at the end, numbers change in place, and a group that is gone says so. A group that was named or hidden stays there as well. The list is sorted again only by "Update the list", or when a name could not be saved because the group is gone.
+- After a scan or a change, the page looks a few more times, because the scanner makes groups a moment later.
+- Hiding does not ask first, and can be taken back at once.
+
+**The page of a person** (`PersonPage.tsx`, `/people/<id>`) shows all faces in pages. Confirmed ones say so in words. A group has the same page without renaming, merging and deleting.
+
+- `SamePerson` asks before every merge, because it cannot be undone. It also shows the people from a "name taken" answer, and offers to use the name for someone else.
+- Moving, confirming, taking away and hiding never ask, because a person can correct them. Moving asks only when the typed name is taken.
+- `useChange` runs one change at a time and loads everything again afterwards, because moving a face can pull others along. If a person or face is gone, it says that nothing was saved.
 
 ## Asking about doubtful faces
 
@@ -286,6 +301,7 @@ How the page stays quick without mixing up answers:
 
 - `PhotoViewer` lies on top of the page that lists the photos. That page stays as it is, and tells the viewer which photo comes before and after.
 - `useViewer` keeps the open photo in the web address, such as `/photos/12`, together with the search behind it. The page and the photo need routes that share one element, as in `App.tsx`.
+- `FaceLink` leads from a face to its person. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
 
@@ -307,6 +323,7 @@ How the page stays quick without mixing up answers:
 - A few tests run the real models, in `test_recognition.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
+- The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
 
 ## Version 2 is already in view
 

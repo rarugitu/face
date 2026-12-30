@@ -10,41 +10,30 @@ export interface GridPhoto {
 }
 
 /**
- * Photos in rows. Each opens in the viewer, unless `linked` is false. A list with a viewer of its
- * own passes `addressOf` from `useViewer`.
+ * Photos in rows. Each opens in the viewer. A list with a viewer of its own passes `addressOf` from
+ * `useViewer`, and in `state` what its page keeps in the history of the browser.
  */
 export function PhotoGrid(props: {
   photos: GridPhoto[];
-  linked?: boolean;
+  state?: object;
   addressOf?: (id: number) => To;
 }) {
-  const {
-    photos,
-    linked = true,
-    addressOf = (id) => `/photos/${String(id)}`,
-  } = props;
-  const picture = (photo: GridPhoto) => (
-    <img
-      src={photo.preview}
-      alt={describePhoto(photo.takenAt)}
-      loading="lazy"
-    />
-  );
+  const { photos, state, addressOf = (id) => `/photos/${String(id)}` } = props;
   return (
     <ul className="photo-grid">
       {photos.map((photo) => (
         <li key={photo.id}>
-          {linked ? (
-            <Link
-              id={linkId(photo.id)}
-              to={addressOf(photo.id)}
-              state={FROM_LIST}
-            >
-              {picture(photo)}
-            </Link>
-          ) : (
-            picture(photo)
-          )}
+          <Link
+            id={linkId(photo.id)}
+            to={addressOf(photo.id)}
+            state={{ ...state, ...FROM_LIST }}
+          >
+            <img
+              src={photo.preview}
+              alt={describePhoto(photo.takenAt)}
+              loading="lazy"
+            />
+          </Link>
         </li>
       ))}
     </ul>

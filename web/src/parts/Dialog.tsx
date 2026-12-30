@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 /**
  * A window on top of the page. Show it by rendering it, and stop rendering it in `onClose`.
@@ -12,7 +12,9 @@ export function Dialog(props: {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
 
-  useEffect(() => {
+  // Not useEffect, which cleans up only after the dialog has left the page. The browser then does
+  // not return to where the user was.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();

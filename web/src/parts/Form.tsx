@@ -10,6 +10,7 @@ export function Field(props: {
   hint?: string;
   minLength?: number;
   maxLength?: number;
+  defaultValue?: string;
 }) {
   const id = useId();
   const { label, hint, type = "text", ...input } = props;

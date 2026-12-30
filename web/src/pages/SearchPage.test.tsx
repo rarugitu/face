@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { PersonSummary, SearchChoices, SearchPage } from "../api";
+import type { Person, SearchChoices, SearchPage } from "../api";
 import { App } from "../App";
 import { text } from "../text/en";
 
-const person = (id: number, name: string | null): PersonSummary => ({
+const person = (id: number, name: string | null): Person => ({
   ...{ id, name, hidden: false },
   ...{ faces: 3, photos: 2, face_id: id * 10 },
 });
@@ -48,8 +48,8 @@ type Reply = SearchPage | Response | Promise<Response>;
 
 /** What the server has. A test can change it at any time. */
 let server: {
-  named: PersonSummary[];
-  others: PersonSummary[];
+  named: Person[];
+  others: Person[];
   choices: () => Response;
   find: (query: URLSearchParams) => Reply;
   /** The searches for a page of photos, in the order in which they came. */
@@ -533,6 +533,51 @@ test("a later page can be opened from its address", async () => {
   await settle();
   expect(address()).toBe("with=1");
   screen.getByText(text.photoPage(1, 3));
+});
+
+test("photos open in the viewer, which goes on across pages and comes back", async () => {
+  const photosOf = (...ids: number[]) =>
+    ids.map((id) => ({ id, taken_at: null }));
+  const pages: Record<string, SearchPage> = {
+    "": page(100, { photos: photosOf(9, 8), next: "none_8" }),
+    none_8: page(100, { photos: photosOf(7, 6) }),
+  };
+  server.find = (query) => pages[query.get("after") ?? ""] ?? page(0);
+  await open("with=1");
+  fireEvent.click(button(text.olderPhotos));
+  await settle();
+  const before = server.asked.length;
+  fireEvent.click(
+    screen.getAllByRole("link", { name: text.photoWithoutDate })[0] as Element,
+  );
+  await settle();
+  const at = () => window.location.pathname;
+  expect(at()).toBe("/search/photos/7");
+  expect(address()).toBe("with=1&after=none_8");
+
+  // The page before this one is only asked for when someone gets to its border.
+  expect(server.asked.slice(before)).toEqual(["with=1"]);
+  fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+  await settle();
+  expect(at()).toBe("/search/photos/8");
+  fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+  await settle();
+  fireEvent.keyDown(document.body, { key: "ArrowLeft" }); // there is nothing before the first
+  await settle();
+  expect(at()).toBe("/search/photos/9");
+  for (const expected of [8, 7, 6, 6]) {
+    fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await settle();
+    expect(at()).toBe(`/search/photos/${String(expected)}`);
+  }
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await settle();
+  expect(at()).toBe("/search");
+  expect(address()).toBe("with=1&after=none_8");
+  // Closing is no new search, and the way back to the first page is still known.
+  expect(server.asked.slice(before)).toEqual(["with=1"]);
+  screen.getByText(text.photoPage(2, 2));
 });
 
 test("can try again when the app cannot be reached", async () => {

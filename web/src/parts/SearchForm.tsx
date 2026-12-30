@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { PersonSummary, SearchChoices } from "../api";
+import type { Person, SearchChoices } from "../api";
 import { text } from "../text/en";
 import { PeopleChoice } from "./PeopleChoice";
 import {
@@ -138,7 +138,7 @@ export function SearchForm(props: {
   /** The search in the address, without its page. */
   query: string;
   choices: SearchChoices;
-  people: PersonSummary[];
+  people: Person[];
   busy: boolean;
   onSearch: (params: URLSearchParams) => void;
 }) {

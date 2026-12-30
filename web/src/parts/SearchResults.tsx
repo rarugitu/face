@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Link } from "react-router";
+import { Link, type To } from "react-router";
 import { previewAddress, type SearchChoices, type SearchPage } from "../api";
 import { text } from "../text/en";
 import { PhotoGrid } from "./PhotoGrid";
@@ -290,6 +290,7 @@ export function SearchResults(props: {
   busy: boolean;
   nameOf: NameOf;
   choices: SearchChoices | undefined;
+  addressOf: (photo: number) => To;
   onAgain: () => void;
   /** `after` of the page to open, and of all pages before that one if they are known. */
   onPage: (after: string, before: string[] | undefined) => void;
@@ -363,7 +364,8 @@ export function SearchResults(props: {
       {found && !isEmpty && (
         <>
           <PhotoGrid
-            linked={false}
+            addressOf={props.addressOf}
+            state={{ before: answer?.before }}
             photos={found.photos.map((photo) => ({
               id: photo.id,
               preview: previewAddress(photo.id),

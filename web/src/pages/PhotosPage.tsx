@@ -15,6 +15,7 @@ import {
   type Uploads,
 } from "../api";
 import { Dialog } from "../parts/Dialog";
+import { FaceLink } from "../parts/FaceLink";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { PhotoGrid } from "../parts/PhotoGrid";
@@ -376,6 +377,7 @@ export function PhotosPage(props: {
           onMove={moveTo}
           onClose={viewer.close}
           onLoggedOut={onLoggedOut}
+          faceActions={(face) => <FaceLink face={face} />}
         />
       )}
       {deleting && (

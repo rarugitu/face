@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import type { PersonSummary } from "../src/api";
+import type { Person } from "../src/api";
 import { text } from "../src/text/en";
 import { logIn } from "./owner";
 import { makePhoto } from "./photo";
@@ -26,7 +26,7 @@ async function upload(page: Page, name: string, photo: Buffer) {
 /** The group that the scanner makes from the two photos of the same face. */
 async function findGroup(page: Page): Promise<number | undefined> {
   const answer = await page.request.get("/api/people?show=unnamed");
-  const { people } = (await answer.json()) as { people: PersonSummary[] };
+  const { people } = (await answer.json()) as { people: Person[] };
   return people.find((group) => group.photos === 2)?.id;
 }
 
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
     data: { name: NAME },
   });
   expect(named.status()).toBe(200);
-  person = ((await named.json()) as PersonSummary).id;
+  person = ((await named.json()) as Person).id;
 });
 
 test.afterEach(async ({ page }) => {
@@ -112,6 +112,36 @@ test("a search is opened again from its address", async ({ page }) => {
   await expect(
     page.getByRole("img", { name: text.photoFrom("July 1, 2023") }),
   ).toBeVisible();
+});
+
+test("from a result to its photo, the person in it, and all their photos", async ({
+  page,
+}) => {
+  await page.goto(`/search?with=${String(person)}`);
+  await expect(headline(page)).toHaveText(text.photosFound(2));
+  await page
+    .getByRole("link", { name: text.photoFrom("July 1, 2023") })
+    .click();
+  const viewer = page.locator("dialog.viewer");
+  await expect(viewer.getByText("krakow.jpg")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByText("unknown.jpg")).toBeVisible();
+  await expect(page).toHaveURL(/\/search\/photos\/\d+\?with=\d+$/);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(
+    page.getByRole("link", { name: text.photoWithoutDate }),
+  ).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await viewer.getByRole("link", { name: text.aboutPerson(NAME) }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(NAME);
+  await page.getByRole("link", { name: text.photoOfFace(1) }).click();
+  await expect(viewer.getByText(NAME)).not.toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(NAME);
+  await page.getByRole("link", { name: text.allPhotosOf(NAME) }).click();
+  await expect(headline(page)).toHaveText(text.photosFound(2));
 });
 
 test("an empty result explains what to change", async ({ page }) => {

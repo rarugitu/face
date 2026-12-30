@@ -4,6 +4,8 @@ import { type Account, getSession, type SessionState } from "./api";
 import { FolderPage } from "./pages/FolderPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { PeoplePage } from "./pages/PeoplePage";
+import { PersonPage } from "./pages/PersonPage";
 import { PhotosPage } from "./pages/PhotosPage";
 import { QuestionsPage } from "./pages/QuestionsPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -67,13 +69,21 @@ export function App() {
               <Route index element={null} />
               <Route path="photos/:photoId" element={null} />
             </Route>
-            <Route
-              path="search"
-              element={<SearchPage onLoggedOut={logOut} />}
-            />
+            <Route path="search" element={<SearchPage onLoggedOut={logOut} />}>
+              <Route index element={null} />
+              <Route path="photos/:photoId" element={null} />
+            </Route>
             <Route
               path="folder"
               element={<FolderPage onLoggedOut={logOut} />}
+            />
+            <Route
+              path="people"
+              element={<PeoplePage onLoggedOut={logOut} />}
+            />
+            <Route
+              path="people/:id"
+              element={<PersonPage onLoggedOut={logOut} />}
             />
             <Route
               path="questions"

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useId, useState } from "react";
-import { faceAddress, type PersonSummary } from "../api";
+import { Link } from "react-router";
+import { faceAddress, type Person } from "../api";
 import { text } from "../text/en";
 
 /** Without accents and capitals, so that "lukasz" finds "Łukasz". */
@@ -15,7 +16,7 @@ const simplify = (name: string) =>
 export function PeopleChoice(props: {
   label: string;
   hint: string;
-  people: PersonSummary[];
+  people: Person[];
   chosen: number[];
   startsOpen: boolean;
   onChange: (person: number, isChosen: boolean) => void;
@@ -27,9 +28,8 @@ export function PeopleChoice(props: {
   const id = useId();
 
   const wanted = simplify(typed);
-  const fits = (person: PersonSummary) =>
-    simplify(person.name ?? "").includes(wanted);
-  const isChosen = (person: PersonSummary) => chosen.includes(person.id);
+  const fits = (person: Person) => simplify(person.name ?? "").includes(wanted);
+  const isChosen = (person: Person) => chosen.includes(person.id);
   const found = people.filter(fits);
   const shown = people.filter((person) => isChosen(person) || fits(person));
 
@@ -60,7 +60,9 @@ export function PeopleChoice(props: {
         <legend>{label}</legend>
         <p id={`${id}-hint`}>{props.hint}</p>
         {people.length === 0 ? (
-          <p>{text.nobodyNamed}</p>
+          <p>
+            {text.nobodyNamed} <Link to="/people">{text.toPeople}</Link>
+          </p>
         ) : (
           <>
             <div className="field">

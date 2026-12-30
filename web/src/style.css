@@ -142,6 +142,7 @@ dialog h2 {
 
 .messages {
   position: fixed;
+  z-index: 3;
   inset: auto 1rem 1rem;
   display: flex;
   align-items: center;
@@ -295,6 +296,169 @@ progress {
 .compared-faces li img {
   width: 8rem;
   height: 8rem;
+}
+
+.face {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0.4rem;
+  background: var(--raised);
+}
+
+/* The page itself keeps things in place when something above them changes, in every browser. */
+.keeps-place {
+  overflow-anchor: none;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.people.groups {
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.people li {
+  overflow-wrap: anywhere;
+}
+
+.people a {
+  display: block;
+}
+
+.people small {
+  display: block;
+  color: var(--quiet);
+}
+
+.groups li {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+.groups .face {
+  width: 9rem;
+}
+
+.faces label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.faces input {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  min-height: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+
+/* Not only by the small tick. */
+.faces :checked + .face {
+  outline: 4px solid var(--main);
+  outline-offset: -4px;
+}
+
+.narrow-form {
+  max-width: 26rem;
+}
+
+.tools {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.5rem;
+  background: var(--page);
+}
+
+/* Otherwise the tools above or a message below could cover what has the focus. */
+.people :is(a, input, button) {
+  scroll-margin-block: 9rem 6rem;
+}
+
+.name-form {
+  position: relative;
+}
+
+.name-form .row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.name-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  margin-top: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--page);
+  scroll-margin-block: 1rem 6rem;
+}
+
+/* A dialog would cut it off. */
+dialog .suggestions {
+  position: static;
+}
+
+.suggestions [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+}
+
+.suggestions .face {
+  width: 2.5rem;
+}
+
+.suggestions small {
+  color: var(--quiet);
+}
+
+.suggestions [aria-selected="true"] {
+  outline: 3px solid var(--main);
+  outline-offset: -3px;
+  background: var(--raised);
+}
+
+.same-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.same-person > div {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.same-person .face {
+  width: 9rem;
 }
 
 kbd {

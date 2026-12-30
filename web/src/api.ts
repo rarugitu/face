@@ -61,17 +61,6 @@ export interface PhotoPage {
   has_older: boolean;
 }
 
-export interface PersonSummary {
-  id: number;
-  /** Empty for a group that nobody has named. */
-  name: string | null;
-  hidden: boolean;
-  faces: number;
-  photos: number;
-  /** One to show. Empty when there are no faces. */
-  face_id: number | null;
-}
-
 /** Why no town can find a photo: it has no coordinates, or no town is near them. */
 export type NoTown = "none" | "no_town";
 
@@ -288,26 +277,6 @@ export async function getSearchChoices(): Promise<SearchChoices> {
   return (await response.json()) as SearchChoices;
 }
 
-/** Everyone who has a name and is not hidden, in the order of their names. */
-export async function getNamedPeople(): Promise<PersonSummary[]> {
-  const people: PersonSummary[] = [];
-  for (;;) {
-    const offset = String(people.length);
-    const response = await request(`/api/people?limit=200&offset=${offset}`);
-    const page = (await response.json()) as {
-      total: number;
-      people: PersonSummary[];
-    };
-    people.push(...page.people);
-    if (page.people.length === 0 || people.length >= page.total) return people;
-  }
-}
-
-export async function getPerson(id: number): Promise<PersonSummary> {
-  const response = await request(`/api/people/${String(id)}`);
-  return (await response.json()) as PersonSummary;
-}
-
 /** Says whether the photo is new. False means that it was uploaded before. */
 export async function uploadPhoto(file: File): Promise<boolean> {
   const address = `/api/uploads?name=${encodeURIComponent(file.name)}`;
@@ -321,6 +290,126 @@ export async function deleteUpload(id: number): Promise<void> {
 
 export function faceAddress(id: number): string {
   return `/api/faces/${String(id)}/picture`;
+}
+
+/** A person, or a group of similar faces that nobody has named. */
+export interface Person {
+  id: number;
+  name: string | null;
+  hidden: boolean;
+  faces: number;
+  photos: number;
+  /** A face to show. Empty when there are no faces. */
+  face_id: number | null;
+}
+
+export type PeopleKind = "named" | "unnamed" | "hidden";
+
+export interface PeoplePage {
+  /** On all pages. */
+  total: number;
+  people: Person[];
+}
+
+export interface FacePage {
+  /** `confirmed` means by a person, and not a guess. */
+  faces: { id: number; photo_id: number; confirmed: boolean }[];
+  has_older: boolean;
+}
+
+const MOST_PEOPLE = 200; // what the server gives at once
+
+/** The first people of a kind, at least `most` if there are that many. */
+export async function getPeople(
+  kind: PeopleKind,
+  most = Infinity,
+): Promise<PeoplePage> {
+  const people = new Map<number, Person>();
+  for (let offset = 0; ; offset += MOST_PEOPLE) {
+    const response = await request(
+      `/api/people?show=${kind}&offset=${String(offset)}&limit=${String(MOST_PEOPLE)}`,
+    );
+    const page = (await response.json()) as PeoplePage;
+    for (const person of page.people) people.set(person.id, person);
+    if (people.size >= most || offset + MOST_PEOPLE >= page.total)
+      return { total: page.total, people: [...people.values()] };
+  }
+}
+
+const personAddress = (id: number) => `/api/people/${String(id)}`;
+
+async function readPerson(response: Promise<Response>): Promise<Person> {
+  return (await (await response).json()) as Person;
+}
+
+export function getPerson(id: number): Promise<Person> {
+  return readPerson(request(personAddress(id)));
+}
+
+/** The newest faces of a person, or those that follow after the face `before`. */
+export async function getFaces(id: number, before?: number): Promise<FacePage> {
+  const query = before === undefined ? "" : `?before=${String(before)}`;
+  const response = await request(`${personAddress(id)}/faces${query}`);
+  return (await response.json()) as FacePage;
+}
+
+/** `sameName` says that there really are two people with this name. Also in `newPerson`. */
+export function namePerson(
+  id: number,
+  name: string,
+  sameName = false,
+): Promise<Person> {
+  return readPerson(
+    request(`${personAddress(id)}/name`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, same_name: sameName }),
+    }),
+  );
+}
+
+/** Moves faces to someone who is not in the library yet. */
+export function newPerson(
+  faces: number[],
+  name: string,
+  sameName = false,
+): Promise<Person> {
+  return readPerson(post("/api/people", { faces, name, same_name: sameName }));
+}
+
+/** Joins the others into the person `id`. */
+export function mergePeople(id: number, others: number[]): Promise<Person> {
+  return readPerson(post(`${personAddress(id)}/merge`, { others }));
+}
+
+/** Confirms the faces that are this person already. */
+export function moveFaces(id: number, faces: number[]): Promise<Person> {
+  return readPerson(post(`${personAddress(id)}/faces`, { faces }));
+}
+
+export function takeFacesAway(id: number, faces: number[]): Promise<Person> {
+  return readPerson(post(`${personAddress(id)}/faces/remove`, { faces }));
+}
+
+export async function hidePeople(
+  people: number[],
+  hidden: boolean,
+): Promise<void> {
+  await post("/api/people/hide", { people, hidden });
+}
+
+export async function deletePerson(id: number): Promise<void> {
+  await request(personAddress(id), { method: "DELETE" });
+}
+
+/** The people who have the name already, if that is why naming someone was refused. */
+export function peopleWithThatName(error: unknown): Person[] | undefined {
+  if (!(error instanceof RequestFailed)) return undefined;
+  const detail = error.detail as
+    { reason?: string; people?: Person[] } | string | null | undefined;
+  if (typeof detail !== "object" || detail?.reason !== "name taken")
+    return undefined;
+  return detail.people;
 }
 
 /** `first` is the face to begin with, if its question is still open. Also in the two below. */

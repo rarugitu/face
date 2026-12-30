@@ -158,6 +158,8 @@ export const text = {
     `${String(width)} × ${String(height)} pixels`,
   faces: (count: number) => `Faces (${String(count)})`,
   noFaces: "No faces were found in this photo.",
+  aboutPerson: (name: string) => `About ${name}`,
+  nameThisFace: "Who is this?",
   unnamedFace: (number: number) => `Face ${String(number)}, without a name`,
   unknownPhoto: "This photo is not in your library. It may have been removed.",
   originalProblems: {
@@ -309,6 +311,112 @@ export const text = {
     failed: "Scanning it failed several times",
   } as Record<string, string>,
   skippedForUnknownReason: "Could not be read",
+
+  people: "People",
+  photoCount: (count: number) =>
+    count === 1 ? "1 photo" : `${String(count)} photos`,
+  peopleBeforePhotos:
+    "There are no photos yet. Once you add some, Face looks for people in them.",
+  peopleDuringScan:
+    "Face is still looking through your photos. People appear here by themselves.",
+  noPeople:
+    "There is nobody to show yet. People appear here once Face has found the same face in at least two photos.",
+  groups: (count: number) => `Who is this? (${String(count)})`,
+  groupsHint:
+    "Each group holds faces that look alike. Type a name and press Enter to go on to the next group. If someone has several groups, give them all the same name.",
+  noGroups: "All groups have a name or are hidden.",
+  updateList: "Update the list",
+  moreGroups: "Show more groups",
+  whoIsGroup: (number: number) => `Group ${String(number)}: who is this?`,
+  facesOfGroup: (number: number) => `See the faces of group ${String(number)}`,
+  groupNumber: (number: number) => `Group ${String(number)}`,
+  chooseGroup: (number: number) => `Choose group ${String(number)}`,
+  chooseAll: "Choose all",
+  chooseNone: "Choose none",
+  hideChosen: (count: number) => `Hide the chosen groups (${String(count)})`,
+  groupGone: "This group has changed. Update the list to see where it went.",
+  saveName: "Save",
+  knownPeople: "People with this name",
+  named: (name: string) => `Saved as ${name}.`,
+  hiddenNow: "Hidden",
+  groupsHidden: (count: number) =>
+    count === 1
+      ? "1 group was hidden."
+      : `${String(count)} groups were hidden.`,
+  hiddenPeople: (count: number) => `Hidden (${String(count)})`,
+  groupWithoutName: "Group without a name",
+  showAgain: "Show again",
+  showAgainWho: (who: string) => `Show again: ${who}`,
+  changedMeanwhile:
+    "This was not saved, because something here has changed in the meantime. Please look again.",
+  nameRefused: "This name cannot be used. Try another one.",
+  groupCannotBeEmpty:
+    "You cannot take all faces out of a group. Hide the group instead, or move the faces to someone.",
+
+  sameNameTitle: (name: string) => `Is this the same ${name}?`,
+  sameNameExplanation: (name: string) =>
+    `There is already someone called ${name}.`,
+  mergeWarning:
+    "If this is the same person, all their faces are put together. This cannot be undone.",
+  samePerson: "Yes, the same person",
+  samePersonWith: (photos: string) => `Same person as the one with ${photos}`,
+  otherPerson: (name: string) => `No, someone else called ${name}`,
+  faceOf: (name: string) => `A face of ${name}`,
+  isHidden: "hidden",
+
+  person: "Person",
+  personGone: "This person is no longer here",
+  personGoneExplanation:
+    "The person was deleted or merged with someone else, or the group has changed. No photos were deleted.",
+  toPeople: "Go to all people",
+  personHidden: "Hidden from the list of people.",
+  whoIsThis: "Who is this?",
+  rename: "Rename",
+  renameTitle: (name: string) => `Rename ${name}`,
+  merge: "Merge with someone",
+  mergeTitle: (name: string) => `Who is the same person as ${name}?`,
+  mergeHint: (name: string) =>
+    `Their faces are put together under the name ${name}. You are asked once more before that happens.`,
+  mergeSure: (name: string, other: string) =>
+    `Are ${name} and ${other} the same person?`,
+  mergeExplanation: (name: string) =>
+    `All their faces are put together under the name ${name}. This cannot be undone.`,
+  merged: (name: string) => `The faces were put together under ${name}.`,
+  next: "Next",
+  nobodyWithThatName: "Nobody else has this name.",
+  hide: "Hide",
+  personWasHidden: "Hidden. You can find hidden people on the People page.",
+  personIsShown: "Shown in the list of people again.",
+  deletePerson: "Delete person",
+  deletePersonTitle: (name: string) => `Delete ${name}?`,
+  deletePersonExplanation: (name: string) =>
+    `Face forgets ${name}, and every answer about them. All photos stay, and the faces can appear in a group without a name again. This cannot be undone.`,
+  personDeleted: (name: string) =>
+    `${name} was deleted. All photos are still there.`,
+  facesHint:
+    "Choose the faces that are wrong, or confirm the ones that are right.",
+  noFacesOfPerson: "No faces belong to this person at the moment.",
+  faceNumber: (number: number) => `Face ${String(number)}`,
+  photoOfFace: (number: number) => `Photo of face ${String(number)}`,
+  photoOf: "Photo",
+  allPhotosOf: (name: string) => `All photos of ${name}`,
+  allPhotosOfGroup: "All photos of this group",
+  confirmed: "✓ Confirmed",
+  chosenFaces: (count: number) => `Chosen: ${String(count)}`,
+  chooseAllFaces: "Choose all on this page",
+  confirmFaces: "Confirm",
+  moveFaces: "Move to someone else",
+  takeFacesAway: (name: string) => `Not ${name}`,
+  takeOutOfGroup: "Take out of this group",
+  moveTitle: "Who are the chosen faces?",
+  move: "Move",
+  facesConfirmed: (count: number) => `Confirmed: ${String(count)}.`,
+  facesMoved: (count: number, name: string) =>
+    `Moved to ${name}: ${String(count)}.`,
+  facesTakenAway: (count: number) => `Taken away: ${String(count)}.`,
+  facePages: "Pages of faces",
+  newerFaces: "Newer faces",
+  olderFaces: "Older faces",
 
   questions: "Questions",
   questionsLink: (open: number) =>

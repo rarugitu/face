@@ -84,7 +84,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: the server side of naming, merging, moving a face, renaming, deleting and hiding.
   - Done when: every action is kept after a rescan, and deleting a person leaves the photos in place.
 
-- [ ] **T15 People screens**: `P1` `P2` `P3` `P7` `P8`
+- [x] **T15 People screens**: `P1` `P2` `P3` `P7` `P8`
   - Needs: T07, T14
   - Build: the list of people and groups, and a page for each person with the actions from T14.
   - Done when: a Playwright test names, merges and corrects people using only the keyboard.

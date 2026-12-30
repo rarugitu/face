@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { FaceLink } from "../parts/FaceLink";
 import { Page } from "../parts/Page";
 import {
   change,
@@ -8,8 +10,11 @@ import {
 } from "../parts/searchAddress";
 import { SearchForm } from "../parts/SearchForm";
 import { SearchResults } from "../parts/SearchResults";
+import { PhotoViewer } from "../parts/PhotoViewer";
+import { useResultNeighbours } from "../parts/useResultNeighbours";
 import { useSearch } from "../parts/useSearch";
 import { useSearchChoices } from "../parts/useSearchChoices";
+import { useViewer } from "../parts/useViewer";
 import { text } from "../text/en";
 
 /** Finds photos. The web address holds the whole search, so that it can be opened again. */
@@ -21,9 +26,17 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
   params.delete("limit");
   const query = params.toString();
   // The browser keeps this with the page in its history. A shared address does not have it.
-  const { before } = (location.state ?? {}) as { before?: string[] };
+  const { before: kept } = (location.state ?? {}) as { before?: string[] };
+  // Going back gives an equal list, but another one. That is no reason to search again.
+  const pagesBefore = JSON.stringify(kept ?? null);
+  const before = useMemo(
+    () => (JSON.parse(pagesBefore) as string[] | null) ?? undefined,
+    [pagesBefore],
+  );
 
   const { answer, busy, again } = useSearch(query, before, props.onLoggedOut);
+  const viewer = useViewer("/search", "/search/photos");
+  const neighbours = useResultNeighbours(answer, viewer.id, props.onLoggedOut);
   const { choices, failed, load, people, nameOf } = useSearchChoices([
     ...new Set([...peopleIn(params), ...peopleOutside(params)]),
   ]);
@@ -59,6 +72,7 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
         busy={busy}
         nameOf={nameOf}
         choices={choices}
+        addressOf={viewer.addressOf}
         onAgain={() => {
           again();
           if (!choices) load();
@@ -70,6 +84,17 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
           });
         }}
       />
+      {viewer.id !== undefined && (
+        <PhotoViewer
+          id={viewer.id}
+          previous={neighbours.previous}
+          next={neighbours.next}
+          onMove={viewer.move}
+          onClose={viewer.close}
+          onLoggedOut={props.onLoggedOut}
+          faceActions={(face) => <FaceLink face={face} />}
+        />
+      )}
     </Page>
   );
 }

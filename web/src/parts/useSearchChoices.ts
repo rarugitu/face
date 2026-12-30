@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  getNamedPeople,
+  getPeople,
   getPerson,
   getSearchChoices,
-  type PersonSummary,
+  type Person,
   type SearchChoices,
 } from "../api";
 import { text } from "../text/en";
 
 interface Loaded {
   choices: SearchChoices;
-  named: PersonSummary[];
+  named: Person[];
 }
 
-const nameless = (id: number): PersonSummary => ({
+const nameless = (id: number): Person => ({
   ...{ id, name: text.personNotListed, hidden: false },
   ...{ faces: 0, photos: 0, face_id: null },
 });
@@ -24,12 +24,12 @@ const nameless = (id: number): PersonSummary => ({
  */
 export function useSearchChoices(wanted: number[]) {
   const [loaded, setLoaded] = useState<Loaded | "problem">();
-  const [others, setOthers] = useState<PersonSummary[]>([]);
+  const [others, setOthers] = useState<Person[]>([]);
 
   const load = useCallback(() => {
-    Promise.all([getSearchChoices(), getNamedPeople()]).then(
-      ([choices, named]) => {
-        setLoaded({ choices, named });
+    Promise.all([getSearchChoices(), getPeople("named")]).then(
+      ([choices, { people }]) => {
+        setLoaded({ choices, named: people });
       },
       () => {
         setLoaded("problem");
