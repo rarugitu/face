@@ -77,6 +77,7 @@ The details are in `server/src/face/tables.py`.
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
+| `unfinished_deletions` | Content hash of a deleted upload whose file may still be on the disk, time | Usually empty. See "Uploads". |
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
@@ -113,8 +114,9 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - **Order.** Uploads come first, and photos that failed before come last. Between two photos, the scanner looks for a request to check the folder.
 - **Attempts.** An attempt is counted and stored before the work starts. A photo that fails 3 times is skipped, even if it kills the scanner each time by using up the memory. Being stopped politely does not count.
 - **Not the photo's fault.** When the folder is off, a file has vanished or the disk is full, the attempt does not count, and the scanner tries again after 5 minutes. It goes on with other photos. For the first two it also asks for a folder check, which forgets vanished files and tells the owner about the folder. A check that a person asks for ends the wait.
-- **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
-- **Previews.** A preview gets its final name just before that transaction ends, so every photo has one. Previews are deleted under the same lock, and only when no photo needs them. When it starts, the scanner deletes previews without a photo.
+- **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. It is given back at once when the work ends, because Postgres notices a closed connection only a moment later. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
+- **Previews.** A preview gets its final name just before that transaction ends, so every photo has one. Previews are deleted under the same lock, and only when no photo needs them.
+- **Tidying up.** When it starts, and every 10 minutes, the scanner finishes deletions, and deletes previews without a photo, what a killed backup or restore has left, and files in `incoming/` that are older than a day. What cannot be deleted is tried again the next time.
 - **Stopping.** Reading and finding faces happen in one separate thread, always the same one, because the models must not be shared between threads. When asked to stop, the scanner abandons that work. If one photo takes more than 10 minutes, the scanner ends, and Docker starts it again.
 
 **Progress and previews**
@@ -138,6 +140,9 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - An upload is saved in `incoming/` first, and moved only after `photos.py` could open it. The size limits are the same as for scanning.
 - Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
 - Only the owner can delete.
+- **A deleted file is never forgotten.** The transaction that deletes an upload also writes its hash into `unfinished_deletions`. The file is deleted after that, and the row last. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
+- **Uploading the photo again** in the meantime wins: it replaces the old file and removes the row.
+- **Uploads that the database does not know** are never deleted for that reason alone, because a lost database would then also cost the uploads.
 
 ## Place names
 
@@ -252,7 +257,7 @@ Someone can search with a face in the library, or with a photo from outside it (
 - **In the server,** the photo goes from the request into a pipe, part by part. It is not read as a form, because the framework writes large form files to the disk. The server never holds the photo as a whole.
 - **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It has taken away its own right to write files, and leaves no memory dump when it crashes. It gets no settings, so it does not know the password of the database. It knows no names either: the server adds them to its answer.
 - **If the person leaves,** the server stops that process at once. It also does so after 2 minutes, or when no part of the photo arrives for 30 seconds.
-- **Logs** contain only the address, which is the same for every photo. The file name is never sent, and recognised names are only in the answer. A failure is logged without its reason.
+- **Logs** contain only the address and the status. The address is the same for every photo. The file name is never sent, and recognised names are only in the answer. A failure is logged without its reason.
 - **In the browser,** the photo, the vectors, the names and the page of the results are only in the memory of `ExamplePage`. They are not in the address or the history, so they are gone after leaving or reloading it. The address of a result that someone opens names only that photo of the library.
 - **Between pages,** the browser sends the vector again. The server checks its numbers and its model like any other input.
 - "Add this photo to the library" is an ordinary upload, which sends the file again.
@@ -390,7 +395,7 @@ How the page stays quick without mixing up answers:
 | `contents.json` | Size and SHA-256 of everything before it. It comes last, so half a file never has it. |
 
 - **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
-- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins and failed logins. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
+- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, failed logins and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
 - **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
 - **The connected folder is not included,** and neither is `deploy/.env`.
 - **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.
@@ -406,9 +411,9 @@ How the page stays quick without mixing up answers:
 
 - The app is stopped. The file is checked and unpacked into `restoring/` in the `storage` volume first.
 - One transaction then empties the database, creates the tables in the version of the backup, fills them, and applies the newer database changes. Just before it ends, the files move to their places. Their names contain the hash of the photo, so they can lie next to the old ones.
-- The end of that transaction decides which library there is. Before it, the old library is complete, and after it the new one. Files that the database does not know are deleted afterwards.
+- The end of that transaction decides which library there is. Before it, the old library is complete, and after it the new one. Files that the database does not know are deleted afterwards. The same transaction lists the old uploads in `unfinished_deletions`, so the scanner deletes them if this is interrupted.
 - Postgres writes no errors into its log during this, because they would show the rows.
-- If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it starts. Uploads that were already moved stay in the volume, unused, until the next restore. They are not deleted automatically, because a lost database would then also cost the uploads.
+- If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it tidies up. Uploads that a restore had already moved before it failed stay in the volume, unused, until the next restore. They are not deleted automatically, because a lost database would then also cost the uploads.
 
 A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and restoring it 17 seconds.
 
@@ -418,10 +423,13 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - Image files are served through the server after a login check, never from a public folder.
 - Logins use a session cookie that scripts cannot read. It lasts 30 days, and the database holds only a hash of it. Passwords are hashed with Argon2.
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
-- Requests that change something are refused when the browser says they come from another website.
+- **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login. It stops reading JSON after 1 MB, also when no length was announced. The two routes that take photos have their own limit. The guard in `login.py` still decides about every route.
+- **Names of the website.** Only requests for `127.0.0.1` and `localhost` are answered. Otherwise another website could give its own name the address of this computer (DNS rebinding), and the browser would take both for the same website. `FACE_ALLOWED_HOSTS` adds names, with commas between them. Version 2 needs it, and its health checks have to send an allowed name as `Host`.
+- **Headers.** Every answer has a content security policy that allows only the app itself, and pictures as `data:` addresses for the preview of a photo from outside. No other website can show the app in a frame, and no address is passed on to other websites. The browser never keeps JSON. A route that sets one of these headers itself keeps its own.
+- **Numbers from outside** use `Id` in `ids.py`, which refuses what the database cannot hold. `test_hostile_input.py` tries such numbers in all addresses.
 - Version 1 listens only on `127.0.0.1` on the Mac.
 - The database, update and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. So on version 1 nothing stops the server from reaching the internet, but `make check-app` fails if it tries. On k3s a network policy covers all of them.
-- Logs never contain passwords, people's names or image data. Names are therefore never part of a web address, and `database.py` keeps values out of database errors.
+- Logs never contain passwords, people's names, file names, searches or image data. The server writes one line for each request: the method, the form of the address, such as `/api/photos/{photo_id}`, and the status. Successful health checks are left out. Of an error, `logs.py` shows only its kind and its place in the code, because its text can contain anything. Uvicorn's own log of requests is off. Names are still never part of a web address, and `database.py` keeps values out of database errors.
 
 ## Testing
 
