@@ -1,7 +1,7 @@
 """Logging in, and the guard that keeps everyone else out.
 
 The guard runs before every route. A new route therefore needs a login, unless it is added to
-OPEN_ROUTES on purpose.
+OPEN_ROUTES on purpose. gate.py sends away many requests before that, without reading them.
 """
 
 import hashlib
@@ -133,12 +133,6 @@ def only_owner(login: Login) -> None:
 
 def make_guard(engine: Engine):
     def guard(request: Request) -> None:
-        # Browsers say where a request comes from. Other websites, and other programs on this
-        # computer, must not change anything in the name of a user.
-        changes_something = request.method not in {"GET", "HEAD", "OPTIONS"}
-        comes_from = request.headers.get("sec-fetch-site", "none")
-        if changes_something and comes_from not in {"same-origin", "none"}:
-            raise HTTPException(403, "request from another site")
         if getattr(request.scope.get("route"), "path", None) in OPEN_ROUTES:
             return
         login = find_login(engine, request)

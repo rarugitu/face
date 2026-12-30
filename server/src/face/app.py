@@ -12,6 +12,7 @@ from starlette.types import Scope
 
 from face import database, logs
 from face.folder_routes import folder_routes
+from face.gate import protect
 from face.login import login_routes, make_guard
 from face.logs import RequestLog
 from face.people_routes import people_routes
@@ -76,7 +77,8 @@ def create_app(settings: Settings) -> FastAPI:
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))
-    app.add_middleware(RequestLog)
+    protect(app, engine)
+    app.add_middleware(RequestLog)  # the last one sees every request
     return app
 
 
