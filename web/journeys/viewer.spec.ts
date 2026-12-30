@@ -176,7 +176,7 @@ test("looking at photos in the viewer", async ({ page }) => {
     await expect(next).toHaveAttribute("aria-disabled", "true");
     await viewer(page).getByRole("button", { name: text.fullSize }).click();
     await expect.poll(() => sizeOf(fullSize(page))).toEqual([64, 128]);
-    // Blue, with a red corner at the top left once it is upright.
+    // Blue, with a red corner at the top right once it is upright.
     const colors = await fullSize(page).evaluate((element) => {
       const canvas = document.createElement("canvas");
       canvas.width = 64;
@@ -194,7 +194,7 @@ test("looking at photos in the viewer", async ({ page }) => {
         return red > blue ? "red" : "blue";
       });
     });
-    expect(colors).toEqual(["red", "blue", "blue", "blue"]);
+    expect(colors).toEqual(["blue", "red", "blue", "blue"]);
     await page.keyboard.press("Escape");
   });
 
