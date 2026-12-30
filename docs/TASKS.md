@@ -16,7 +16,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 - [ ] **T02 Choose the face model** (**Owner**)
   - Needs: T01, and 100 to 200 photos sorted by the owner
   - Build: run T01 on the owner's photos. Write `docs/prototype-results.md` with totals only: no names, file names or pictures.
-  - Status: SFace is chosen, which is enough for T12. The limits and targets need more sorted faces, before T13 can be finished.
+  - Status: SFace is chosen, and the limits are measured with 5 people. The owner still has to agree to the limits and targets.
   - Done when: the owner has agreed on the model, the matching limits and the targets in section 6 of the PRD, and both documents say so.
 
 - [ ] **T03 Check the Raspberry Pi** (**Owner**)
