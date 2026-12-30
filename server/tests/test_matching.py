@@ -110,10 +110,18 @@ class Album:
         self.answer(*[(face, person_id, YES) for face in faces])
         return person_id
 
-    def answer(self, *answers: tuple[int, int, AnswerKind], match: bool = True) -> None:
+    def answer(self, *answers: tuple[int, int, AnswerKind], match: bool = True) -> list[int]:
         with Session(self.engine) as session, session.begin():
             given = [NewAnswer(*answer) for answer in answers]
-            matching.record_answers(session, given, None)
+            numbers = matching.record_answers(session, given, None)
+        if match:
+            self.match()
+        return numbers
+
+    def undo(self, *answers: int, match: bool = True) -> None:
+        for number in answers:
+            with Session(self.engine) as session, session.begin():
+                matching.undo_answer(session, number, None)
         if match:
             self.match()
 
@@ -231,6 +239,8 @@ def test_questions_come_with_the_most_similar_first(album: Album):
             (one, anna),
         ]
         assert [q.face_id for q in matching.open_questions(session, 1, anna)] == [two]
+        assert [q.face_id for q in matching.open_questions(session, 2, first=one)] == [one, two]
+        assert [q.face_id for q in matching.open_questions(session, 1, first=999)] == [two]
 
 
 # P6: one person can look different
@@ -331,6 +341,102 @@ def test_an_answer_about_something_that_is_gone_stores_nothing(album: Album):
         with pytest.raises(Gone):
             album.answer((face, anna, YES), wrong)
     assert album.ask("SELECT count(*) FROM answers") == [(1,)]
+
+
+# T16: undo
+
+
+@pytest.mark.parametrize("kind", AnswerKind)
+def test_after_undoing_the_question_comes_back(album: Album, kind: AnswerKind):
+    anna = album.person("Anna", turned(0))
+    [asked] = album.scan(turned(50))
+    [similar] = album.scan(turned(80))
+    before = album.people_and_questions()
+    assert (album.question(asked), album.who(similar)) == (anna, None)
+    [number] = album.answer((asked, anna, kind))
+    assert album.question(asked) is None
+    album.undo(number, match=False)
+    assert album.people_and_questions() == before, "at once, also for other faces"
+    album.undo(number)
+    album.rebuild()
+    album.match()
+    assert album.people_and_questions() == before
+    assert album.ask("SELECT count(*) FROM answers WHERE face_id = :f", f=asked) == [(1,)]
+
+
+def test_undoing_brings_back_the_answer_before_and_not_a_guess(album: Album):
+    """P5: a slip of the finger must not cost someone's earlier answer."""
+    anna, tom = album.person("Anna", only(0)), album.person("Tom", only(5))
+    [face] = album.scan(only(9))
+    album.answer((face, tom, YES))
+    [slip, second] = album.answer((face, tom, NO), (face, anna, YES))
+    assert album.who(face) == anna
+    album.undo(second)
+    assert album.who(face) is None
+    album.undo(slip)
+    assert album.who(face) == tom
+    album.rebuild()
+    assert album.who(face) == tom
+
+
+def test_undoing_an_older_answer_leaves_the_newer_one(album: Album):
+    anna = album.person("Anna", only(0))
+    [face] = album.scan(like(0.6))
+    [older] = album.answer((face, anna, YES))
+    [newer] = album.answer((face, anna, NO))
+    album.undo(older)
+    assert (album.who(face), album.question(face)) == (None, None)
+    album.undo(newer)
+    assert (album.who(face), album.question(face)) == (None, anna)
+
+
+def test_an_answer_can_be_given_again_after_undoing(album: Album):
+    anna = album.person("Anna", only(0))
+    [face] = album.scan(like(0.6))
+    album.undo(*album.answer((face, anna, NO)))
+    album.answer((face, anna, YES))
+    assert album.who(face) == anna
+
+
+def test_an_undone_no_no_longer_keeps_a_face_out_of_a_group(album: Album):
+    [one], [two] = album.scan(turned(0)), album.scan(turned(5))
+    group = album.who(one)
+    assert group
+    answers = album.answer((two, group, NO))
+    [three] = album.scan(turned(1))
+    assert (album.who(three), album.who(two)) == (group, None)
+    album.undo(*answers)
+    assert {album.who(one), album.who(two), album.who(three)} == {group}
+
+
+def test_undoing_can_turn_a_group_into_a_person_again(album: Album):
+    """Then its other faces have to be similar to the confirmed one, as with every person."""
+    [one], [two] = album.scan(turned(0)), album.scan(turned(5))
+    group = album.who(one)
+    assert group
+    tom = album.person("Tom", turned(200))
+    album.answer((one, group, YES))
+    answers = album.answer((one, tom, YES))
+    [stranger] = album.scan(turned(100))
+    album.run("INSERT INTO face_people VALUES (:f, :p, 'software')", f=stranger, p=group)
+    album.undo(*answers)
+    assert [album.who(face) for face in (one, two, stranger)] == [group, group, None]
+    after = album.people_and_questions()
+    album.rebuild()
+    assert album.people_and_questions() == after
+
+
+def test_undoing_something_that_is_gone_changes_nothing(album: Album):
+    anna = album.person("Anna", only(0))
+    [face] = album.scan(like(0.6))
+    [number] = album.answer((face, anna, NO))
+    [[photo]] = album.ask("SELECT photo_id FROM faces WHERE id = :f", f=face)
+    album.undo(number)
+    with Session(album.engine) as session, session.begin():
+        remove_gone_photos(session, [photo])
+    with pytest.raises(Gone):
+        album.undo(number)
+    assert album.ask("SELECT * FROM undone_answers") == []
 
 
 def test_deleting_a_confirmed_face_withdraws_the_matches_it_caused(album: Album):
@@ -521,10 +627,11 @@ def test_a_new_model_keeps_answers_and_waits_for_its_vectors(album: Album):
 
 
 def newest(album: Album) -> dict[int, dict[int, tuple[int, str]]]:
-    """For each face and person, the number and kind of the newest answer."""
+    """For each face and person, the number and kind of the newest answer that was not undone."""
     result: dict[int, dict[int, tuple[int, str]]] = {}
     for number, face, person, answer in album.ask(
-        "SELECT id, face_id, person_id, answer FROM answers ORDER BY id"
+        "SELECT id, face_id, person_id, answer FROM answers"
+        " WHERE id NOT IN (SELECT answer_id FROM undone_answers) ORDER BY id"
     ):
         result.setdefault(face, {})[person] = (number, answer)
     return result
@@ -649,6 +756,12 @@ def test_answers_survive_everything_in_any_order(album: Album, seed: int):
                 kind = chance.choice([YES, NO, NOT_SURE])
                 album.answer((question.face_id, question.person_id, kind), match=False)
 
+    def undo() -> None:
+        """Mostly the last answer, as people do."""
+        answers = [row[0] for row in album.ask("SELECT id FROM answers ORDER BY id DESC")]
+        if answers:
+            album.undo(chance.choice([answers[0], chance.choice(answers)]), match=False)
+
     def name_group() -> None:
         groups = album.ask(
             "SELECT person_id, array_agg(face_id) FROM face_people"
@@ -680,7 +793,7 @@ def test_answers_survive_everything_in_any_order(album: Album, seed: int):
 
     for _ in range(6):
         new_photo()
-    actions = [new_photo, match_some, answer, answer_question] * 4
+    actions = [new_photo, match_some, answer, answer_question] * 4 + [undo] * 3
     actions += [name_group, new_limits, match_again, delete_photo, hide, album.rebuild]
     for step in range(60):
         chance.choice(actions)()

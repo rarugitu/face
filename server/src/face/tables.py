@@ -274,7 +274,7 @@ class OpenQuestion(Table):
 
 
 class Answer(Table):
-    """What people said. The newest answer for a face and person counts.
+    """What people said. The newest answer for a face and person counts, unless it was undone.
 
     The database refuses to change an answer, and refuses to delete a face or person that has
     answers. Code that is asked to delete one has to delete its answers first, on purpose.
@@ -290,6 +290,21 @@ class Answer(Table):
     # Empty once that user's account is removed. The answer stays.
     user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
     answered_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class UndoneAnswer(Table):
+    """An answer that no longer counts, as if it was never given. The one before it does again.
+
+    The answer itself stays as it was, and disappears only together with its photo or person.
+    """
+
+    __tablename__ = "undone_answers"
+
+    answer_id: Mapped[int] = mapped_column(
+        ForeignKey(Answer.id, ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
+    undone_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class ScanJob(Table):

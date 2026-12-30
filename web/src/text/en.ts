@@ -142,6 +142,33 @@ export const text = {
   } as Record<string, string>,
   skippedForUnknownReason: "Could not be read",
 
+  questions: "Questions",
+  questionsLink: (open: number) =>
+    open > 0 ? `Questions (${String(open)})` : "Questions",
+  isThis: (name: string) => `Is this ${name}?`,
+  askedFace: "The face in question",
+  confirmedFaces: (name: string) => `Confirmed faces of ${name}`,
+  confirmedFace: (name: string, number: number) =>
+    `${name}, confirmed face ${String(number)}`,
+  answers: { yes: "Yes", no: "No", "not sure": "Not sure" },
+  undo: "Undo",
+  /** Single letters that people can press. Each must be a different one. */
+  keys: { yes: "Y", no: "N", "not sure": "S", undo: "U" },
+  useKeys: "Answer by pressing a single key",
+  yourAnswer: {
+    yes: "Your last answer: yes.",
+    no: "Your last answer: no.",
+    "not sure": "Your last answer: not sure.",
+  },
+  answerUndone: "Your last answer was undone.",
+  questionClosed: "The question before this one is no longer open.",
+  openQuestions: (count: number) => `Open questions: ${String(count)}`,
+  noQuestions:
+    "There is nothing to ask right now. When Face finds a face that it is not sure about, the question appears here.",
+  answersNotSaved:
+    "Your last answer could not be saved. Check that the app is running, then answer again.",
+  faceGone: "That face or person is no longer in your library.",
+
   notFoundTitle: "Page not found",
   notFound: "There is nothing at this address.",
   toPhotos: "Go to your photos",

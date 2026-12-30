@@ -79,14 +79,16 @@ The details are in `server/src/face/tables.py`.
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
 | `people` | Name, hidden or not | An unnamed group is a person without a name. |
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
-| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts. This is the record that must survive everything. |
+| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
+| `undone_answers` | An answer that no longer counts, user, time | Only added to. Disappears together with its answer. |
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
 | `places` | Town, country code, coordinates, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
 
 **Rules**
 
 - Identify photos by content hash, and store paths relative to their source. Moving a library from the Mac to the Pi depends on this (`R6`).
-- The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones.
+- The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones. Leave out undone answers when copying, or they count again.
+- To find out what people said, never read `answers` alone. Use `newest_answers` or `STANDING` in `matching.py`, which leave out the undone ones.
 - `face_people` can always be rebuilt from `face_vectors` and `answers`. "Matching" says what that means for groups.
 - When only the recognition model changes, keep the rows in `faces` and calculate new vectors.
 - Vectors from different models are never compared.
@@ -168,6 +170,13 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - After "not sure", the software never adds that face to that person. It asks again only when a face confirmed later reaches the upper limit.
 - Two faces in one photo are almost never the same person. The software adds only the most similar one to a person, and asks about the others. A person may still say yes to both.
 
+**Undo**
+
+- `undo_answer` adds a row to `undone_answers`. The answer itself stays, but everything then works as if it was never given, also after a rebuild.
+- The answer before it counts again. If there is none, the software decides again, so the question comes back. This way a slip of the finger never costs an earlier answer (`P5`).
+- It undoes one particular answer. If someone else has answered since, that newer answer still counts.
+- An undone answer still keeps its person or group from being removed, because the record must not lose it.
+
 **Groups**
 
 - A face joins a group when it is similar to more than half of its faces, so one face in between does not connect two people. Two groups join when more than half of all pairs are similar. For large groups, 100 faces of each are compared.
@@ -178,7 +187,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 **Rebuilding.** People and questions depend only on the vectors, the answers, and which people are named and hidden, not on the order of events. `rebuild` therefore gives the same result as going step by step. Groups can come out differently, because nobody has confirmed them. An action that has to survive, such as naming or hiding a group, must record a "yes" for each of its faces.
 
-**Changing people.** Code that changes people or answers calls `wait_for_other_changes` first, and then `record_answers`, `answers_changed` or `person_changed`. These update all matches and questions at once. Only putting faces into groups is left to the scanner, which does it a moment later.
+**Changing people.** Code that changes people or answers calls `wait_for_other_changes` first, and then `record_answers`, `undo_answer`, `answers_changed` or `person_changed`. These update all matches and questions at once. Only putting faces into groups is left to the scanner, which does it a moment later.
 
 **Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one.
 
@@ -219,6 +228,24 @@ With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Po
 - **Pictures of faces.** `GET /api/faces/<id>/picture` cuts a square of at most 256 pixels from the preview, each time it is needed. That takes about 10 ms, works while the folder is off, and leaves no more face data to delete. The price is that faces that are tiny in a photo look blurred.
 
 With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does merging two people with 14,000 faces together.
+
+## Asking about doubtful faces
+
+`question_routes.py` and the Questions page ask "Is this Anna?", one face at a time (`P4`). Every user may answer.
+
+- `GET /api/questions` gives the number of open questions and the next 10. Each has up to 4 confirmed faces of the person, the most similar first. With `limit=0` it only counts.
+- `POST /api/questions/answers` stores an answer, and `POST /api/questions/answers/<id>/undo` undoes it. Both give the next questions too, because an answer can close, change or add others.
+- `first` in a request names the face on the screen. Its question stays first while it is open, so it is not replaced by a more similar one.
+- An answer counts even if its question has just been closed. What a person says about a face is always worth keeping.
+
+How the page stays quick without mixing up answers:
+
+- It shows the next question at once, and sends the answers in the background, one after another. It uses the list from the server only when nothing else is on its way.
+- It accepts an answer only when the picture of the face has been on the screen for a third of a second. A double click or a second key press therefore never answers the next question.
+- If an answer cannot be saved, the page says so and asks that question again.
+- Undo goes back through the answers given since the page was opened.
+- The keys are in `text/en.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
+- The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
 
 ## Security
 

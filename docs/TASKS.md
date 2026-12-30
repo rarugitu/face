@@ -89,7 +89,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: the list of people and groups, and a page for each person with the actions from T14.
   - Done when: a Playwright test names, merges and corrects people using only the keyboard.
 
-- [ ] **T16 "Is this Anna?" screen**: `P4`
+- [x] **T16 "Is this Anna?" screen**: `P4`
   - Needs: T07, T13
   - Build: one question at a time with yes, no, not sure and undo.
   - Done when: answers can be given with single keys, and later matches take them into account.

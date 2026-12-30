@@ -9,14 +9,18 @@ Two parts that work differently:
   depend a little on that order, because they stay as they are while the library grows.
 
 A person's answer always wins. This module only ever adds to `answers`, and reads the newest answer
-for each face and person. It never removes a person who has a name, is hidden or has answers.
+for each face and person. Undoing one adds a row to `undone_answers`, and then the answer before it
+counts again. So nothing may read `answers` directly to find out what someone said: `STANDING`
+leaves out the undone ones. This module never removes a person who has a name, is hidden or has
+answers, undone or not.
 
 Everything here that changes something calls `wait_for_other_changes` first, so that two scanners
 and the website take turns. Code that names, hides, merges or deletes people has to do so as well.
 """
 
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -37,6 +41,7 @@ from face.tables import (
     OpenQuestion,
     Person,
     Photo,
+    UndoneAnswer,
 )
 
 
@@ -66,6 +71,12 @@ SLACK = 0.001  # Postgres looks for candidates with less exact numbers than the 
 FEW = 5  # confirmed faces that Postgres compares with all others by itself
 SAMPLE = 100  # faces of each group to compare before joining two groups
 CHUNK = 4_000_000  # similarities to calculate at once, which takes 32 MB
+
+# The answers that count: all but the undone ones. Use it in place of the table `answers`.
+STANDING = """(
+    SELECT * FROM answers a
+    WHERE NOT EXISTS (SELECT FROM undone_answers u WHERE u.answer_id = a.id)
+)"""
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -103,27 +114,65 @@ def record_answers(
     session: Session,
     answers: Sequence[NewAnswer],
     user_id: int | None,
-) -> None:
+) -> list[int]:
     """Stores answers, in this order, and updates the matches and questions that follow from them.
 
     Give all answers of one action together, such as a "yes" for every face of a group that gets a
-    name. Faces that end up without a person are grouped by the scanner a moment later.
+    name. Faces that end up without a person are grouped by the scanner a moment later. Returns the
+    numbers of the answers, for `undo_answer`.
     """
     wait_for_other_changes(session)
     if not answers:
-        return
-    faces = sorted({answer.face_id for answer in answers})
-    people = sorted({answer.person_id for answer in answers})
+        return []
+    faces = {answer.face_id for answer in answers}
+    people = {answer.person_id for answer in answers}
     for column, ids in ((Face.id, faces), (Person.id, people)):
         if session.scalar(select(func.count()).where(column.in_(ids))) != len(ids):
             raise Gone
+    with updating_matches(session, faces, people):
+        return list(
+            session.scalars(
+                insert(Answer).returning(Answer.id, sort_by_parameter_order=True),
+                [{**answer._asdict(), "user_id": user_id} for answer in answers],
+            )
+        )
+
+
+def undo_answer(session: Session, answer_id: int, user_id: int | None) -> int:
+    """Makes everything as if this answer was never given, and returns the face it was about.
+
+    The answer before it counts again, if there is one. An answer that someone gave later still
+    counts. Undoing twice changes nothing more.
+    """
+    wait_for_other_changes(session)
+    answer = session.get(Answer, answer_id)
+    if answer is None:
+        raise Gone  # with its photo or person
+    with updating_matches(session, {answer.face_id}, {answer.person_id}):
+        session.execute(
+            upsert(UndoneAnswer)
+            .values(answer_id=answer_id, user_id=user_id)
+            .on_conflict_do_nothing()
+        )
+    return answer.face_id
+
+
+@contextmanager
+def updating_matches(session: Session, faces: set[int], people: set[int]) -> Generator[None]:
+    """Surround a change to the answers about these faces and people with this."""
+    # An answer about one person can also change whether an earlier "yes" to another one counts.
+    people = people | {
+        person_id for given in newest_answers(session, list(faces)).values() for person_id in given
+    }
     confirmed = confirmed_faces(session, faces)
     known = people_with_confirmed_faces(session, people)
-    session.execute(
-        insert(Answer), [{**answer._asdict(), "user_id": user_id} for answer in answers]
-    )
+    yield
     # Only confirmed faces have an effect on other faces.
-    confirmed |= {answer.face_id for answer in answers if answer.answer is AnswerKind.YES}
+    confirmed |= {
+        face_id
+        for face_id, given in newest_answers(session, list(faces)).items()
+        if any(answer is AnswerKind.YES for answer, _ in given.values())
+    }
     photos = photos_of(session, faces) | photos_near(session, confirmed, RULES)
     update_matches(session, photos, RULES)
     # A group whose first face is confirmed becomes a person, and the other way round. That
@@ -156,16 +205,22 @@ def person_changed(session: Session, person_id: int) -> None:
     update_matches(session, photos | photos_of_guesses(session, {person_id}), RULES)
 
 
-def open_questions(session: Session, limit: int, person_id: int | None = None) -> list[Question]:
-    """What to ask the user, starting with the most similar faces."""
+def open_questions(
+    session: Session, limit: int, person_id: int | None = None, first: int | None = None
+) -> list[Question]:
+    """What to ask the user, starting with the most similar faces.
+
+    The question about the face `first` comes before all others, if it is still open.
+    """
     rows = session.execute(
         text("""
             SELECT q.face_id, f.photo_id, q.person_id, q.similarity
             FROM questions q JOIN faces f ON f.id = q.face_id
             WHERE CAST(:person AS bigint) IS NULL OR q.person_id = :person
-            ORDER BY q.similarity DESC, q.face_id LIMIT :limit
+            ORDER BY q.face_id IS NOT DISTINCT FROM CAST(:first AS bigint) DESC,
+            q.similarity DESC, q.face_id LIMIT :limit
         """),
-        {"person": person_id, "limit": limit},
+        {"person": person_id, "limit": limit, "first": first},
     )
     return [Question(*row) for row in rows]
 
@@ -472,10 +527,10 @@ def compare(some: Floats, others: Floats) -> Floats:
 def load_confirmed(session: Session, rules: Rules) -> Confirmed:
     """When a face was confirmed as several people, the newest answer counts."""
     rows = session.execute(
-        text("""
+        text(f"""
             WITH newest AS (
                 SELECT DISTINCT ON (face_id, person_id) face_id, person_id, answer, id
-                FROM answers ORDER BY face_id, person_id, id DESC
+                FROM {STANDING} AS answers ORDER BY face_id, person_id, id DESC
             ), confirmed AS (
                 SELECT DISTINCT ON (face_id) face_id, person_id, id
                 FROM newest WHERE answer = 'yes' ORDER BY face_id, id DESC
@@ -484,7 +539,7 @@ def load_confirmed(session: Session, rules: Rules) -> Confirmed:
             FROM confirmed c
             LEFT JOIN face_vectors v ON v.face_id = c.face_id AND v.model = :model
             ORDER BY c.person_id, c.face_id
-        """),
+        """),  # noqa: S608
         {"model": rules.model},
     ).all()
     seen = [row for row in rows if row.vector is not None]
@@ -585,10 +640,11 @@ def newest_answers(
 ) -> dict[int, dict[int, tuple[AnswerKind, int]]]:
     """For each face and person, the newest answer and its number."""
     rows = session.execute(
-        text("""
+        text(f"""
             SELECT DISTINCT ON (face_id, person_id) face_id, person_id, answer, id
-            FROM answers WHERE face_id = ANY(:faces) ORDER BY face_id, person_id, id DESC
-        """),
+            FROM {STANDING} AS answers
+            WHERE face_id = ANY(:faces) ORDER BY face_id, person_id, id DESC
+        """),  # noqa: S608
         {"faces": list(face_ids)},
     )
     found: dict[int, dict[int, tuple[AnswerKind, int]]] = {}
@@ -645,7 +701,14 @@ def update_matches(session: Session, photo_ids: set[int], rules: Rules) -> None:
                 people.append(dict(zip(PERSON_COLUMNS, (face_id, *values), strict=True)))
         elif now:
             is_group = now.is_unnamed and now.person_id not in with_confirmed
-            if decision.ask_about is not None or not is_group or now.person_id in given:
+            # Its "yes" was undone or deleted. The scanner finds a group for it again.
+            was_confirmed = now.decided_by == DecidedBy.USER
+            if (
+                decision.ask_about is not None
+                or not is_group
+                or was_confirmed
+                or now.person_id in given
+            ):
                 without_person.append(face_id)
                 now = None
         if decision.ask_about is not None:
@@ -836,18 +899,18 @@ def join(session: Session, group_id: int, other: Neighbour, rules: Rules) -> int
 def can_join(session: Session, group_id: int, faces: list[int]) -> bool:
     """Not when both are in one photo, or when a person has ruled one of these faces out."""
     return not session.scalar(
-        text("""
+        text(f"""
             SELECT EXISTS (
                 SELECT FROM face_people fp JOIN faces f ON f.id = fp.face_id
                 WHERE fp.person_id = :group
                 AND f.photo_id IN (SELECT photo_id FROM faces WHERE id = ANY(:faces))
             ) OR EXISTS (
                 SELECT FROM (
-                    SELECT DISTINCT ON (face_id) answer FROM answers
+                    SELECT DISTINCT ON (face_id) answer FROM {STANDING} AS answers
                     WHERE person_id = :group AND face_id = ANY(:faces) ORDER BY face_id, id DESC
                 ) AS newest WHERE answer <> 'yes'
             )
-        """),
+        """),  # noqa: S608
         {"group": group_id, "faces": faces},
     )
 

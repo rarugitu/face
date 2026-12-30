@@ -61,6 +61,22 @@ export interface PhotoPage {
   has_older: boolean;
 }
 
+export type AnswerKind = "yes" | "no" | "not sure";
+
+/** Is this face that person? */
+export interface Question {
+  face_id: number;
+  person: { id: number; name: string };
+  /** Confirmed faces of that person, the most similar first. */
+  examples: number[];
+}
+
+/** The next questions, and how many are open in total. */
+export interface Questions {
+  open: number;
+  questions: Question[];
+}
+
 export class RequestFailed extends Error {
   constructor(
     /** The HTTP status, or 0 when there was no answer. */
@@ -162,4 +178,44 @@ export async function uploadPhoto(file: File): Promise<boolean> {
 
 export async function deleteUpload(id: number): Promise<void> {
   await request(`/api/uploads/${String(id)}`, { method: "DELETE" });
+}
+
+export function faceAddress(id: number): string {
+  return `/api/faces/${String(id)}/picture`;
+}
+
+/** `first` is the face to begin with, if its question is still open. Also in the two below. */
+export async function getQuestions(first?: number): Promise<Questions> {
+  const query = first === undefined ? "" : `?first=${String(first)}`;
+  const response = await request(`/api/questions${query}`);
+  return (await response.json()) as Questions;
+}
+
+export async function countQuestions(): Promise<number> {
+  const response = await request("/api/questions?limit=0");
+  return ((await response.json()) as Questions).open;
+}
+
+/** Also gives the questions that follow, because an answer can change them. */
+export async function answerQuestion(
+  question: Question,
+  answer: AnswerKind,
+  first?: number,
+): Promise<Questions & { answer_id: number }> {
+  const response = await post("/api/questions/answers", {
+    face_id: question.face_id,
+    person_id: question.person.id,
+    answer,
+    first,
+  });
+  return (await response.json()) as Questions & { answer_id: number };
+}
+
+export async function undoAnswer(
+  id: number,
+  first?: number,
+): Promise<Questions> {
+  const address = `/api/questions/answers/${String(id)}/undo`;
+  const response = await post(address, { first });
+  return (await response.json()) as Questions;
 }

@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { NavLink, Outlet } from "react-router";
-import { type Account, logOut, RequestFailed } from "../api";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
+import { type Account, countQuestions, logOut, RequestFailed } from "../api";
 import { text } from "../text/en";
 import { ChangePassword } from "./ChangePassword";
 import { useMessage } from "./useMessage";
@@ -8,7 +8,26 @@ import { useMessage } from "./useMessage";
 /** What surrounds every page after logging in. */
 export function Layout(props: { account: Account; onLoggedOut: () => void }) {
   const [changingPassword, setChangingPassword] = useState(false);
+  const [openQuestions, setOpenQuestions] = useState(0);
+  const { pathname } = useLocation();
   const showMessage = useMessage();
+
+  // Once for each page someone opens. The page with the questions tells the number by itself.
+  useEffect(() => {
+    if (pathname === "/questions") return;
+    let isOld = false;
+    countQuestions().then(
+      (open) => {
+        if (!isOld) setOpenQuestions(open);
+      },
+      () => {
+        // Not worth a message. The page itself says when the app cannot be reached.
+      },
+    );
+    return () => {
+      isOld = true;
+    };
+  }, [pathname]);
 
   async function leave() {
     try {
@@ -33,6 +52,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
         <strong>{text.appName}</strong>
         <nav aria-label={text.mainMenu}>
           <NavLink to="/">{text.photos}</NavLink>
+          <NavLink to="/questions">{text.questionsLink(openQuestions)}</NavLink>
           {props.account.role === "owner" && (
             <NavLink to="/folder">{text.folder}</NavLink>
           )}
@@ -51,7 +71,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
         </button>
       </header>
       <main id="content" tabIndex={-1}>
-        <Outlet />
+        <Outlet context={setOpenQuestions} />
       </main>
       <footer>
         {text.placeNamesFrom}{" "}
