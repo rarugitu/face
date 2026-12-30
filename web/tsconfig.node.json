@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "allowJs": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -9,5 +11,5 @@
     "noEmit": true,
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo"
   },
-  "include": ["vite.config.ts"]
+  "include": ["*.config.ts", "*.test.ts", "journeys", "src/text"]
 }

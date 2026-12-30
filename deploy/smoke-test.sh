@@ -35,8 +35,6 @@ compose exec -T database psql --username face --tuples-only --command '\dt' | gr
 
 status=$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST "$address/api/logout")
 [ "$status" = 401 ] || fail "the server answers without a login"
-curl --fail --silent --json '{"name": "Owner", "password": "smoke test password"}' \
-  "$address/api/setup" | grep -q '"owner"' || fail "the owner account cannot be made"
 
 compose exec -T scanner python -c "
 import sys, pillow_heif
@@ -61,5 +59,7 @@ fi
 if echo "$published" | grep -q '0\.0\.0\.0:'; then
   fail "the app can be reached from other computers"
 fi
+
+(cd ../web && FACE_ADDRESS="$address" pnpm test:journeys "$@") || fail "a journey does not work"
 
 echo "The app starts and works"

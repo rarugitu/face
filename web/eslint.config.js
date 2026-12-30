@@ -4,12 +4,52 @@ import reactHooks from "eslint-plugin-react-hooks";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-export default defineConfig(globalIgnores(["dist"]), js.configs.recommended, {
-  files: ["**/*.{ts,tsx}"],
-  extends: [
-    tseslint.configs.strictTypeChecked,
-    reactHooks.configs.flat.recommended,
-    jsxA11y.flatConfigs.strict,
-  ],
-  languageOptions: { parserOptions: { projectService: true } },
+const letters = String.raw`/\p{L}/u`;
+const shownAttribute =
+  "JSXAttribute[name.name=/^(alt|title|label|hint|button|placeholder|aria-label|aria-description)$/]";
+const places = [
+  "JSXExpressionContainer",
+  "JSXExpressionContainer > ConditionalExpression",
+  "JSXExpressionContainer > LogicalExpression",
+].flatMap((place) => [
+  `:matches(JSXElement, JSXFragment) > ${place}`,
+  `${shownAttribute} > ${place}`,
+]);
+
+/** All text people see belongs in src/text, so that it can be translated. */
+export const noTextInComponents = defineConfig({
+  files: ["src/**/*.tsx"],
+  ignores: ["**/*.test.tsx"],
+  languageOptions: { parser: tseslint.parser },
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      ...[
+        `JSXText[value=${letters}]`,
+        `${shownAttribute} > Literal[value=${letters}]`,
+        ...places.flatMap((place) => [
+          `${place} > Literal[value=${letters}]`,
+          `${place} > TemplateLiteral:has(TemplateElement[value.raw=${letters}])`,
+        ]),
+      ].map((selector) => ({
+        selector,
+        message: "Put text that people see in src/text/en.ts.",
+      })),
+    ],
+  },
 });
+
+export default defineConfig(
+  globalIgnores(["dist", "test-results", "playwright-report"]),
+  js.configs.recommended,
+  {
+    files: ["**/*.{ts,tsx}"],
+    extends: [
+      tseslint.configs.strictTypeChecked,
+      reactHooks.configs.flat.recommended,
+      jsxA11y.flatConfigs.strict,
+    ],
+    languageOptions: { parserOptions: { projectService: true } },
+  },
+  noTextInComponents,
+);

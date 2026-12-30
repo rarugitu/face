@@ -1,35 +1,68 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { type Account, getSession, type SessionState } from "./api";
+import { LoginPage } from "./pages/LoginPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
+import { PhotosPage } from "./pages/PhotosPage";
+import { SetupPage } from "./pages/SetupPage";
+import { Layout } from "./parts/Layout";
+import { Messages } from "./parts/Messages";
 import { text } from "./text/en";
 
-type Server = "checking" | "reachable" | "problem";
-
-const messages: Record<Server, string> = {
-  checking: text.serverChecking,
-  reachable: text.serverReachable,
-  problem: text.serverProblem,
-};
-
 export function App() {
-  const [server, setServer] = useState<Server>("checking");
+  const [session, setSession] = useState<SessionState | "loading" | "problem">(
+    "loading",
+  );
 
-  useEffect(() => {
-    const leaving = new AbortController();
-    fetch("/api/health", { signal: leaving.signal })
-      .then((response) => {
-        setServer(response.ok ? "reachable" : "problem");
-      })
-      .catch(() => {
-        if (!leaving.signal.aborted) setServer("problem");
-      });
-    return () => {
-      leaving.abort();
-    };
+  const load = useCallback(() => {
+    getSession().then(setSession, () => {
+      setSession("problem");
+    });
   }, []);
+  useEffect(load, [load]);
 
+  function logIn(account: Account) {
+    setSession({ needs_setup: false, account });
+  }
+
+  if (session === "loading") {
+    return (
+      <main className="narrow">
+        <p role="status">{text.loading}</p>
+      </main>
+    );
+  }
+  if (session === "problem") {
+    return (
+      <main className="narrow">
+        <p role="alert">{text.serverProblem}</p>
+        <button type="button" onClick={load}>
+          {text.tryAgain}
+        </button>
+      </main>
+    );
+  }
+  if (session.needs_setup) return <SetupPage onLoggedIn={logIn} />;
+  if (!session.account) return <LoginPage onLoggedIn={logIn} />;
+
+  const layout = (
+    <Layout
+      account={session.account}
+      onLoggedOut={() => {
+        setSession({ needs_setup: false, account: null });
+      }}
+    />
+  );
   return (
-    <main>
-      <h1>{text.appName}</h1>
-      <p role="status">{messages[server]}</p>
-    </main>
+    <Messages>
+      <BrowserRouter>
+        <Routes>
+          <Route element={layout}>
+            <Route index element={<PhotosPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </Messages>
   );
 }

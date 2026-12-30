@@ -1,6 +1,6 @@
 COMPOSE = docker compose --file deploy/compose.yaml
 
-.PHONY: help up stop logs check check-server check-web check-prototype check-app format
+.PHONY: help up stop logs check check-server check-web check-prototype check-app install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -20,20 +20,25 @@ check-server: ## Check the server and scanner (needs Docker)
 	cd server && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
 		&& uv run pyright && uv run pytest --quiet
 
-check-web: ## Check the web interface
-	cd web && pnpm install --frozen-lockfile --silent && pnpm lint && pnpm build && pnpm test
+# Apart, because two checks need it and must not install at the same moment.
+install-web:
+	cd web && pnpm install --frozen-lockfile --silent
+
+check-web: install-web ## Check the web interface
+	cd web && pnpm lint && pnpm build && pnpm test
 
 check-prototype: ## Check the model comparison tool
 	cd prototype && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
 		&& uv run pyright && uv run pytest --quiet
 
-check-app: ## Start a separate copy of the whole app and check it (needs Docker)
+check-app: install-web ## Start a separate copy of the whole app and use it in two browsers (needs Docker)
+	cd web && pnpm exec playwright install chromium-headless-shell webkit
 	./deploy/smoke-test.sh
 
-format: ## Format all code
+format: install-web ## Format all code
 	cd server && uv run ruff check --fix . && uv run ruff format .
 	cd prototype && uv run ruff check --fix . && uv run ruff format .
-	cd web && pnpm install --frozen-lockfile --silent && pnpm format
+	cd web && pnpm format
 
 # Made once, with a random database password. Without this file the app cannot open its database.
 deploy/.env:

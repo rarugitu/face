@@ -27,7 +27,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
 | Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. |
 | Face models | YuNet to find faces. SFace or AuraFace to tell people apart, decided in `T02`. |
-| Web interface | React, TypeScript 6 in strict mode, Vite, `pnpm` |
+| Web interface | React with React Router, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
 | Web checks | ESLint 9, Prettier, the TypeScript compiler, Vitest, and Playwright for whole journeys |
 | Base images | `python:3.14-slim-trixie`, `node:24-trixie-slim` (only while building), `pgvector/pgvector:pg18-trixie` |
@@ -45,6 +45,9 @@ server/          Python project: API, scanner, shared code
     samples/     made-up data for each database version
 web/             TypeScript web interface
   src/text/      all text people see
+  src/pages/     one file per page
+  src/parts/     shared parts, such as forms, dialogs, messages and the photo grid
+  journeys/      Playwright tests of whole journeys, in Chromium and WebKit (Safari)
 deploy/
   Dockerfile     one image for the server and scanner
   compose.yaml   version 1
@@ -125,6 +128,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable.
 - A few tests run the real models on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
+- `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 
 ## Version 2 is already in view
 

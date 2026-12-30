@@ -40,7 +40,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: first-time owner setup, login, logout, password change and slowed-down failed logins.
   - Done when: a test proves that every route except the listed exceptions refuses visitors who are not logged in.
 
-- [ ] **T07 Web interface base**
+- [x] **T07 Web interface base**
   - Needs: T04. Connects to T06 when that is ready.
   - Build: page layout, login page, a first Playwright test, a check that components contain no text, light and dark appearance, one place for all text, and shared parts such as the photo grid, dialogs and messages.
   - Done when: it works with a keyboard and a screen reader, and no text is written directly in components.

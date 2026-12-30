@@ -1,26 +1,125 @@
-import { render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { text } from "./text/en";
 
-function serverAnswers(answer: () => Promise<Response>) {
-  vi.stubGlobal("fetch", vi.fn(answer));
+const owner = { name: "Owner", role: "owner" };
+
+/** Answers each address with what the test gives, and fails for any other. */
+function serverAnswers(answers: Record<string, () => Response>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((address: string) => {
+      const answer = answers[address];
+      return answer
+        ? Promise.resolve(answer())
+        : Promise.reject(new TypeError("Failed to fetch"));
+    }),
+  );
 }
 
-test("says when the server is reachable", async () => {
-  serverAnswers(() => Promise.resolve(Response.json({ status: "ok" })));
-  render(<App />);
-  expect(await screen.findByText(text.serverReachable)).toBeInTheDocument();
+function session(needs_setup: boolean, account: typeof owner | null) {
+  return () => Response.json({ needs_setup, account });
+}
+
+function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
 });
 
-test("says when the server has a problem", async () => {
-  serverAnswers(() => Promise.resolve(new Response(null, { status: 503 })));
+test("without an owner, it asks to make the owner account", async () => {
+  serverAnswers({ "/api/session": session(true, null) });
   render(<App />);
-  expect(await screen.findByText(text.serverProblem)).toBeInTheDocument();
+  const title = await screen.findByRole("heading", { name: text.setupTitle });
+  expect(title).toHaveFocus();
 });
 
-test("says when the server cannot be reached", async () => {
-  serverAnswers(() => Promise.reject(new TypeError("Failed to fetch")));
+test("notices that the repeated password is different", async () => {
+  serverAnswers({ "/api/session": session(true, null) });
   render(<App />);
+  await screen.findByRole("heading", { name: text.setupTitle });
+  fill(text.name, "Owner");
+  fill(text.password, "a long password");
+  fill(text.repeatPassword, "another password");
+  fireEvent.click(screen.getByRole("button", { name: text.setupButton }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    text.passwordsDiffer,
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("without a login, it shows only the login page", async () => {
+  window.history.replaceState(null, "", "/people");
+  serverAnswers({ "/api/session": session(false, null) });
+  render(<App />);
+  await screen.findByRole("heading", { name: text.loginTitle });
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+});
+
+test.each([
+  [new Response(null, { status: 401 }), text.loginRefused],
+  [
+    new Response(null, { status: 429, headers: { "Retry-After": "40" } }),
+    text.tooManyAttempts(40),
+  ],
+  [new Response(null, { status: 500 }), text.serverProblem],
+])("explains why logging in failed", async (answer, explanation) => {
+  serverAnswers({
+    "/api/session": session(false, null),
+    "/api/login": () => answer,
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: text.loginTitle });
+  fill(text.name, "Owner");
+  fill(text.password, "wrong");
+  fireEvent.click(screen.getByRole("button", { name: text.loginButton }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(explanation);
+});
+
+test("opens the photos after logging in", async () => {
+  serverAnswers({
+    "/api/session": session(false, null),
+    "/api/login": () => Response.json(owner),
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: text.loginTitle });
+  fill(text.name, "Owner");
+  fill(text.password, "a long password");
+  fireEvent.click(screen.getByRole("button", { name: text.loginButton }));
+  expect(
+    await screen.findByRole("heading", { name: text.photos }),
+  ).toBeInTheDocument();
+});
+
+test("returns to the login page when the login has ended", async () => {
+  serverAnswers({
+    "/api/session": session(false, owner),
+    "/api/logout": () => new Response(null, { status: 401 }),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: text.logOut }));
+  await screen.findByRole("heading", { name: text.loginTitle });
+});
+
+test("says when logging out did not work", async () => {
+  serverAnswers({ "/api/session": session(false, owner) });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: text.logOut }));
   expect(await screen.findByText(text.serverProblem)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: text.close }));
+  expect(screen.queryByText(text.serverProblem)).not.toBeInTheDocument();
+});
+
+test("can try again when the server cannot be reached", async () => {
+  serverAnswers({});
+  render(<App />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    text.serverProblem,
+  );
+  serverAnswers({ "/api/session": session(false, null) });
+  fireEvent.click(screen.getByRole("button", { name: text.tryAgain }));
+  await screen.findByRole("heading", { name: text.loginTitle });
 });

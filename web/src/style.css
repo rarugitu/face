@@ -1,11 +1,172 @@
+/* Each colour has a light and a dark version. The browser picks the one the user prefers. */
 :root {
   color-scheme: light dark;
+  --page: light-dark(#ffffff, #16181c);
+  --raised: light-dark(#f3f4f6, #23262c);
+  --text: light-dark(#1b1d21, #eceef1);
+  --quiet: light-dark(#555b66, #a9b0bc);
+  --line: light-dark(#7b8290, #7d8593);
+  --main: light-dark(#1d4ed8, #a8c5ff);
+  --on-main: light-dark(#ffffff, #10203f);
+  --problem: light-dark(#b42318, #ffa79d);
+
+  background: var(--page);
+  color: var(--text);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--main);
+  outline-offset: 2px;
+}
+
+/* These only receive focus to tell where a new page starts. They cannot be used. */
+h1:focus,
+main:focus {
+  outline: none;
+}
+
+a {
+  color: var(--main);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--raised);
+}
+
+nav a[aria-current="page"] {
+  font-weight: bold;
+}
+
+.account {
+  margin-left: auto;
+  color: var(--quiet);
+}
+
 main {
-  max-width: 40rem;
-  margin: 4rem auto;
-  padding: 0 1rem;
+  padding: 1rem;
+}
+
+main.narrow {
+  max-width: 26rem;
+  margin: 3rem auto;
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--page);
+}
+
+button {
+  cursor: pointer;
+}
+
+button.main {
+  border-color: var(--main);
+  background: var(--main);
+  color: var(--on-main);
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 1rem;
+}
+
+.field small {
+  color: var(--quiet);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.problem {
+  color: var(--problem);
+}
+
+dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--page);
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+.messages {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  pointer-events: none;
+}
+
+.messages > * {
+  pointer-events: auto;
+}
+
+.messages [role="status"]:not(:empty) {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--raised);
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-grid a {
+  display: block;
+}
+
+.photo-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--raised);
 }

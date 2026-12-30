@@ -53,10 +53,12 @@ To run a single test:
 ```sh
 cd server && uv run pytest tests/test_app.py -k healthy
 cd web && pnpm vitest run src/App.test.tsx
+./deploy/smoke-test.sh --project safari --grep keyboard
 ```
 
-- To change the database: edit `server/src/face/tables.py`, then run `uv run face-update-database --draft 0002 "what changes"` in `server/`, with `FACE_DATABASE_URL` set to a throwaway database. Check the result by hand, and add `tests/samples/0002.sql` with a row for every table. Never edit a migration that is already on `main`.
+- To change the database: edit `server/src/face/tables.py`, then run `uv run face-update-database --draft 0003 "what changes"` in `server/`, with `FACE_DATABASE_URL` set to a throwaway database. Check the result by hand, and add `tests/samples/0003.sql` with a row for every table. Never edit a migration that is already on `main`.
 - The server tests start their own Postgres in Docker. To use another one, set `FACE_TEST_DATABASE_URL`.
+- `make check-app` downloads two test browsers the first time. On Linux they also need system libraries: run `pnpm exec playwright install-deps chromium-headless-shell webkit` in `web/`.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
 - The model comparison tool is explained in `prototype/README.md`.
 - In a sandbox that shares its folder with a Mac, set `UV_PROJECT_ENVIRONMENT=.venv-sandbox`, so the two do not overwrite each other's Python packages.

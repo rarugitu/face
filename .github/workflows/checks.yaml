@@ -26,13 +26,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.part == 'web'
+        if: matrix.part == 'web' || matrix.part == 'app'
         with:
           node-version: 24
       - name: Install pnpm
-        if: matrix.part == 'web'
+        if: matrix.part == 'web' || matrix.part == 'app'
         run: npm install --global "$(node --print 'require("./web/package.json").packageManager')"
       - name: Install uv
         if: matrix.part == 'server' || matrix.part == 'prototype'
         run: pipx install uv==0.14.0
+      - name: Install browsers
+        if: matrix.part == 'app'
+        run: make install-web && cd web && pnpm exec playwright install --with-deps chromium-headless-shell webkit
       - run: make check-${{ matrix.part }}
