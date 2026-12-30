@@ -26,7 +26,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | API | FastAPI |
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
 | Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. |
-| Face models | YuNet to find faces, and SFace to tell people apart. See `docs/prototype-results.md`. |
+| Face models | YuNet to find faces, and SFace to tell people apart. See `docs/prototype-results.md`. Both run in OpenCV (`opencv-python-headless`), without ONNX Runtime: the vectors are the same, and it is faster and one library less. |
 | Web interface | React with React Router, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
 | Web checks | ESLint 9, Prettier, the TypeScript compiler, Vitest, and Playwright for whole journeys |
@@ -42,7 +42,8 @@ server/          Python project: API, scanner, shared code
     tables.py    the database tables
     migrations/  database changes, inside the package so that the image contains them
     geonames/    the list of towns, with its licence
-  tools/         scripts for developers, not part of the app
+  tools/         scripts for developers and for building the image, not part of the app
+  .models/       the face models for the tests, never in Git
   tests/
     samples/     made-up data for each database version
 web/             TypeScript web interface
@@ -59,7 +60,7 @@ prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
 ```
 
-Photos, models, previews and database files are never stored in the repo. Model files are downloaded while the container image is built, and checked against a fixed SHA-256 value.
+Photos, models, previews and database files are never stored in the repo. Model files are downloaded while the container image is built, and checked against a fixed SHA-256 value. `server/tools/get_face_models.py` does this, and holds their addresses and SHA-256 values. It also downloads their licences: MIT for YuNet and Apache 2.0 for SFace. `make face-models` runs it for the tests. In the image, the models are in `/app/models`, where the app cannot change them.
 
 ## Data model
 
@@ -95,8 +96,8 @@ The details are in `server/src/face/tables.py`.
 2. **Identify.** Calculate the content hash. If the photo is already known, only record the new location.
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
-5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels.
-6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input.
+5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels. Boxes are cut off at the edge of the photo.
+6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. Only the scanner loads OpenCV.
 7. **Match.** Compare it with faces people have confirmed, using the two limits below.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
@@ -152,7 +153,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 - Tests use a real Postgres with pgvector, not a substitute.
 - Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable.
-- A few tests run the real models on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
+- A few tests run the real models, in `test_recognition.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 

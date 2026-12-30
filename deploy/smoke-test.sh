@@ -48,6 +48,16 @@ assert read(sys.stdin.buffer.read()).image.size == (64, 128)
 assert pillow_heif.libheif_info()['HEIF'] == '', 'contains an encoder, probably x265'
 " <../server/tests/fixtures/rotated.heic || fail "HEIC support is not as expected"
 
+# The scanner has no way to the internet, so this also shows that the models are part of the image.
+compose exec -T scanner python -c "
+import sys
+from face.photos import read
+from face.recognition import load
+from face.settings import Settings
+faces = load(Settings().models_dir).find(read(sys.stdin.buffer.read()).image)
+assert len(faces) == 1, f'found {len(faces)} faces'
+" <../server/tests/fixtures/astronaut.jpg || fail "the scanner does not find a face"
+
 for service in server scanner; do
   compose exec -T --user root "$service" python -c "
 import errno, pathlib

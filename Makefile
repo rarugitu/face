@@ -1,6 +1,7 @@
 COMPOSE = docker compose --file deploy/compose.yaml
 
-.PHONY: help up stop logs check check-server check-web check-prototype check-app install-web format
+.PHONY: help up stop logs check check-server check-web check-prototype check-app face-models \
+	install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -16,9 +17,12 @@ logs: ## Follow what the app reports
 
 check: check-server check-web check-prototype check-app ## Run all checks (faster with make -j4 check)
 
-check-server: ## Check the server and scanner (needs Docker)
+check-server: face-models ## Check the server and scanner (needs Docker)
 	cd server && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
 		&& uv run pyright && uv run pytest --quiet
+
+face-models: ## Download the face models for the tests, unless they are there already
+	cd server && uv sync --locked --quiet && uv run python tools/get_face_models.py .models
 
 # Apart, because two checks need it and must not install at the same moment.
 install-web:

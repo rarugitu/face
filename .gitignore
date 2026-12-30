@@ -31,6 +31,7 @@
 
 # Face models are downloaded while building
 *.onnx
+/server/.models/
 
 # Python
 __pycache__/

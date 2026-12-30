@@ -33,6 +33,12 @@ RUN git init --quiet libheif && cd libheif \
         -DENABLE_PLUGIN_LOADING=OFF \
     && cmake --build build --parallel 4 && cmake --install build && ldconfig
 
+# The face models with their licences, checked against fixed SHA-256 values. The app never downloads
+# anything itself.
+FROM python:3.14-slim-trixie AS models
+COPY server/tools/get_face_models.py ./
+RUN python get_face_models.py /models
+
 FROM heic AS server
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     UV_NO_BINARY_PACKAGE=pillow-heif
@@ -49,7 +55,9 @@ COPY --from=heic /usr/local/lib/libde265.so.0 /usr/local/lib/libheif.so.1 /usr/l
 RUN ldconfig
 COPY --from=server /app/.venv /app/.venv
 COPY --from=web /web/dist /app/web
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 FACE_HOST=0.0.0.0 FACE_WEB_DIR=/app/web
+COPY --from=models /models /app/models
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 FACE_HOST=0.0.0.0 FACE_WEB_DIR=/app/web \
+    FACE_MODELS_DIR=/app/models
 USER 10001
 EXPOSE 8080
 CMD ["face-server"]

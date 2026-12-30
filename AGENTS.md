@@ -46,6 +46,7 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make logs` | Follows what it reports |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
 | `make check-server` | Checks one part. Also `check-web`, `check-prototype` and `check-app`. |
+| `make face-models` | Downloads the face models for the server tests. `make check-server` does this too. |
 | `make format` | Formats all code |
 
 To run a single test:

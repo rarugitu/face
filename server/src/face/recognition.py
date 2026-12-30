@@ -33,4 +33,7 @@ class Recognizer(Protocol):
 
 def load(models: Path) -> Recognizer:
     """Opens the model files in this folder. Never downloads anything."""
-    raise NotImplementedError
+    # Only here, so that the server does not load OpenCV.
+    from face.opencv_faces import OpenCvRecognizer
+
+    return OpenCvRecognizer(models)
