@@ -196,6 +196,30 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Postgres limited to two cores, also with outdated statistics. It needs no index of its own.
 
+## Changing people
+
+`people.py` holds what users can do with people, and `people_routes.py` its addresses. It stores what users say as answers, and leaves the guesses to `matching.py`. This is what makes every action outlive a new scan, a rebuild and other limits.
+
+| Action | What it records |
+|---|---|
+| Name a group, hide it, or show it again | "Yes" for each of its faces |
+| Rename, hide or show a person with a name | Nothing. Guesses stay guesses. |
+| Move faces to a person | "No" for the person they were with, "yes" for the new one. Moving a face to where it already is confirms it. |
+| Move faces to a group, or take some away from it | The same, and "yes" for the faces that were in the group and stay there |
+| Take faces away from a person | "No" |
+| Merge | Copies of the answers that should win, with their user and time, and "yes" for each face of a group. See below. |
+| Delete a person | Deletes the answers about them. Photos and faces stay. Similar people get the faces, and the scanner groups the rest. |
+
+- **Moving away from a group** that only the software knows records no "no". It would keep an empty group forever, and the "yes" is enough.
+- **Moving pulls others along.** Faces that look like a moved one can follow it at once, because it is now confirmed. Faces with an answer never do.
+- **Merging.** Faces that are one of these people now stay with the merged person, even after a "no" about one of the others. For all other faces, a "no" about one of them counts for the merged person, and so does "not sure" if there is no other answer. A "yes" that a later answer overruled is not copied, because it would become the newest. A name is never lost to a group.
+- **Names.** Spaces at the ends and double spaces are removed. A name that exists already, whatever its capitals, is refused with the people who have it. The user can then merge them, or say that there really are two.
+- **What is refused:** taking all faces away from a group, and deleting a group. The scanner would only make it again. Hiding is the way to get rid of it.
+- **Several users.** Actions take turns, and the newest wins. If a person or face is gone, for example because the software has just joined two groups, nothing at all is stored.
+- **Pictures of faces.** `GET /api/faces/<id>/picture` cuts a square of at most 256 pixels from the preview, each time it is needed. That takes about 10 ms, works while the folder is off, and leaves no more face data to delete. The price is that faces that are tiny in a photo look blurred.
+
+With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does merging two people with 14,000 faces together.
+
 ## Security
 
 - Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.
@@ -205,7 +229,7 @@ With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Po
 - Requests that change something are refused when the browser says they come from another website.
 - Version 1 listens only on `127.0.0.1` on the Mac.
 - The database and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. On k3s a network policy covers all three.
-- Logs never contain passwords, people's names or image data.
+- Logs never contain passwords, people's names or image data. Names are therefore never part of a web address, and `database.py` keeps values out of database errors.
 
 ## Testing
 

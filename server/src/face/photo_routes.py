@@ -66,6 +66,16 @@ def progress(session: Session, connected: bool) -> Progress:
     )
 
 
+def picture_headers(tag: str) -> dict[str, str]:
+    return {
+        # The browser may keep it, but has to ask each time. So nobody sees it after logging out,
+        # or after the photo was deleted.
+        "Cache-Control": "private, no-cache",
+        "ETag": tag,
+        "X-Content-Type-Options": "nosniff",
+    }
+
+
 def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api")
 
@@ -98,13 +108,7 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
         if content_hash is None or storage is None or not storage.preview(content_hash).is_file():
             raise HTTPException(404, "no such photo")
         tag = f'"{content_hash.hex()}"'
-        headers = {
-            # The browser may keep it, but has to ask each time. So nobody sees it after logging
-            # out, or after the photo was deleted.
-            "Cache-Control": "private, no-cache",
-            "ETag": tag,
-            "X-Content-Type-Options": "nosniff",
-        }
+        headers = picture_headers(tag)
         if tag in if_none_match:
             return Response(status_code=304, headers=headers)
         return FileResponse(storage.preview(content_hash), media_type="image/jpeg", headers=headers)

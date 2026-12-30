@@ -79,7 +79,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: group unnamed faces, match new faces to people, and queue doubtful ones.
   - Done when: tests prove that no rescan or regrouping changes a person's answer, and the accuracy targets are met with the prototype's tool.
 
-- [ ] **T14 Changing people**: `P1` `P2` `P3` `P7` `P8`
+- [x] **T14 Changing people**: `P1` `P2` `P3` `P7` `P8`
   - Needs: T13
   - Build: the server side of naming, merging, moving a face, renaming, deleting and hiding.
   - Done when: every action is kept after a rescan, and deleting a person leaves the photos in place.

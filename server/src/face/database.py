@@ -9,6 +9,7 @@ def connect(settings: Settings) -> Engine:
     return create_engine(
         settings.database_url.get_secret_value(),
         pool_pre_ping=True,
+        hide_parameters=True,  # errors end up in the log, which must not contain people's names
         connect_args={"connect_timeout": 3},
     )
 

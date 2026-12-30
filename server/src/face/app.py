@@ -13,6 +13,7 @@ from starlette.types import Scope
 from face import database
 from face.folder_routes import folder_routes
 from face.login import login_routes, make_guard
+from face.people_routes import people_routes
 from face.photo_routes import photo_routes
 from face.search_routes import search_routes
 from face.settings import Settings
@@ -64,6 +65,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(upload_routes(engine, storage))
     app.include_router(photo_routes(engine, settings, storage))
     app.include_router(search_routes(engine))
+    app.include_router(people_routes(engine, storage))
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))

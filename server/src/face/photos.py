@@ -32,6 +32,8 @@ MAX_PIXELS = 200_000_000  # the largest phone cameras
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 PREVIEW_SIZE = 1280
+FACE_SIZE = 256  # the largest picture of one face, enough for lists on sharp screens
+FACE_MARGIN = 0.3  # of the face, on each side
 
 # How to turn a photo upright, for each rotation that EXIF can store. 1 is upright already.
 TURNS = {
@@ -132,6 +134,27 @@ def make_preview(image: Image.Image) -> bytes:
     preview = resize(size, Image.Resampling.LANCZOS, reducing_gap=2)
     file = io.BytesIO()
     preview.save(file, "JPEG", quality=82, icc_profile=image.info.get("icc_profile"))
+    return file.getvalue()
+
+
+def make_face_picture(preview: Path, face: tuple[float, float, float, float]) -> bytes:
+    """A small square JPEG around a face, given as left, top, right and bottom from 0 to 1.
+
+    At the edge of the photo, the square moves inwards instead of getting an empty border. A small
+    face gives a small picture, because making it larger here would not make it any clearer.
+    """
+    with Image.open(preview, formats=("JPEG",)) as image:
+        left, top, right, bottom = (
+            part * size for part, size in zip(face, image.size * 2, strict=True)
+        )
+        side = max(right - left, bottom - top) * (1 + 2 * FACE_MARGIN)
+        side = min(max(1, round(side)), *image.size)
+        x = min(max(0, round((left + right - side) / 2)), image.width - side)
+        y = min(max(0, round((top + bottom - side) / 2)), image.height - side)
+        square = image.crop((x, y, x + side, y + side))
+        square.thumbnail((FACE_SIZE, FACE_SIZE), Image.Resampling.LANCZOS)
+        file = io.BytesIO()
+        square.save(file, "JPEG", quality=85, icc_profile=image.info.get("icc_profile"))
     return file.getvalue()
 
 
