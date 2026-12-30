@@ -29,9 +29,11 @@ export function SimilarPhotos(props: {
   address: string;
   /** False when nothing about this search may be stored, not even by the browser. */
   inHistory: boolean;
+  /** What the page calls the example, if it has to be told apart from others. */
+  example?: string | undefined;
   onLoggedOut: () => void;
 }) {
-  const { find, place, address, onLoggedOut } = props;
+  const { find, place, address, example, onLoggedOut } = props;
   const { answer, busy, again } = useSearch(
     place.query,
     place.before,
@@ -51,6 +53,7 @@ export function SimilarPhotos(props: {
 
   const outcome = answer?.outcome;
   const found = outcome?.kind === "found" ? outcome.page : undefined;
+  const headline = found && text.similarFound(found.total);
   const problem =
     outcome?.kind === "refused" ? outcome.refusal.problem : undefined;
   const after = lastOf(new URLSearchParams(answer?.query), "after");
@@ -72,8 +75,10 @@ export function SimilarPhotos(props: {
         {(found ?? problem) && (
           <div key={turn}>
             <h2>
-              {found
-                ? text.similarFound(found.total)
+              {headline
+                ? example
+                  ? text.similarFoundFor(example, headline)
+                  : headline
                 : (text.similarProblems[problem ?? ""] ?? text.similarRefused)}
             </h2>
             {found && found.total > 0 && found.photos.length === 0 && (

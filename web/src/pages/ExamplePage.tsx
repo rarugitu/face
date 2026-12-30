@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { Link } from "react-router";
 import {
   type ExamplePhoto,
   type FacePosition,
@@ -42,10 +43,29 @@ function cutOut(photo: ExamplePhoto, face: FacePosition): CSSProperties {
   };
 }
 
+/** What to call the recognised faces. Two of them can be people with the same name. */
+function namesOf(photo: ExamplePhoto): (string | undefined)[] {
+  const names = photo.faces.map(({ person }) => person?.name);
+  // Nobody hears a difference in capitals.
+  const isSame = (one: string | undefined, other: string) =>
+    one?.toLowerCase() === other.toLowerCase();
+  return names.map(
+    (name, index) =>
+      name &&
+      text.probably(
+        name,
+        names.filter((other) => isSame(other, name)).length > 1
+          ? index + 1
+          : undefined,
+      ),
+  );
+}
+
 /** The search itself. The vector and the page are only here, and nowhere in the address. */
 function Similar(props: {
   photo: ExamplePhoto;
   face: number;
+  name: string | undefined;
   onLoggedOut: () => void;
 }) {
   const { photo, face } = props;
@@ -65,6 +85,7 @@ function Similar(props: {
       onPlace={setPlace}
       address={ADDRESS}
       inHistory={false}
+      example={props.name}
       onLoggedOut={props.onLoggedOut}
     />
   );
@@ -151,11 +172,17 @@ function ChosenPhoto(props: { file: File; onLoggedOut: () => void }) {
     [photo],
   );
 
+  const names = photo ? namesOf(photo) : [];
+  const nameOf = (face: number) => names[face] ?? text.faceNumber(face + 1);
+  const person =
+    chosen === undefined ? undefined : photo?.faces[chosen]?.person;
+
   return (
     <>
       <p role="status">
         {!photo && !problem && text.lookingForFaces}
-        {photo && text.facesInExample(photo.faces.length)}
+        {photo &&
+          text.facesInExample(photo.faces.length, photo.faces[0]?.person?.name)}
       </p>
       {problem && (
         <p className="problem" role="alert">
@@ -175,7 +202,7 @@ function ChosenPhoto(props: { file: File; onLoggedOut: () => void }) {
               }
             >
               <img src={picture} alt={text.examplePhoto} />
-              <Outlines faces={photo.faces} />
+              <Outlines faces={photo.faces} names={names} />
             </div>
           </div>
           {photo.faces.length > 1 && (
@@ -195,11 +222,18 @@ function ChosenPhoto(props: { file: File; onLoggedOut: () => void }) {
                     }}
                   >
                     <span className="cut-out" style={cutOut(photo, face)} />
-                    {text.faceNumber(index + 1)}
+                    {nameOf(index)}
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {person && (
+            <p>
+              <Link to={`/people/${String(person.id)}`}>
+                {text.aboutPerson(person.name)}
+              </Link>
+            </p>
           )}
           <AddToLibrary file={file} onLoggedOut={onLoggedOut} />
           {chosen !== undefined && (
@@ -207,6 +241,8 @@ function ChosenPhoto(props: { file: File; onLoggedOut: () => void }) {
               key={chosen}
               photo={photo}
               face={chosen}
+              // The only face needs no number.
+              name={photo.faces.length > 1 ? nameOf(chosen) : names[chosen]}
               onLoggedOut={onLoggedOut}
             />
           )}

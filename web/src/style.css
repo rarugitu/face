@@ -607,6 +607,8 @@ select {
 
 .example-faces button {
   display: grid;
+  max-width: 14rem;
+  overflow-wrap: anywhere;
   gap: 0.25rem;
   justify-items: center;
 }

@@ -1,6 +1,6 @@
-"""Finds photos with faces that look like an example.
+"""Finds photos with faces that look like an example, and the names of faces from outside.
 
-These are similar faces, and not decisions about who someone is: that is what `matching.py` does.
+Similar faces are not decisions about who someone is: that is what `matching.py` does.
 A person's answer still wins. If someone said that two faces are different people, one does not
 find the other (P5).
 """
@@ -41,6 +41,12 @@ class ExampleFace:
     vector: list[float] | None  # empty until the scanner has seen it with the current model
 
 
+@dataclass(frozen=True)
+class KnownPerson:
+    id: int
+    name: str
+
+
 def find_face(session: Session, face_id: int) -> ExampleFace | None:
     photo_id = session.scalar(select(Face.photo_id).where(Face.id == face_id))
     if photo_id is None:
@@ -60,6 +66,29 @@ def has_other_size(session: Session, vector: Sequence[float]) -> bool:
         {"model": matching.RULES.model},
     )
     return size is not None and size != len(vector)
+
+
+def name_faces(
+    session: Session, model: str, vectors: Sequence[Sequence[float]]
+) -> list[KnownPerson | None]:
+    """Who the faces in a photo from outside probably are, as the scanner would decide it.
+
+    None for faces that it would not be sure about, and for groups without a name. The vectors may
+    come from anywhere. Those that cannot be compared get no name.
+    """
+    unnamed: list[KnownPerson | None] = [None] * len(vectors)
+    if not vectors or model != matching.RULES.model:
+        return unnamed
+    if any(has_other_size(session, one) or not is_direction(one) for one in vectors):
+        return unnamed
+    found = matching.recognise(session, vectors)
+    names = {
+        row.id: KnownPerson(row.id, row.name)
+        for row in session.execute(
+            select(Person.id, Person.name).where(Person.id.in_(found), Person.name.is_not(None))
+        )
+    }
+    return [names.get(person_id) if person_id else None for person_id in found]
 
 
 def find_similar(

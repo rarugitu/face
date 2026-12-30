@@ -103,10 +103,10 @@ class Album:
         self.match()
         return faces
 
-    def person(self, name: str | None = None, *vectors: Vector) -> int:
+    def person(self, name: str | None = None, *vectors: Vector, model: str = "test") -> int:
         """A person with these confirmed faces, each in its own photo."""
         [(person_id,)] = self.run("INSERT INTO people (name) VALUES (:n) RETURNING id", n=name)
-        faces = [self.photo(vector)[0] for vector in vectors]
+        faces = [self.photo(vector, model=model)[0] for vector in vectors]
         self.answer(*[(face, person_id, YES) for face in faces])
         return person_id
 
@@ -862,6 +862,39 @@ def test_matching_takes_turns_but_reading_never_waits(
 
 
 # T18: search with an example
+
+
+def test_faces_from_outside_are_recognised_by_the_same_rules_as_new_ones(album: Album):
+    """Whatever the scanner would do with them in a new photo, without storing anything."""
+    chance = random.Random(4)
+
+    def someone() -> Vector:
+        vector = np.array([chance.gauss(0, 1) for _ in range(3)] + [0.0] * 9)
+        return tuple((vector / np.linalg.norm(vector)).tolist())
+
+    for name in ("Anna", "Tom", None, "Eva"):
+        album.person(name, *(someone() for _ in range(2)))
+    album.run("UPDATE people SET hidden = true WHERE name = 'Eva'")
+    results: set[str] = set()
+    for _ in range(40):
+        faces = [someone() for _ in range(chance.randint(1, 3))]
+        before = album.people_and_questions()
+        with Session(album.engine) as session:
+            found = matching.recognise(session, faces)
+        assert album.people_and_questions() == before
+        added = album.scan(*faces)
+        named = [
+            person
+            if (person := album.who(face))
+            and (person,)
+            in album.ask("SELECT DISTINCT person_id FROM face_people WHERE decided_by = 'user'")
+            else None
+            for face in added
+        ]
+        assert found == named
+        results |= {"asked" if album.question(face) else "not asked" for face in added}
+        results |= {"added" if person else "not added" for person in found}
+    assert results == {"asked", "not asked", "added", "not added"}
 
 
 def test_similar_faces_come_in_order_without_changing_anything(album: Album):

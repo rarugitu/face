@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ExamplePhoto, FaceDetails, SimilarPage } from "../api";
 import { App } from "../App";
@@ -15,11 +15,18 @@ const VECTOR = 0.123456;
 const face = (number: number) => ({
   ...{ left: 0.2 * number, top: 0.1, right: 0.2 * number + 0.1, bottom: 0.3 },
   vector: [VECTOR + number, 0],
+  person: null as ExamplePhoto["faces"][number]["person"],
 });
 const PREVIEW = "cHJldmlldw==";
 const example = (faces: number): ExamplePhoto => ({
   ...{ model: "sface", width: 400, height: 300, preview: PREVIEW },
   faces: Array.from({ length: faces }, (_, index) => face(index)),
+});
+
+/** The people that Face recognises in a photo, from left to right. */
+const recognised = (...people: (typeof person | null)[]): ExamplePhoto => ({
+  ...example(0),
+  faces: people.map((person, index) => ({ ...face(index), person })),
 });
 
 const person = { id: 7, name: "Anna" };
@@ -279,10 +286,77 @@ test("someone chooses between several faces", async () => {
   }
   const pressed = screen.getAllByRole("button", { pressed: true });
   expect(pressed.map((one) => one.textContent)).toEqual([text.faceNumber(3)]);
+  expect(headline()).toBe(
+    text.similarFoundFor(text.faceNumber(3), text.similarFound(2)),
+  );
+});
+
+const outlines = () =>
+  [...document.querySelectorAll(".outline")].map((one) => one.textContent);
+const choices = () =>
+  within(screen.getByRole("list", { name: text.chooseFace }))
+    .getAllByRole("button")
+    .map((one) => one.textContent);
+
+test("the only face is called by its name, as a guess", async () => {
+  server.look = () => recognised(person);
+  await open("/search/example");
+  await choose(file());
+  // Read aloud, because the outline is not.
+  const status = screen.getByText(text.facesInExample(1, "Anna"));
+  expect(status).toHaveAttribute("role", "status");
+  expect(status).toHaveTextContent("probably Anna");
+  expect(outlines()).toEqual([text.probably("Anna")]);
+  expect(headline()).toBe(
+    text.similarFoundFor(text.probably("Anna"), text.similarFound(2)),
+  );
+  await click(screen.getByRole("link", { name: text.aboutPerson("Anna") }));
+  expect(at()).toBe("/people/7");
+});
+
+test("recognised faces have names, and the others keep their number", async () => {
+  server.look = () => recognised(null, person, null);
+  await open("/search/example");
+  await choose(file());
+  screen.getByText(text.facesInExample(3));
+  const names = [text.faceNumber(1), text.probably("Anna"), text.faceNumber(3)];
+  expect(choices()).toEqual(names);
+  expect(outlines()).toEqual(["1", text.probably("Anna"), "3"]);
+
+  const link = () =>
+    screen.queryByRole("link", { name: text.aboutPerson("Anna") });
+  expect(link()).toBeNull(); // nobody is chosen yet
+  for (const [index, name] of names.entries()) {
+    await click(button(name));
+    expect(headline()).toBe(text.similarFoundFor(name, text.similarFound(2)));
+    expect(link() !== null).toBe(index === 1);
+  }
+});
+
+test("two people with the same name can be told apart", async () => {
+  const other = { id: 8, name: "anna" };
+  server.look = () => recognised(person, { id: 9, name: "Tom" }, other);
+  await open("/search/example");
+  await choose(file());
+  const names = [
+    text.probably("Anna", 1),
+    text.probably("Tom"),
+    text.probably("anna", 3),
+  ];
+  expect(new Set(names).size).toBe(3);
+  expect(choices()).toEqual(names);
+  expect(outlines()).toEqual(names);
+  await click(button(text.probably("anna", 3)));
+  expect(headline()).toBe(
+    text.similarFoundFor(text.probably("anna", 3), text.similarFound(2)),
+  );
+  expect(
+    screen.getByRole("link", { name: text.aboutPerson("anna") }),
+  ).toHaveAttribute("href", "/people/8");
 });
 
 test("the browser keeps nothing about the photo", async () => {
-  server.look = () => example(2);
+  server.look = () => recognised(null, person);
   server.find = (after) =>
     after ? page([7], { total: 61 }) : page([9], { total: 61, next: "0.7_9" });
   const states: unknown[] = [];
@@ -297,7 +371,7 @@ test("the browser keeps nothing about the photo", async () => {
   remember("replaceState");
   const { unmount } = await open("/search/example");
   await choose(file());
-  await click(button(text.faceNumber(2)));
+  await click(button(text.probably("Anna")));
   await click(button(text.olderPhotos));
   expect(server.asked.at(-1)?.body).toMatchObject({ after: "0.7_9" });
   expect(at()).toBe("/search/example"); // the page of the results is not in the address
@@ -321,7 +395,9 @@ test("the browser keeps nothing about the photo", async () => {
     server.asked.map(({ address }) => address),
     document.title,
   ]);
-  for (const secret of ["garden", PREVIEW, "0.12", "1.12", "0.7_9", "after"])
+  for (const secret of [
+    ...["garden", "Anna", PREVIEW, "0.12", "1.12", "0.7_9", "after"],
+  ])
     expect(kept).not.toContain(secret);
   expect(states.length).toBeGreaterThan(1);
   vi.restoreAllMocks();

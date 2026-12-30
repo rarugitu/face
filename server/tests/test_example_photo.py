@@ -3,6 +3,8 @@
 import hashlib
 import io
 import json
+import logging
+import math
 import os
 import socket
 import subprocess
@@ -10,9 +12,9 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,9 @@ import uvicorn
 from conftest import settings_for
 from fastapi.testclient import TestClient
 from PIL import ExifTags, Image
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
+from sqlalchemy.pool import Pool
+from test_matching import Album
 
 from face import example_photo, matching, photos
 from face.app import create_app
@@ -31,6 +35,7 @@ from face.photos import SkipReason
 SERVER = Path(__file__).parents[1]
 MODELS = SERVER / ".models"
 MARKER = "Taken-in-the-secret-garden"
+NAME = "Grandmother-of-the-secret-garden"
 ADDRESS = "/api/search/example"
 
 written: list[str] | None = None  # files that this process opens to write, while a test watches
@@ -64,6 +69,10 @@ def save(image: Image.Image, format: str = "JPEG") -> bytes:
     return file.getvalue()
 
 
+def mirrored_portrait() -> bytes:
+    return save(portrait().transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+
+
 def two_faces() -> Image.Image:
     group = Image.new("RGB", (1100, 512), "white")
     group.paste(portrait(), (0, 0))
@@ -71,10 +80,27 @@ def two_faces() -> Image.Image:
     return group
 
 
+class Log(logging.Handler):
+    """All that this process logs, in full. pytest's own log is empty again after each test, when
+    `keeps_nothing` looks at it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if not record.name.startswith("httpx2"):  # the client of the tests
+            self.lines.append(self.format(record))  # with the traceback, if there is one
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+
 class Site:
     """The whole server on a real port, because only that has connections that can break."""
 
-    def __init__(self, engine: Engine, root: Path, log: pytest.LogCaptureFixture) -> None:
+    def __init__(self, engine: Engine, root: Path, log: Log) -> None:
         self.engine, self.root, self.log = engine, root, log
         settings = settings_for(engine.url.render_as_string(hide_password=False))
         app = create_app(
@@ -157,36 +183,47 @@ def site(
 ) -> Iterator[Site]:
     assert MODELS.exists(), 'The face models are missing. Run "make face-models" first.'
     caplog.set_level("INFO")
+    log = Log()
+    logging.getLogger().addHandler(log)
     for name in ("storage", "temporary"):
         (tmp_path / name).mkdir()
     monkeypatch.setenv("TMPDIR", str(tmp_path / "temporary"))
     monkeypatch.setattr(tempfile, "tempdir", None)  # so that it reads TMPDIR again
-    # In a fresh environment, Python would save each module it compiles.
+    # In a new environment, Python would write compiled modules while a test watches for files.
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    site = Site(engine, tmp_path, caplog)
-    yield site
-    site.stop()
+    try:
+        site = Site(engine, tmp_path, log)
+        yield site
+        site.stop()
+    finally:
+        logging.getLogger().removeHandler(log)
 
 
-@pytest.fixture
-def keeps_nothing(site: Site) -> Iterator[Site]:
-    """Whatever the test does, nothing may be different afterwards. The worker has its own test."""
+@contextmanager
+def nothing_is_kept(site: Site) -> Generator[dict[str, list[str]]]:
+    """Whatever happens, nothing may be different afterwards. The worker has its own test."""
     global written
     before = site.content()
     written = []
     try:
-        yield site
+        yield before
         wait_until(lambda: not workers())
         assert written == []
         assert site.content() == before
-        assert before["photos"] == before["faces"] == before["photo_files"] == before["files"] == []
         assert MARKER not in site.log.text
         assert "Traceback" not in site.log.text
         # Only addresses, and none of them says anything about the photo.
-        lines = {line.partition(" - ")[2] for line in site.log.messages if ADDRESS in line}
+        lines = {line.partition(" - ")[2] for line in site.log.lines if ADDRESS in line}
         assert all(line.startswith(f'"POST {ADDRESS} HTTP/1.1"') for line in lines), lines
     finally:
         written = None
+
+
+@pytest.fixture
+def keeps_nothing(site: Site) -> Iterator[Site]:
+    with nothing_is_kept(site) as before:
+        assert before["photos"] == before["faces"] == before["photo_files"] == before["files"] == []
+        yield site
 
 
 def replace_worker(monkeypatch: pytest.MonkeyPatch, code: str, *arguments: object) -> None:
@@ -206,7 +243,8 @@ def test_finds_the_face_and_forgets_the_photo(keeps_nothing: Site, format: str):
     assert (answer["model"], answer["width"], answer["height"]) == (matching.RULES.model, 512, 512)
     (face,) = answer["faces"]
     assert 0.3 < face["left"] < face["right"] < 0.6
-    assert set(face) == {"left", "top", "right", "bottom", "vector"}
+    assert set(face) == {"left", "top", "right", "bottom", "vector", "person"}
+    assert face["person"] is None
     assert len(face["vector"]) == 128
     # Its numbers are in no log either.
     assert not any(str(value)[:9] in keeps_nothing.log.text for value in face["vector"])
@@ -232,27 +270,118 @@ def test_the_preview_says_nothing_about_the_place(keeps_nothing: Site):
     assert MARKER.encode() not in preview
 
 
-def test_the_vector_finds_the_same_face_in_the_library(site: Site):
+def add_person(site: Site, name: str) -> int:
+    """Puts the portrait into the library, as a confirmed face of someone with this name."""
     (face,) = site.look(save(portrait())).json()["faces"]
-    with site.engine.begin() as connection:
-        connection.execute(
-            text(
-                "WITH photo AS (INSERT INTO photos (content_hash, width, height)"
-                " VALUES (sha256('a'), 1, 1) RETURNING id), face AS ("
-                ' INSERT INTO faces (photo_id, "left", top, "right", bottom, landmarks,'
-                " confidence) SELECT id, 0, 0, 1, 1, array_fill(0.5, ARRAY[10]), 1 FROM photo"
-                " RETURNING id)"
-                " INSERT INTO face_vectors SELECT id, :model, CAST(:vector AS vector) FROM face"
-            ),
-            {"model": matching.RULES.model, "vector": str(face["vector"])},
-        )
-    mirrored = save(portrait().transpose(Image.Transpose.FLIP_LEFT_RIGHT))
-    answer = site.look(mirrored).json()
+    album = Album(site.engine)
+    return album.person(name, tuple(face["vector"]), model=matching.RULES.model)
+
+
+def test_the_vector_finds_the_same_face_in_the_library(site: Site):
+    add_person(site, NAME)
+    answer = site.look(mirrored_portrait()).json()
     found = site.client.post(
         "/api/search/similar",
         json={"model": answer["model"], "vector": answer["faces"][0]["vector"]},
     )
     assert found.json()["total"] == 1
+
+
+def test_a_recognised_face_gets_a_name_and_nothing_is_kept(site: Site):
+    person = add_person(site, NAME)
+    with nothing_is_kept(site) as before:
+        assert (len(before["photos"]), len(before["people"]), len(before["answers"])) == (1, 1, 1)
+        # A photo with someone else, as far as the software is concerned.
+        both = Image.new("RGB", (1536, 512), "white")
+        both.paste(portrait().resize((1024, 512)), (0, 0))  # pyright: ignore[reportUnknownMemberType]
+        both.paste(portrait().transpose(Image.Transpose.FLIP_LEFT_RIGHT), (1024, 0))
+        response = site.look(save(both))
+        assert response.headers["cache-control"] == "no-store"
+        assert NAME not in str(response.headers)
+        stranger, known = response.json()["faces"]
+        assert stranger["person"] is None
+        assert known["person"] == {"id": person, "name": NAME}
+        similar = {"model": matching.RULES.model, "vector": known["vector"]}
+        assert site.client.post("/api/search/similar", json=similar).json()["total"] == 1
+    # Neither the name nor the numbers of a face are in the log, and nobody is mentioned.
+    assert NAME not in site.log.text
+    for face in (stranger, known):
+        assert not any(str(value)[:9] in site.log.text for value in face["vector"])
+    assert "/api/people" not in site.log.text
+
+
+def test_the_worker_gets_nothing_but_the_photo(site: Site, monkeypatch: pytest.MonkeyPatch):
+    """Neither the address and password of the database, nor the people who are in it."""
+    add_person(site, NAME)
+    replace_worker(
+        monkeypatch,
+        "import json, os, sys\n"
+        "photo = sys.stdin.buffer.read()\n"
+        "got = [dict(os.environ), sys.argv, len(photo), os.listdir('/proc/self/fd')]\n"
+        "print(json.dumps({'model': json.dumps(got), 'width': 1, 'height': 1, 'preview': '',"
+        " 'faces': []}))",
+    )
+    monkeypatch.setenv("FACE_DATABASE_URL", "postgresql://secret")
+    photo = save(portrait())
+    environment, arguments, size, files = json.loads(site.look(photo).json()["model"])
+    assert set(environment) <= {"LC_CTYPE"}  # which Python sets by itself
+    assert arguments == ["-c", str(MODELS)]
+    assert size == len(photo)
+    assert len(files) == 4  # the three pipes, and the list of these files itself
+
+
+def test_a_worker_cannot_make_up_a_name(site: Site, monkeypatch: pytest.MonkeyPatch):
+    """A harmful photo could have taken it over."""
+    person = add_person(site, NAME)
+    (real,) = site.look(save(portrait())).json()["faces"]
+    assert real["person"] == {"id": person, "name": NAME}
+    unlike = [1.0] + [0.0] * 127
+    for vector in (unlike, [1.0], [0.0] * 128, [math.nan] * 128):
+        face = {**real, "vector": vector}
+        answer = {
+            **{"model": matching.RULES.model, "width": 1, "height": 1, "preview": ""},
+            "faces": [face],
+        }
+        with monkeypatch.context() as patch:
+            replace_worker(patch, "import sys; print(sys.argv[1])", json.dumps(answer))
+            response = site.look(b"photo")
+        assert response.status_code == 200, response.text
+        assert [face["person"] for face in response.json()["faces"]] == [None]
+
+
+def test_no_connection_to_the_database_is_held_while_waiting(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+):
+    add_person(site, NAME)
+    out: set[int] = set()
+    uses = 0
+
+    def taken(_connection: object, record: object, _proxy: object) -> None:
+        nonlocal uses
+        uses += 1
+        out.add(id(record))
+
+    def returned(_connection: object, record: object) -> None:
+        out.discard(id(record))
+
+    replace_worker(monkeypatch, "import sys, time; sys.stdin.buffer.read(); time.sleep(60)")
+    monkeypatch.setattr(example_photo, "LONGEST_LOOK", 1)
+    photo = save(portrait())
+    event.listen(Pool, "checkout", taken)
+    event.listen(Pool, "checkin", returned)
+    try:
+        for sent in (len(photo) // 2, len(photo)):  # while it arrives, and while it is looked at
+            before = uses
+            with site.leave_after(photo, sent):
+                wait_until(workers)
+                assert uses > before  # to check the login
+                time.sleep(0.3)
+                assert workers()
+                assert not out
+            wait_until(lambda: not workers())
+    finally:
+        event.remove(Pool, "checkout", taken)
+        event.remove(Pool, "checkin", returned)
 
 
 # Photos that cannot be used
@@ -295,7 +424,7 @@ def test_a_worker_that_fails_says_nothing_about_the_photo(
     replace_worker(monkeypatch, code)
     response = keeps_nothing.look(save(portrait().resize((2000, 2000))))  # pyright: ignore[reportUnknownMemberType]
     assert (response.status_code, response.json()) == (503, {"detail": "failed"})
-    assert "Looking for faces in an example photo failed" in keeps_nothing.log.messages
+    assert "Looking for faces in an example photo failed" in keeps_nothing.log.lines
 
 
 def test_a_worker_that_dies_during_the_upload_is_noticed(
@@ -308,7 +437,7 @@ def test_a_worker_that_dies_during_the_upload_is_noticed(
         time.sleep(0.3)  # so that the pipe is surely broken when the rest arrives
         connection.sendall(picture[1000:])
         assert connection.recv(1000).startswith(b"HTTP/1.1 503")
-    assert "Looking for faces in an example photo failed" in keeps_nothing.log.messages
+    assert "Looking for faces in an example photo failed" in keeps_nothing.log.lines
 
 
 def test_a_worker_that_takes_too_long_is_stopped(

@@ -38,11 +38,14 @@ class ExampleFace(BaseModel):
     vector: list[float]
 
 
-class ExamplePhoto(BaseModel):
+class LookedAt(BaseModel):
     model: str  # that made the vectors
     width: int  # of the upright photo
     height: int
     preview: Base64Bytes  # a JPEG, because not every browser can show HEIC
+
+
+class ExamplePhoto(LookedAt):
     faces: list[ExampleFace]  # from left to right
 
 

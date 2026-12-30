@@ -225,7 +225,7 @@ Someone can search with a face in the library, or with a photo from outside it (
 | Address | Gives |
 |---|---|
 | `GET /api/search/similar?face=<id>` | Photos with faces like this one |
-| `POST /api/search/example` | The faces in a photo from outside, with their vectors and a preview. The photo is the plain body. |
+| `POST /api/search/example` | The faces in a photo from outside, with their vectors, the people they probably are, and a preview. The photo is the plain body. |
 | `POST /api/search/similar` | Photos with faces like a vector from the answer above |
 
 **Results**
@@ -236,13 +236,23 @@ Someone can search with a face in the library, or with a photo from outside it (
 - **Hidden people** are found. Hiding keeps strangers out of the list of people, and here someone asks for one face on purpose.
 - `next` holds the similarity and number of the last photo on a page, so photos that are deleted in the meantime change nothing else.
 
+**Names for the faces in a photo from outside**
+
+- `recognise` in `matching.py` decides what the scanner would do with these faces in a new photo, with the same code and limits. Only a face that the scanner would add without asking gets a name. So only one face in a photo can be a certain person, and faces that only the software added attract no others.
+- A face keeps its number if the match is doubtful, or if the most similar person is a group without a name.
+- **It is a guess,** so the page says "Probably Anna". If two people with the same name are in the photo, it says "Face 1, probably Anna" and "Face 3, probably Anna".
+- **Hidden people** keep their name, as in the photo viewer.
+- Answers about faces in the library count as always, but nobody has answered anything about a face from outside. A copy of a photo in the library can therefore get a name that someone rejected there. The scanner would do the same with such a copy.
+- The server looks for names after the process with the photo has ended. No connection to the database is held before that. It compares the vectors itself and does not send them to Postgres.
+- With 50,000 faces this took 0.1 seconds when 14,000 of them were confirmed, and 0.3 seconds when all were.
+
 **A photo from outside is never kept**
 
 - **In the server,** the photo goes from the request into a pipe, part by part. It is not read as a form, because the framework writes large form files to the disk. The server never holds the photo as a whole.
-- **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It has taken away its own right to write files, and leaves no memory dump when it crashes. It gets no settings, so it does not know the password of the database.
+- **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It has taken away its own right to write files, and leaves no memory dump when it crashes. It gets no settings, so it does not know the password of the database. It knows no names either: the server adds them to its answer.
 - **If the person leaves,** the server stops that process at once. It also does so after 2 minutes, or when no part of the photo arrives for 30 seconds.
-- **Logs** contain only the address, which is the same for every photo. The file name is never sent. A failure is logged without its reason.
-- **In the browser,** the photo, the vectors and the page of the results are only in the memory of `ExamplePage`. They are not in the address or the history, so they are gone after leaving or reloading it. The address of a result that someone opens names only that photo of the library.
+- **Logs** contain only the address, which is the same for every photo. The file name is never sent, and recognised names are only in the answer. A failure is logged without its reason.
+- **In the browser,** the photo, the vectors, the names and the page of the results are only in the memory of `ExamplePage`. They are not in the address or the history, so they are gone after leaving or reloading it. The address of a result that someone opens names only that photo of the library.
 - **Between pages,** the browser sends the vector again. The server checks its numbers and its model like any other input.
 - "Add this photo to the library" is an ordinary upload, which sends the file again.
 
@@ -264,7 +274,7 @@ The server itself used 120 MB before and after. Finding the similar faces took l
 **In the web interface**
 
 - `FaceLink` leads from each face in the viewer to `/search/face/<id>`. That address can be opened again, also at a later page.
-- `/search/example` takes a photo from outside. With one face it searches at once, and with several it asks which one.
+- `/search/example` takes a photo from outside. With one face it searches at once, and with several it asks which one. A recognised face has its name on the outline, on its button and above the results, and a link to the page of that person.
 - Both use `SimilarPhotos`, which shares its parts with the search page.
 
 ## Changing people
@@ -417,7 +427,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - Tests use a real Postgres with pgvector, not a substitute.
 - Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable. `tests/fake_scanner.py` runs the whole scanner with it in its own process, so that tests can kill it.
 - A few tests run the real models, in `test_recognition.py`, `test_example_photo.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
-- `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log.
+- `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log. It does the same for a face that is recognised.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.

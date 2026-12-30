@@ -10,18 +10,19 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
 from face import matching, photos, similar
-from face.example_photo import ExamplePhoto, PersonLeft, find_faces
+from face.example_photo import ExampleFace, ExamplePhoto, LookedAt, PersonLeft, find_faces
 from face.photo_routes import LONGEST_PAGE
 from face.photos import SkippedPhoto, SkipReason
 from face.search import FoundPhoto
 from face.search_routes import LARGEST_ID, Id, SearchProblem, refuse
-from face.similar import FoundSimilar, Position
+from face.similar import FoundSimilar, KnownPerson, Position
 
 LONGEST_VECTOR = 2048  # much more than any face model needs
 
@@ -64,6 +65,14 @@ class SimilarToFace(SimilarPage):
     photo_id: int  # the photo that the example is in
 
 
+class NamedFace(ExampleFace):
+    person: KnownPerson | None  # who the software takes it for, if it is sure and has a name
+
+
+class NamedPhoto(LookedAt):
+    faces: list[NamedFace]
+
+
 def write_position(position: Position | None) -> str | None:
     return f"{position.similarity!r}_{position.photo_id}" if position else None
 
@@ -96,6 +105,18 @@ def similar_routes(engine: Engine, models: Path | None) -> APIRouter:
             ruled_out=found.ruled_out,
         )
 
+    def add_names(photo: ExamplePhoto) -> NamedPhoto:
+        with Session(snapshot) as session:
+            people = similar.name_faces(session, photo.model, [face.vector for face in photo.faces])
+        # Without checking everything again. That would also decode the preview a second time.
+        return NamedPhoto.model_construct(
+            **{name: getattr(photo, name) for name in LookedAt.model_fields},
+            faces=[
+                NamedFace.model_construct(**dict(face), person=person)
+                for face, person in zip(photo.faces, people, strict=True)
+            ],
+        )
+
     @router.get("/similar")
     def similar_to_face(query: Annotated[FaceQuery, Query()]) -> SimilarToFace:  # pyright: ignore[reportUnusedFunction]
         after = read_position(query.after)
@@ -123,8 +144,8 @@ def similar_routes(engine: Engine, models: Path | None) -> APIRouter:
             found = similar.find_similar(session, query.vector, None, after, query.limit)
         return describe(found)
 
-    @router.post("/example", response_model=ExamplePhoto)
-    async def faces_in_example(request: Request, response: Response) -> ExamplePhoto | Response:  # pyright: ignore[reportUnusedFunction]
+    @router.post("/example", response_model=NamedPhoto)
+    async def faces_in_example(request: Request, response: Response) -> NamedPhoto | Response:  # pyright: ignore[reportUnusedFunction]
         """Takes one photo, as the plain body of the request, and forgets it again."""
         response.headers["Cache-Control"] = "no-store"
         if models is None:
@@ -133,7 +154,9 @@ def similar_routes(engine: Engine, models: Path | None) -> APIRouter:
             raise HTTPException(413, SkipReason.TOO_LARGE.value)
         try:
             async with one_at_a_time:
-                return await find_faces(request, models)
+                photo = await find_faces(request, models)
+                # Only now, so that nothing holds a connection to the database during the wait.
+                return await run_in_threadpool(add_names, photo)
         except PersonLeft, ClientDisconnect:
             return Response(status_code=204)  # nobody is there to read it
         except SkippedPhoto as skipped:

@@ -244,6 +244,22 @@ def similar_faces(session: Session, vector: Sequence[float]) -> list[SimilarFace
     return [SimilarFace(*row) for row in rows]
 
 
+def recognise(session: Session, vectors: Sequence[Sequence[float]]) -> list[int | None]:
+    """Which people the scanner would add these faces to, if they were in one new photo.
+
+    None when it would ask, or knows nobody like that. Changes nothing, and the vectors are not
+    sent to Postgres. They must come from the model in `RULES`, and have length 1.
+    """
+    confirmed = load_confirmed(session, RULES)
+    if not len(confirmed.people):
+        return [None] * len(vectors)
+    # As exact as they would be in the database.
+    stored = np.array(vectors, dtype=np.float32).astype(np.float64)
+    faces = [(number, 0) for number in range(len(vectors))]
+    decisions = compare_with_people(faces, stored, {}, set(), confirmed, set(), RULES)
+    return [decisions[number].person_id for number, _ in faces]
+
+
 def rebuild(session: Session) -> None:
     """Makes `face_people` and `questions` again from nothing but the vectors and answers.
 
@@ -554,12 +570,7 @@ def load_confirmed(session: Session, rules: Rules) -> Confirmed:
 def decide(
     session: Session, photo_ids: set[int], confirmed: Confirmed, rules: Rules
 ) -> dict[int, Decision | None]:
-    """Who each face in these photos is. None when the model has not seen a face.
-
-    Two faces in one photo are almost never the same person. So only the most similar one is added
-    to a person, and not even that when someone has confirmed another face there. The app asks
-    about the others instead of dropping them, because of mirrors and collages.
-    """
+    """Who each face in these photos is. None when the model has not seen a face."""
     faces = session.execute(
         text("""
             SELECT f.id, f.photo_id, vector_send(v.vector) AS vector
@@ -585,26 +596,56 @@ def decide(
         else:
             decisions[face.id] = NOBODY
             unknown.append(face)
-    if not unknown or not len(confirmed.people):
-        return decisions
+    if unknown and len(confirmed.people):
+        decisions |= compare_with_people(
+            [(face.id, face.photo_id) for face in unknown],
+            as_matrix([face.vector for face in unknown]),
+            answers,
+            taken,
+            confirmed,
+            can_ask_about,
+            rules,
+        )
+    return decisions
+
+
+def compare_with_people(
+    faces: Sequence[tuple[int, int]],
+    vectors: Floats,
+    answers: dict[int, dict[int, tuple[AnswerKind, int]]],
+    taken: set[tuple[int, int]],
+    confirmed: Confirmed,
+    can_ask_about: set[int],
+    rules: Rules,
+) -> dict[int, Decision]:
+    """Who these faces are, which nobody has confirmed. There has to be a confirmed one to compare.
+
+    `faces` has the numbers of each face and its photo, and `vectors` a row for each. `taken` has
+    each photo and person for which someone has confirmed another face.
+
+    Two faces in one photo are almost never the same person. So only the most similar one is added
+    to a person, and not even that when someone has confirmed another face there. The app asks
+    about the others instead of dropping them, because of mirrors and collages.
+    """
+    decisions = dict.fromkeys((face_id for face_id, _ in faces), NOBODY)
+    taken = set(taken)
 
     def ask(person_id: int, similarity: float) -> Decision:
         if person_id in can_ask_about:
             return Decision(ask_about=person_id, similarity=similarity)
         return NOBODY
 
-    photo_of = {face.id: face.photo_id for face in unknown}
+    photo_of = dict(faces)
     clear: list[tuple[float, int, int]] = []  # similarity, face and person
     people, starts = np.unique(confirmed.people, return_index=True)
     column = {int(person_id): number for number, person_id in enumerate(people)}
-    vectors = as_matrix([face.vector for face in unknown])
     step = max(1, CHUNK // len(confirmed.people))
-    for start in range(0, len(unknown), step):
+    for start in range(0, len(faces), step):
         similarity = compare(vectors[start : start + step], confirmed.vectors)
         # The most similar confirmed face of each person, and not an average (P6).
         per_person = np.maximum.reduceat(similarity, starts, axis=1)
-        for row, face in enumerate(unknown[start : start + step]):
-            given = answers.get(face.id, {})
+        for row, (face_id, _) in enumerate(faces[start : start + step]):
+            given = answers.get(face_id, {})
             for person_id, (answer, _) in given.items():
                 if answer is AnswerKind.NO and person_id in column:
                     per_person[row, column[person_id]] = -np.inf
@@ -619,11 +660,11 @@ def decide(
                     confirmed.answers > given[person_id][1]
                 )
                 if similarity[row, is_later].max(initial=-np.inf) >= rules.upper:
-                    decisions[face.id] = ask(person_id, best)
+                    decisions[face_id] = ask(person_id, best)
             elif best >= rules.upper:
-                clear.append((best, face.id, person_id))
+                clear.append((best, face_id, person_id))
             else:
-                decisions[face.id] = ask(person_id, best)
+                decisions[face_id] = ask(person_id, best)
 
     for best, face_id, person_id in sorted(clear, key=lambda match: (-match[0], match[1])):
         place = (photo_of[face_id], person_id)

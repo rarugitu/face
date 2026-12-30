@@ -276,6 +276,7 @@ export const text = {
     count === 0
       ? "No photos with similar faces"
       : `${photosOf(count)} with similar faces`,
+  similarFoundFor: (face: string, found: string) => `${face}: ${found}`,
   onlySimilar:
     "The most similar faces come first. They look alike, but they are not always the same person. The further down, the less certain it is.",
   nothingSimilar:
@@ -302,9 +303,16 @@ export const text = {
     "Or drop one anywhere on this page. JPEG, PNG, WebP or HEIC, up to 300 MB.",
   lookingForFaces: "Looking for faces…",
   examplePhoto: "The photo you chose",
-  facesInExample: (count: number) => {
+  /** A guess of the software. The number tells two faces with the same name apart. It comes first,
+   * because outlines cut off the end of long names. */
+  probably: (name: string, number?: number) =>
+    number === undefined
+      ? `Probably ${name}`
+      : `Face ${String(number)}, probably ${name}`,
+  facesInExample: (count: number, name?: string) => {
     if (count === 0)
       return "No face was found in this photo. Try one that shows the face larger or from the front.";
+    if (count === 1 && name) return `1 face was found. It is probably ${name}.`;
     return count === 1
       ? "1 face was found."
       : `${numberOf(count)} faces were found. Choose the one to search for.`;

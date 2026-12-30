@@ -108,7 +108,11 @@ export interface ExamplePhoto {
   /** A JPEG, encoded as Base64. */
   preview: string;
   /** From left to right. */
-  faces: (FacePosition & { vector: number[] })[];
+  faces: (FacePosition & {
+    vector: number[];
+    /** Who the software takes it for. Empty if it is not sure, or the group has no name. */
+    person: { id: number; name: string } | null;
+  })[];
 }
 
 export interface CountryChoice {
