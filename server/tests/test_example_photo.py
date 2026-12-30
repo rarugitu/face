@@ -161,6 +161,8 @@ def site(
         (tmp_path / name).mkdir()
     monkeypatch.setenv("TMPDIR", str(tmp_path / "temporary"))
     monkeypatch.setattr(tempfile, "tempdir", None)  # so that it reads TMPDIR again
+    # In a fresh environment, Python would save each module it compiles.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     site = Site(engine, tmp_path, caplog)
     yield site
     site.stop()
