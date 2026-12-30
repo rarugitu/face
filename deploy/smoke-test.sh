@@ -89,6 +89,46 @@ else:
 " || fail "the photo folder is not connected read-only to the $service"
 done
 
+# What someone could do who gets control of a container. "find" tries out nothing, but knows what is
+# read-only. The first process is the app itself, and the last one is this check.
+# shellcheck disable=SC2016 # meant for the shell in the container
+limits='
+  for process in 1 self; do
+    grep -q "^NoNewPrivs:[[:space:]]*1$" /proc/$process/status || echo "can get new rights"
+    grep "^Cap.*:.*[1-9a-f]" /proc/$process/status
+    grep "^Uid:.*[[:space:]]0[[:space:]]" /proc/$process/status
+  done
+  find / -path /proc -prune -o "(" -type d -o -type f ")" -writable -print -prune 2>/dev/null | sort
+'
+for service in database update server scanner; do
+  case $service in
+    database) expected="/dev/mqueue /dev/shm /run/postgresql /tmp /var/lib/postgresql " ;;
+    *) expected="/dev/mqueue /dev/shm /storage /tmp " ;;
+  esac
+  case $service in
+    update) found=$(compose run --rm --no-deps -T update sh -c "$limits" 2>/dev/null </dev/null) ;;
+    *) found=$(compose exec -T "$service" sh -c "$limits" </dev/null) ;;
+  esac
+  [ "$(echo "$found" | tr '\n' ' ')" = "$expected" ] \
+    || fail "the $service can do or write more than it should, or less: $found"
+done
+
+# The process for an example photo ignores it when this does not work, so nobody would notice.
+compose exec -T server python -c "
+import os, pathlib
+from face.example_worker import leave_no_trace, let_others_go_first
+let_others_go_first()
+leave_no_trace()
+assert os.nice(0) == 10
+assert pathlib.Path('/proc/self/oom_score_adj').read_text().strip() == '1000'
+try:
+    pathlib.Path('/tmp/new').write_text('x')
+except OSError:
+    pass
+else:
+    raise SystemExit('written')
+" || fail "the process for an example photo cannot limit itself"
+
 for image in $(compose config --images | sort -u); do
   architecture=$(docker image inspect --format '{{.Architecture}}' "$image")
   [ "$architecture" = arm64 ] || fail "$image is $architecture, not arm64"
@@ -106,6 +146,7 @@ for name, service in settings['services'].items():
     networks = {'inside', 'outside'} if name == 'server' else {'inside'}
     assert set(service.get('networks', {})) == networks, f'{name} is on other networks'
     assert 'network_mode' not in service, f'{name} has a network mode'
+    assert int(service['mem_limit']) > 0, f'{name} may use all memory'
 socket.getaddrinfo('database', 5432)
 for address in '1.1.1.1', '2606:4700:4700::1111':
     try:

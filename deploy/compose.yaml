@@ -1,7 +1,20 @@
 # Version 1: everything on one computer. Start it with "make up" in the main folder.
 name: face
 
+# What every container gets, and nothing more.
+x-limited: &limited
+  cap_drop: [ALL] # none of the special rights of an administrator
+  security_opt: ["no-new-privileges:true"] # and no program can get them back
+  read_only: true # only volumes and the folders in "tmpfs" can be written to
+
+# The memory limits only stop a container that has gone wrong from taking everything. They reserve
+# nothing, and may be larger than the memory that Docker has. The largest photos need about 2.2 GB,
+# and the server can work on several at once. Beyond its limit, the process with an example photo is
+# stopped first, see example_worker.py.
 x-app: &app
+  <<: *limited
+  mem_limit: 4g
+  tmpfs: /tmp:size=64m # in memory, only for the scanner's sign of life
   image: ${FACE_IMAGE:-face:local} # another name only for tests
   platform: linux/arm64
   build:
@@ -27,8 +40,12 @@ x-app: &app
 
 services:
   database:
+    <<: *limited
     image: pgvector/pgvector:pg18-trixie
     platform: linux/arm64
+    user: postgres # from the start. The image would begin as root and then change to it.
+    mem_limit: 2g # it normally needs a few hundred MB
+    tmpfs: [/tmp, /var/run/postgresql]
     environment:
       POSTGRES_USER: face
       POSTGRES_DB: face
