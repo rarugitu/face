@@ -182,6 +182,20 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 **Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one.
 
+## Search
+
+`search.py` finds photos by people, dates and places. `search_routes.py` turns a web address into such a search, so every search can be reopened from its address. It explains each part of the address and each reason to refuse one.
+
+- `GET /api/search` gives a page of photos and the total. `GET /api/search/choices` gives the countries, towns and dates that occur in the library.
+- **People.** A photo has to show everyone in `with` and nobody in `without`. Only `face_people` counts, so an open question is not a match. Hidden people and unnamed groups can be searched too, but the number of a group can disappear when the scanner joins groups.
+- **Dates.** They have no time zone. `from` and `to` are days on the camera's clock, and both count fully.
+- **Photos without a date or place.** A range of dates cannot judge a photo without a date, so that photo is not a result. The answer counts such photos in `left_out`, together with the values that find them: `date=none`, `place=none` for photos without coordinates, and `place=no_town` for photos more than 30 km from any town. Only photos that fit the rest of the search are counted. Without a range, photos without a date are normal results and come last.
+- **Missing files.** A photo whose files are missing is still found, because it stays in the library until the owner removes it.
+- **Pages.** The last taken come first. `next` holds the date and number of the last photo on a page, so photos that are added or deleted in the meantime never repeat or hide another one.
+- **No answer is not an empty answer.** Unknown people and towns, and searches that contradict themselves, are refused with a reason.
+
+With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Postgres limited to two cores, also with outdated statistics. It needs no index of its own.
+
 ## Security
 
 - Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.

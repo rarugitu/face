@@ -96,7 +96,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### Search
 
-- [ ] **T17 Search on the server**: `F1` `F2` `F4` `F5` `F6`
+- [x] **T17 Search on the server**: `F1` `F2` `F4` `F5` `F6`
   - Needs: T11, T13
   - Build: search by people to include and leave out, by date and by place, together.
   - Done when: photos without a date or place are listed as such, and it meets the speed target with 1,000 photos.
