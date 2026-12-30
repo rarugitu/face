@@ -12,10 +12,12 @@ from sqlalchemy import Engine, text
 from starlette.routing import Mount
 
 from face.app import WebInterface, create_app
-from face.login import COOKIE, FREE_ATTEMPTS, LONGEST_WAIT, OPEN_ROUTES
+from face.login import COOKIE, FREE_ATTEMPTS, LONGEST_WAIT
+from face.rights import OPEN_ROUTES
 
 OWNER = {"name": "Owner", "password": "a long password"}
 WRONG = {"name": "Owner", "password": "a wrong password"}
+ACCOUNT = {"name": "Owner", "role": "owner", "must_choose_password": False}
 
 NewVisitor = Callable[[], TestClient]
 
@@ -89,10 +91,14 @@ def test_every_route_needs_a_login_except_the_listed_ones(engine: Engine, tmp_pa
                 assert stranger.request(method, address).status_code == 401, f"{method} {address}"
 
 
-def test_a_new_route_needs_a_login_without_doing_anything(app: FastAPI, owner: TestClient):
+def test_a_new_route_is_only_for_the_owner_without_doing_anything(
+    app: FastAPI, engine: Engine, owner: TestClient
+):
     app.add_api_route("/api/new", lambda: "private")
     assert owner.get("/api/new").json() == "private"
     assert TestClient(app).get("/api/new").status_code == 401
+    run(engine, "UPDATE users SET role = 'family'")
+    assert owner.get("/api/new").status_code == 403
 
 
 def test_made_up_and_expired_sessions_are_refused(
@@ -140,11 +146,8 @@ def test_the_database_holds_no_passwords_or_tokens(engine: Engine, owner: TestCl
 def test_the_first_account_is_the_owner_and_there_is_no_second(visitor: NewVisitor):
     client = visitor()
     assert client.get("/api/session").json() == {"needs_setup": True, "account": None}
-    assert client.post("/api/setup", json=OWNER).json() == {"name": "Owner", "role": "owner"}
-    assert client.get("/api/session").json() == {
-        "needs_setup": False,
-        "account": {"name": "Owner", "role": "owner"},
-    }
+    assert client.post("/api/setup", json=OWNER).json() == ACCOUNT
+    assert client.get("/api/session").json() == {"needs_setup": False, "account": ACCOUNT}
     late = visitor()
     assert late.post("/api/setup", json={**OWNER, "name": "Other"}).status_code == 409
     assert late.get("/api/session").json() == {"needs_setup": False, "account": None}

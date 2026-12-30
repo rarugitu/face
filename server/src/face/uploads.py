@@ -28,7 +28,7 @@ from face.library import (
     remove_gone_photos,
     save_file,
 )
-from face.login import CurrentLogin, only_owner
+from face.login import CurrentLogin
 from face.photos import SkippedPhoto, SkipReason
 from face.storage import Storage, safe_name
 from face.tables import (
@@ -39,6 +39,7 @@ from face.tables import (
     Source,
     SourceKind,
     UnfinishedDeletion,
+    Uploader,
 )
 
 log = logging.getLogger("face.uploads")
@@ -56,6 +57,10 @@ STATUS = {
 }
 
 
+class NotYours(Exception):  # noqa: N818  # not an error
+    """Someone else has uploaded this photo, too."""
+
+
 class Upload(BaseModel):
     id: int
     name: str
@@ -64,6 +69,7 @@ class Upload(BaseModel):
     taken_at: datetime | None  # known once the photo has been scanned
     state: JobState
     reason: str | None  # why it was skipped
+    may_delete: bool  # whoever asks
 
 
 class Uploads(BaseModel):
@@ -109,7 +115,9 @@ def find_upload(session: Session, digest: str) -> int | None:
     )
 
 
-def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: bytes) -> Uploaded:
+def keep(
+    engine: Engine, storage: Storage, arrived: Path, name: str, digest: bytes, user_id: int
+) -> Uploaded:
     """Moves a checked photo to its place, unless the same photo was uploaded before."""
     path = f"{digest.hex()}/{name}"
     with Session(engine) as session, session.begin():
@@ -117,6 +125,7 @@ def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: byt
         wait_for_other_changes(session)
         earlier = find_upload(session, digest.hex())
         if earlier is not None:
+            note_uploader(session, earlier, user_id)
             return Uploaded(id=earlier, already_there=True)
         details = arrived.stat()
         photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == digest))
@@ -125,6 +134,7 @@ def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: byt
             Found(details.st_size, details.st_mtime_ns, supported=True),
             photo_id,
         )
+        note_uploader(session, file_id, user_id)
         # Before the end of the transaction, so that the database never lists a file without one.
         target = storage.upload(path)
         # Left behind by a crash or an unfinished deletion, because the database has no such file.
@@ -135,14 +145,30 @@ def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: byt
     return Uploaded(id=file_id, already_there=False)
 
 
-def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool | None:
+def note_uploader(session: Session, file_id: int, user_id: int) -> None:
+    session.execute(
+        insert(Uploader)
+        .values(photo_file_id=file_id, user_id=user_id)
+        .on_conflict_do_nothing(index_elements=[Uploader.photo_file_id, Uploader.user_id])
+    )
+
+
+def delete_upload(
+    engine: Engine, storage: Storage, file_id: int, only_from: int | None = None
+) -> bool | None:
     """Deletes an upload. Its photo goes too, unless the connected folder also holds it.
+
+    With `only_from`, it raises NotYours unless that user is the only one who uploaded it. Someone
+    else who has uploaded the same photo trusts that it is there.
 
     None when there is no such upload. False when the file itself could not be deleted yet, and the
     scanner has to do it later.
     """
     with Session(engine) as session, session.begin():
         wait_for_other_changes(session)
+        uploaders = set(
+            session.scalars(select(Uploader.user_id).where(Uploader.photo_file_id == file_id))
+        )
         file = session.execute(
             delete(PhotoFile)
             .where(
@@ -153,6 +179,8 @@ def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool | None
         ).one_or_none()
         if file is None:
             return None
+        if only_from is not None and uploaders != {only_from}:
+            raise NotYours  # which also takes back the deletion above
         if file.photo_id:
             remove_gone_photos(session, [file.photo_id])
         digest = bytes.fromhex(PurePosixPath(file.path).parts[0])
@@ -217,12 +245,17 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
                 await ask(request, photo_worker.CHECK, file)
 
     @router.get("")
-    def list_uploads() -> Uploads:  # pyright: ignore[reportUnusedFunction]
+    def list_uploads(login: CurrentLogin) -> Uploads:  # pyright: ignore[reportUnusedFunction]
         in_uploads = Source.name == UPLOADS
+        only_mine = (
+            select(func.bool_and(func.coalesce(Uploader.user_id == login.user_id, False)))
+            .where(Uploader.photo_file_id == PhotoFile.id)
+            .scalar_subquery()
+        )
         with Session(engine) as session:
             count = session.scalar(select(func.count(PhotoFile.id)).join(Source).where(in_uploads))
             rows = session.execute(
-                select(PhotoFile, ScanJob.state, ScanJob.reason, Photo.taken_at)
+                select(PhotoFile, ScanJob.state, ScanJob.reason, Photo.taken_at, only_mine)
                 .join(Source)
                 .join(ScanJob)
                 .outerjoin(Photo)
@@ -241,14 +274,18 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
                         taken_at=taken_at,
                         state=state,
                         reason=reason,
+                        may_delete=login.is_owner or bool(mine),
                     )
-                    for file, state, reason, taken_at in rows
+                    for file, state, reason, taken_at, mine in rows
                 ],
             )
 
     @router.post("", status_code=201)
     async def upload(  # pyright: ignore[reportUnusedFunction]
-        request: Request, response: Response, name: Annotated[str, Query(max_length=1000)]
+        request: Request,
+        response: Response,
+        login: CurrentLogin,
+        name: Annotated[str, Query(max_length=1000)],
     ) -> Uploaded:
         """Takes one photo, as the plain body of the request."""
         if storage is None:
@@ -261,7 +298,9 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
             await run_in_threadpool(clear_incoming, storage)
             digest = await receive(request, arrived)
             await check(request, arrived)
-            result = await run_in_threadpool(keep, engine, storage, arrived, name, digest)
+            result = await run_in_threadpool(
+                keep, engine, storage, arrived, name, digest, login.user_id
+            )
         except SkippedPhoto as skipped:
             raise HTTPException(STATUS[skipped.reason], skipped.reason.value) from skipped
         except PersonLeft as left:
@@ -278,8 +317,11 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
 
     @router.delete("/{file_id}", status_code=204)
     def delete_one(file_id: Id, login: CurrentLogin, response: Response) -> None:  # pyright: ignore[reportUnusedFunction]
-        only_owner(login)
-        finished = delete_upload(engine, storage, file_id) if storage else None
+        only_from = None if login.is_owner else login.user_id
+        try:
+            finished = delete_upload(engine, storage, file_id, only_from) if storage else None
+        except NotYours:
+            raise HTTPException(403, "someone else uploaded it") from None
         if finished is None:
             raise HTTPException(404, "no such upload")
         if not finished:

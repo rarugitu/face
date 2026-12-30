@@ -11,9 +11,10 @@ from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
 from face import confined, database, logs
+from face.accounts import account_routes
 from face.folder_routes import folder_routes
 from face.gate import protect
-from face.login import login_routes, make_guard
+from face.login import Passwords, login_routes, make_guard, refuse_removed_accounts
 from face.logs import RequestLog
 from face.people_routes import people_routes
 from face.photo_routes import photo_routes
@@ -65,7 +66,10 @@ def create_app(settings: Settings) -> FastAPI:
         response.status_code = 503
         return Health(status="database unavailable")
 
-    app.include_router(login_routes(engine))
+    refuse_removed_accounts(app)
+    passwords = Passwords()
+    app.include_router(login_routes(engine, passwords))
+    app.include_router(account_routes(engine, passwords))
     app.include_router(folder_routes(engine, settings, storage))
     app.include_router(upload_routes(engine, storage))
     app.include_router(photo_routes(engine, settings, storage))

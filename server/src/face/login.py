@@ -1,7 +1,8 @@
 """Logging in, and the guard that keeps everyone else out.
 
-The guard runs before every route. A new route therefore needs a login, unless it is added to
-OPEN_ROUTES on purpose. gate.py sends away many requests before that, without reading them.
+The guard runs before every route, and rights.py says who may use which. A new route is therefore
+only for the owner, until it is added there. gate.py sends away many requests before that, without
+reading them.
 """
 
 import hashlib
@@ -9,20 +10,20 @@ import secrets
 import threading
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Self
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from face.rights import Who, who_may
 from face.tables import FailedLogin, LoginSession, Role, User
-
-# These tell a visitor nothing except whether the app is running and has an owner.
-OPEN_ROUTES = {"/api/health", "/api/session", "/api/setup", "/api/login"}
 
 COOKIE = "face_session"
 SESSION_LENGTH = timedelta(days=30)
@@ -53,13 +54,18 @@ class NewOwner(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current: Password
+    current: Password | None = None  # not needed for replacing a first password
     new: NewPassword
 
 
 class Account(BaseModel):
     name: str
     role: Role
+    must_choose_password: bool  # until then, this account can do nothing else
+
+    @classmethod
+    def of(cls, user: User) -> Self:
+        return cls(name=user.name, role=user.role, must_choose_password=user.must_choose_password)
 
 
 class SessionState(BaseModel):
@@ -74,6 +80,10 @@ class Login:
     user_id: int
     account: Account
     token_hash: bytes
+
+    @property
+    def is_owner(self) -> bool:
+        return self.account.role == Role.OWNER
 
 
 class Passwords:
@@ -115,7 +125,7 @@ def find_login(engine: Engine, request: Request) -> Login | None:
         )
         if user is None:
             return None
-        return Login(user.id, Account(name=user.name, role=user.role), token_hash)
+        return Login(user.id, Account.of(user), token_hash)
 
 
 def current_login(request: Request) -> Login:
@@ -126,21 +136,37 @@ def current_login(request: Request) -> Login:
 CurrentLogin = Annotated[Login, Depends(current_login)]
 
 
-def only_owner(login: Login) -> None:
-    if login.account.role != Role.OWNER:
-        raise HTTPException(403, "only for the owner")
-
-
 def make_guard(engine: Engine):
     def guard(request: Request) -> None:
-        if getattr(request.scope.get("route"), "path", None) in OPEN_ROUTES:
+        who = who_may(request.method, getattr(request.scope.get("route"), "path", None))
+        if who is Who.ANYONE:
             return
         login = find_login(engine, request)
         if login is None:
             raise HTTPException(401, "not logged in")
+        if login.account.must_choose_password and who is not Who.NEW:
+            raise HTTPException(403, "choose a password first")
+        if who is Who.OWNER and not login.is_owner:
+            raise HTTPException(403, "only for the owner")
         request.state.login = login
 
     return guard
+
+
+def refuse_removed_accounts(app: FastAPI) -> None:
+    """Someone can still be doing something in the moment in which their account is removed.
+
+    The database then refuses to store it, because it would belong to nobody.
+    """
+
+    def explain(_request: Request, error: Exception) -> JSONResponse:
+        cause = getattr(error, "orig", None)
+        name = getattr(getattr(cause, "diag", None), "constraint_name", None) or ""
+        if not (name.startswith("fk_") and name.endswith("_user_id")):
+            raise error
+        return JSONResponse({"detail": "not logged in"}, 401)
+
+    app.add_exception_handler(IntegrityError, explain)
 
 
 def count_attempt(engine: Engine, name: str) -> None:
@@ -217,9 +243,8 @@ def has_users(session: Session) -> bool:
     return session.scalar(select(User.id).limit(1)) is not None
 
 
-def login_routes(engine: Engine) -> APIRouter:
+def login_routes(engine: Engine, passwords: Passwords) -> APIRouter:
     router = APIRouter(prefix="/api")
-    passwords = Passwords()
 
     @router.get("/session")
     def session_state(request: Request) -> SessionState:  # pyright: ignore[reportUnusedFunction]
@@ -245,7 +270,7 @@ def login_routes(engine: Engine) -> APIRouter:
             session.add(user)
             session.flush()
             start_session(session, user.id, request, response)
-            return Account(name=user.name, role=user.role)
+            return Account.of(user)
 
     @router.post("/login")
     def log_in(credentials: Credentials, request: Request, response: Response) -> Account:  # pyright: ignore[reportUnusedFunction]
@@ -267,7 +292,7 @@ def login_routes(engine: Engine) -> APIRouter:
                 raise HTTPException(401, "wrong name or password")
             forget_failures(session, credentials.name)
             start_session(session, user.id, request, response)
-            return Account(name=user.name, role=user.role)
+            return Account.of(user)
 
     @router.post("/logout", status_code=204)
     def log_out(login: CurrentLogin, response: Response) -> None:  # pyright: ignore[reportUnusedFunction]
@@ -277,17 +302,33 @@ def login_routes(engine: Engine) -> APIRouter:
 
     @router.post("/password", status_code=204)
     def change_password(change: PasswordChange, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
-        """Also logs the user out everywhere else, in case someone else knew the password."""
-        count_attempt(engine, login.account.name)
+        """Also logs the user out everywhere else, in case someone else knew the password.
+
+        Whoever has a first password has just used it to log in, so it is not asked for again. But
+        the owner knows it, so it cannot stay.
+        """
+        new = change.new.get_secret_value()
         with Session(engine) as session:
             old_hash = session.scalar(select(User.password_hash).where(User.id == login.user_id))
-        if not passwords.matches(change.current.get_secret_value(), old_hash):
-            raise HTTPException(403, "wrong password")
-        new_hash = passwords.hash(change.new.get_secret_value())
+        if login.account.must_choose_password:
+            if passwords.matches(new, old_hash):
+                raise HTTPException(409, "the first password")
+        else:
+            count_attempt(engine, login.account.name)
+            current = change.current.get_secret_value() if change.current else ""
+            if not passwords.matches(current, old_hash):
+                raise HTTPException(403, "wrong password")
+        new_hash = passwords.hash(new)
         with Session(engine) as session, session.begin():
-            session.execute(
-                update(User).where(User.id == login.user_id).values(password_hash=new_hash)
+            changed = session.scalar(
+                update(User)
+                # Not if the owner has reset it, or removed the account, in the meantime.
+                .where(User.id == login.user_id, User.password_hash == old_hash)
+                .values(password_hash=new_hash, must_choose_password=False)
+                .returning(User.id)
             )
+            if changed is None:
+                raise HTTPException(401, "not logged in")
             session.execute(
                 delete(LoginSession).where(
                     LoginSession.user_id == login.user_id,

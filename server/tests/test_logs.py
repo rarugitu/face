@@ -79,6 +79,10 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
     assert server.client.get("/api/search?with=4711&from=1987-06-05").status_code == 404
     assert server.client.get("/api/people/4711").status_code == 404
     assert server.client.get(f"/{SECRET}").status_code == 404
+    family = {"name": f"{SECRET} the second", "password": "a long password"}
+    account = server.client.post("/api/accounts", json=family).json()["id"]
+    assert server.client.post("/api/accounts", json=family).status_code == 409
+    assert server.client.delete(f"/api/accounts/{account}").status_code == 204
     # This error has the path of the folder in its text.
     storage.mkdir()
     (storage / "incoming").touch()
@@ -93,6 +97,8 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
         "GET /api/search: 404",
         "GET /api/people/{person_id}: 404",
         "GET (no API address): 404",
+        "POST /api/accounts: 409",
+        "DELETE /api/accounts/{account_id}: 204",
         "POST /api/uploads: failed",
     ):
         assert useful in log, log

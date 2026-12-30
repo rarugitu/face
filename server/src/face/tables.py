@@ -106,6 +106,8 @@ class User(Table):
     name: Mapped[str]
     password_hash: Mapped[str]
     role: Mapped[Role] = mapped_column(one_of(Role, "role"))
+    # The owner has set the password, and so knows it.
+    must_choose_password: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -203,6 +205,19 @@ class PhotoFile(Table):
     size: Mapped[int]
     modified_ns: Mapped[int]
     missing_since: Mapped[datetime | None]
+
+
+class Uploader(Table):
+    """Who uploaded a file. Several people can upload the same photo, and it is stored once."""
+
+    __tablename__ = "uploaders"
+    __table_args__ = (UniqueConstraint("photo_file_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    photo_file_id: Mapped[int] = mapped_column(ForeignKey(PhotoFile.id, ondelete="CASCADE"))
+    # Empty once that user's account is removed. The row stays, because it still says that someone
+    # else uploaded the photo.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
 
 
 class UnfinishedDeletion(Table):

@@ -12,7 +12,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from face.login import OPEN_ROUTES, find_login
+from face.login import find_login
+from face.rights import OPEN_ROUTES
 from face.settings import Settings
 
 THIS_COMPUTER = ["127.0.0.1", "localhost"]

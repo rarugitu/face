@@ -1,0 +1,70 @@
+-- One row or more in every table of version 0009. Everything here is made up.
+INSERT INTO users (id, name, password_hash, role, must_choose_password) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 'Owner', 'not a real hash', 'owner', false),
+    (2, 'Eve', 'not a real hash either', 'family', true);
+
+INSERT INTO sources (id, kind, name, check_requested_at, checked_at, problem) OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 'folder', 'photos', NULL, '2026-01-01 00:00:00+00', 'unavailable'),
+    (2, 'uploads', 'uploads', NULL, NULL, NULL);
+
+INSERT INTO places (id, name, country_code, latitude, longitude, city_id)
+VALUES
+    (3094802, 'Kraków', 'PL', 50.06143, 19.93658, NULL),
+    (1, 'A district', 'PL', 50.07, 20.02, 3094802);
+
+INSERT INTO photos (id, content_hash, width, height, taken_at, latitude, longitude, place_id,
+    matched_with, match_again)
+OVERRIDING SYSTEM VALUE
+VALUES
+    (1, sha256('one'), 4032, 3024, '2023-07-01 12:30:00', 50.05, 19.94, 3094802,
+        'model-a 0.6 0.5 0.6', true),
+    (2, sha256('two'), 800, 600, NULL, NULL, NULL, NULL, NULL, false);
+
+INSERT INTO photo_files (id, source_id, photo_id, path, size, modified_ns, missing_since)
+OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 1, 'summer/one.jpg', 2000000, 1688207400123456789, NULL),
+    (2, 1, 1, 'copies/one.jpg', 2000000, 1688207400123456789, '2026-01-01 00:00:00+00'),
+    (3, 2, 2, 'two.png', 90000, 1688207400000000000, NULL),
+    (4, 1, NULL, 'damaged.jpg', 12, 1688207400000000000, NULL);
+
+INSERT INTO uploaders (id, photo_file_id, user_id) OVERRIDING SYSTEM VALUE
+VALUES (1, 3, 1), (2, 3, 2), (3, 3, NULL);
+
+INSERT INTO faces (id, photo_id, "left", top, "right", bottom, landmarks, confidence)
+OVERRIDING SYSTEM VALUE
+VALUES
+    (1, 1, 0.1, 0.1, 0.2, 0.25, '{.12,.15,.18,.15,.15,.18,.13,.22,.17,.22}', 0.98),
+    (2, 1, 0.5, 0.1, 0.6, 0.25, '{.52,.15,.58,.15,.55,.18,.53,.22,.57,.22}', 0.91);
+
+INSERT INTO face_vectors (face_id, model, vector)
+VALUES (1, 'model-a', '[0.1,0.2,0.3]'), (1, 'model-b', '[0.5,0.5]'), (2, 'model-a', '[0.3,0.2,0.1]');
+
+INSERT INTO people (id, name, hidden, main_face_id) OVERRIDING SYSTEM VALUE
+VALUES (1, 'Anna', false, 1), (2, NULL, true, NULL);
+
+INSERT INTO face_people (face_id, person_id, decided_by, similarity)
+VALUES (1, 1, 'user', NULL), (2, 2, 'software', 0.61);
+
+INSERT INTO questions (face_id, person_id, similarity)
+VALUES (2, 2, 0.57);
+
+INSERT INTO answers (id, face_id, person_id, answer, user_id) OVERRIDING SYSTEM VALUE
+VALUES (1, 1, 1, 'yes', 1), (2, 2, 1, 'no', 1), (3, 2, 2, 'not sure', NULL);
+
+INSERT INTO undone_answers (answer_id, user_id)
+VALUES (3, 1);
+
+INSERT INTO scan_jobs (id, photo_file_id, state, attempts, reason) OVERRIDING SYSTEM VALUE
+VALUES (1, 1, 'done', 1, NULL), (2, 4, 'skipped', 3, 'damaged'), (3, 3, 'waiting', 0, NULL);
+
+INSERT INTO sessions (token_hash, user_id, expires_at)
+VALUES (sha256('token'), 1, '2100-01-01 00:00:00+00');
+
+INSERT INTO failed_logins (name_hash, failures, last_at)
+VALUES (sha256('owner'), 3, '2026-01-01 00:00:00+00');
+
+INSERT INTO unfinished_deletions (content_hash, asked_at)
+VALUES (sha256('deleted'), '2026-01-01 00:00:00+00');

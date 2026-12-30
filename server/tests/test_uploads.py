@@ -346,12 +346,6 @@ def test_the_date_is_listed_once_the_photo_was_scanned(
     assert listed["taken_at"] == "2023-07-01T12:30:05", "without a time zone"
 
 
-def test_family_members_can_upload_but_not_delete(owner: TestClient, engine: Engine):
-    run(engine, "UPDATE users SET role = 'family'")
-    file_id = upload(owner, picture()).json()["id"]
-    assert owner.delete(f"/api/uploads/{file_id}").status_code == 403
-
-
 def test_without_storage_nothing_can_be_uploaded(engine: Engine):
     client = TestClient(create_app(settings_for(engine.url.render_as_string(hide_password=False))))
     client.post("/api/setup", json={"name": "Owner", "password": "a long password"})

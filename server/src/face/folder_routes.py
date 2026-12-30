@@ -1,4 +1,7 @@
-"""What the web interface asks about the connected folder. The scanner does the actual checking."""
+"""What the web interface asks about the connected folder. The scanner does the actual checking.
+
+All of it is only for the owner, see rights.py.
+"""
 
 from datetime import datetime
 from typing import Annotated
@@ -11,7 +14,6 @@ from sqlalchemy.orm import Session
 from face import folder
 from face.ids import Id
 from face.library import delete_needless_previews, is_gone, remove_gone_photos
-from face.login import CurrentLogin, only_owner
 from face.settings import Settings
 from face.storage import Storage
 from face.tables import FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source
@@ -98,22 +100,19 @@ def folder_routes(engine: Engine, settings: Settings, storage: Storage | None) -
     connected = settings.photos_dir is not None
 
     @router.get("")
-    def state(login: CurrentLogin) -> FolderState:  # pyright: ignore[reportUnusedFunction]
-        only_owner(login)
+    def state() -> FolderState:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session:
             return folder_state(session, connected)
 
     @router.post("/check", status_code=202)
-    def check(login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
-        only_owner(login)
+    def check() -> None:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session, session.begin():
             if not connected or not folder.request_check(session):
                 raise HTTPException(409, "no folder connected")
 
     @router.post("/remove")
-    def remove(photos: PhotosToRemove, login: CurrentLogin) -> Removed:  # pyright: ignore[reportUnusedFunction]
+    def remove(photos: PhotosToRemove) -> Removed:  # pyright: ignore[reportUnusedFunction]
         """Removes missing photos from the library. The only way they ever leave it."""
-        only_owner(login)
         with Session(engine) as session, session.begin():
             removed = remove_gone_photos(session, photos.ids)
         if storage:
