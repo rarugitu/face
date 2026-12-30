@@ -2,7 +2,7 @@
 name = "face-prototype"
 version = "0.1.0"
 description = "Compares face models on sorted photos (tasks T01 to T03)"
-requires-python = ">=3.14"
+requires-python = "==3.14.*" # onnxruntime has no build for 3.15 yet
 dependencies = [
     "numpy",
     "onnxruntime",

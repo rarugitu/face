@@ -2,7 +2,7 @@
 name = "face"
 version = "0.1.0"
 description = "Finds people in a family's photos"
-requires-python = ">=3.14"
+requires-python = "==3.14.*" # the version in deploy/Dockerfile
 dependencies = [
     "fastapi",
     "psycopg[binary]",
