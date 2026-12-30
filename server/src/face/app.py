@@ -77,7 +77,7 @@ def create_app(settings: Settings) -> FastAPI:
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))
-    protect(app, engine)
+    protect(app, engine, settings)
     app.add_middleware(RequestLog)  # the last one sees every request
     return app
 

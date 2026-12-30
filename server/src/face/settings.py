@@ -16,3 +16,6 @@ class Settings(BaseSettings):
     models_dir: Path | None = None  # the face models, which are part of the image
     host: str = "127.0.0.1"
     port: int = 8080
+    # Names of the website besides 127.0.0.1 and localhost, with spaces or commas between them.
+    # Requests for other names are refused.
+    allowed_hosts: str = ""

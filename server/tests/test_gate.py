@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 
 from face import gate
 from face.app import create_app
+from face.settings import Settings
 
 OWNER = {"name": "Owner", "password": "a long password"}
 
@@ -47,6 +48,40 @@ class Body:
         for _ in range(self.parts):
             self.read += 1
             yield b" " * 100_000
+
+
+# Other websites
+
+
+@pytest.mark.parametrize(
+    "host", ["evil.example", "evil.example:8080", "127.0.0.1.evil.example", ""]
+)
+def test_another_name_for_this_computer_is_refused(stranger: TestClient, host: str):
+    """DNS rebinding: the browser believes that both are the same website."""
+    headers = {"Host": host, "Sec-Fetch-Site": "same-origin"}
+    assert stranger.post("/api/setup", json=OWNER, headers=headers).status_code == 400
+    assert stranger.get("/api/session", headers=headers).status_code == 400
+    assert stranger.get("/", headers=headers).status_code == 400
+    assert stranger.get("/api/session").json()["needs_setup"] is True
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8080", "localhost:5173", "LOCALHOST", "127.0.0.1"])
+def test_this_computer_is_always_allowed(settings: Settings, host: str):
+    client = TestClient(create_app(settings.model_copy(update={"allowed_hosts": ""})))
+    assert client.get("/api/health", headers={"Host": host}).status_code == 200
+    assert client.get("/api/health").status_code == 400, "the name that the tests use"
+
+
+def test_a_setting_allows_other_names(monkeypatch: pytest.MonkeyPatch, settings: Settings):
+    url = settings.database_url.get_secret_value()
+    monkeypatch.setenv("FACE_DATABASE_URL", url)
+    monkeypatch.setenv("FACE_ALLOWED_HOSTS", "face.home, nas.home")
+    client = TestClient(create_app(Settings()))  # pyright: ignore[reportCallIssue]
+    codes = [
+        client.get("/api/health", headers={"Host": host}).status_code
+        for host in ("face.home", "nas.home:443", "localhost", "home")
+    ]
+    assert codes == [200, 200, 200, 400]
 
 
 # Bodies

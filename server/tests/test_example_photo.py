@@ -129,7 +129,7 @@ class Site:
         connection = socket.create_connection(("127.0.0.1", self.port))
         cookies = "; ".join(f"{name}={value}" for name, value in self.client.cookies.items())
         head = (
-            f"POST {ADDRESS} HTTP/1.1\r\nHost: face\r\nCookie: {cookies}\r\n"
+            f"POST {ADDRESS} HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: {cookies}\r\n"
             f"Content-Length: {len(photo)}\r\n\r\n"
         )
         connection.sendall(head.encode() + photo[:sent])

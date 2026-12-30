@@ -8,9 +8,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from face.login import OPEN_ROUTES, find_login
+from face.settings import Settings
+
+THIS_COMPUTER = ["127.0.0.1", "localhost"]
 
 MAX_JSON = 1024 * 1024  # bytes. The largest action, with 10,000 faces, needs a fifth of it.
 # They take a photo as it is, part by part, and have their own limit.
@@ -63,5 +67,13 @@ def limited(receive: Receive) -> Receive:
     return receive_some
 
 
-def protect(app: FastAPI, engine: Engine) -> None:
+def protect(app: FastAPI, engine: Engine, settings: Settings) -> None:
+    """The last one added sees a request first."""
     app.add_middleware(Gate, engine=engine)
+    # Another website can give its own name the address of this computer. The browser then takes
+    # both for the same website, and only the name in the request tells them apart.
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=[*THIS_COMPUTER, *settings.allowed_hosts.replace(",", " ").split()],
+        www_redirect=False,
+    )

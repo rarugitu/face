@@ -79,7 +79,8 @@ class Databases:
 
 
 def settings_for(url: str) -> Settings:
-    return Settings(database_url=SecretStr(url))
+    # "testserver" is what the client of the tests calls it.
+    return Settings(database_url=SecretStr(url), allowed_hosts="testserver, face.test")
 
 
 @pytest.fixture(scope="session")
