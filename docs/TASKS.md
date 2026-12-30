@@ -132,6 +132,9 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Needs: T10, T18, T20
   - Build: a test that runs a full scan and search with outgoing connections blocked, and a review against section 6 of the PRD.
   - Done when: the test runs with the other checks, and everything found is fixed.
+  - Built and fixed. Open are two sentences in section 6 of the PRD that the app does not meet, for the **Owner** to decide:
+    - "Deleting a … person also deletes the related face data." The app forgets the name and the answers. The faces stay, because their photos stay, and form a group without a name again.
+    - "Old backups expire on a set schedule." In version 1 they stay until the owner deletes them. T33 could do this for the nightly backups.
 
 - [ ] **T23 Version 1 trial** (**Owner**)
   - Needs: all tasks above except T03
