@@ -1,5 +1,6 @@
 """Uploading photos through the browser, and deleting them again."""
 
+import contextlib
 import errno
 import hashlib
 import threading
@@ -17,7 +18,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from face import photos
-from face.library import Found, remove_gone_photos, save_file, wait_for_other_changes
+from face.library import (
+    Found,
+    delete_needless_previews,
+    remove_gone_photos,
+    save_file,
+    wait_for_other_changes,
+)
 from face.login import CurrentLogin, only_owner
 from face.photos import SkippedPhoto, SkipReason
 from face.storage import Storage, safe_name
@@ -42,6 +49,7 @@ class Upload(BaseModel):
     uploaded_at: datetime
     taken_at: datetime | None  # known once the photo has been scanned
     state: JobState
+    reason: str | None  # why it was skipped
 
 
 class Uploads(BaseModel):
@@ -79,18 +87,21 @@ def find_source(session: Session) -> int:
     return session.execute(select(Source.id).where(Source.name == UPLOADS)).scalar_one()
 
 
+def find_upload(session: Session, digest: str) -> int | None:
+    return session.scalar(
+        select(PhotoFile.id)
+        .join(Source)
+        .where(Source.name == UPLOADS, PhotoFile.path.startswith(f"{digest}/", autoescape=True))
+    )
+
+
 def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: bytes) -> Uploaded:
     """Moves a checked photo to its place, unless the same photo was uploaded before."""
     path = f"{digest.hex()}/{name}"
     with Session(engine) as session, session.begin():
         source_id = find_source(session)
         wait_for_other_changes(session)
-        earlier = session.scalar(
-            select(PhotoFile.id).where(
-                PhotoFile.source_id == source_id,
-                PhotoFile.path.startswith(f"{digest.hex()}/", autoescape=True),
-            )
-        )
+        earlier = find_upload(session, digest.hex())
         if earlier is not None:
             return Uploaded(id=earlier, already_there=True)
         details = arrived.stat()
@@ -122,17 +133,27 @@ def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool:
         ).one_or_none()
         if file is None:
             return False
-        removed = remove_gone_photos(session, [file.photo_id]) if file.photo_id else []
-    storage.delete_previews(removed)
-    storage.delete_upload(file.path)
+        if file.photo_id:
+            remove_gone_photos(session, [file.photo_id])
+    # Only now, so that a failed transaction loses nothing. The same photo may have been uploaded
+    # again since then, and that one must stay.
+    digest = PurePosixPath(file.path).parts[0]
+    with Session(engine) as session, session.begin():
+        wait_for_other_changes(session)
+        if find_upload(session, digest) is None:
+            storage.delete_upload(file.path)
+    # Even without a photo, because a scanner that was killed can leave a preview behind.
+    delete_needless_previews(engine, storage, [bytes.fromhex(digest)])
     return True
 
 
 def clear_incoming(storage: Storage) -> None:
     storage.incoming.mkdir(parents=True, exist_ok=True)
     for file in storage.incoming.iterdir():
-        if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
-            file.unlink(missing_ok=True)
+        # Others move and delete their files at any moment.
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
+                file.unlink()
 
 
 def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
@@ -149,7 +170,7 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         with Session(engine) as session:
             count = session.scalar(select(func.count(PhotoFile.id)).join(Source).where(in_uploads))
             rows = session.execute(
-                select(PhotoFile, ScanJob.state, Photo.taken_at)
+                select(PhotoFile, ScanJob.state, ScanJob.reason, Photo.taken_at)
                 .join(Source)
                 .join(ScanJob)
                 .outerjoin(Photo)
@@ -167,8 +188,9 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
                         uploaded_at=datetime.fromtimestamp(file.modified_ns / 1e9).astimezone(),
                         taken_at=taken_at,
                         state=state,
+                        reason=reason,
                     )
-                    for file, state, taken_at in rows
+                    for file, state, reason, taken_at in rows
                 ],
             )
 

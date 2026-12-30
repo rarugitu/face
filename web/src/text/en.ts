@@ -46,7 +46,20 @@ export const text = {
     "Your password was changed. Other browsers have been logged out.",
 
   photos: "Photos",
-  photosAfterScan: "Photos appear here once they have been scanned.",
+  noPhotos: "There are no photos yet. Add some below.",
+  scanning: "Scanning photos",
+  scanFinished: "Scan finished",
+  scanned: (done: number, total: number) =>
+    `Scanned: ${String(done)} of ${String(total)}.`,
+  found: (photos: number, faces: number) =>
+    `Photos: ${String(photos)}. Faces found: ${String(faces)}.`,
+  skippedPhotos: (count: number) => `Skipped: ${String(count)}.`,
+  scannedPhotos: "Scanned photos",
+  photoPages: "Pages of photos",
+  photoPage: (page: number, pages: number) =>
+    `Page ${String(page)} of ${String(pages)}`,
+  newerPhotos: "Newer photos",
+  olderPhotos: "Older photos",
   addPhotos: "Add photos",
   addPhotosHint:
     "Or drop them anywhere on this page. JPEG, PNG, WebP and HEIC, up to 300 MB each.",
@@ -75,6 +88,7 @@ export const text = {
     done: "Scanned",
     skipped: "Skipped",
   },
+  skippedBecause: (reason: string) => `Skipped: ${reason}`,
   delete: "Delete",
   deletePhoto: (name: string) => `Delete ${name}`,
   deleteTitle: "Delete this photo?",
@@ -124,6 +138,7 @@ export const text = {
     damaged: "Damaged",
     "too large": "Too large",
     "no access": "Face is not allowed to open it",
+    failed: "Scanning it failed several times",
   } as Record<string, string>,
   skippedForUnknownReason: "Could not be read",
 

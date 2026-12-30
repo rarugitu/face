@@ -2,11 +2,12 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
 from face.photos import SkipReason
+from face.storage import Storage
 from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
 
 OTHER = aliased(PhotoFile)
@@ -73,3 +74,13 @@ def remove_gone_photos(session: Session, photo_ids: list[int]) -> list[bytes]:
     return list(
         session.scalars(delete(Photo).where(Photo.id.in_(gone)).returning(Photo.content_hash))
     )
+
+
+def delete_needless_previews(engine: Engine, storage: Storage, content_hashes: list[bytes]) -> None:
+    """Deletes previews, except those of photos that have been added again in the meantime."""
+    for start in range(0, len(content_hashes), 1000):
+        some = content_hashes[start : start + 1000]
+        with Session(engine) as session, session.begin():
+            wait_for_other_changes(session)
+            needed = select(Photo.content_hash).where(Photo.content_hash.in_(some))
+            storage.delete_previews(list(set(some) - set(session.scalars(needed))))

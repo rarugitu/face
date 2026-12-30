@@ -14,15 +14,21 @@ function describe(photo: GridPhoto): string {
   return text.photoFrom(date.toLocaleDateString("en", { dateStyle: "long" }));
 }
 
-/** Photos in rows. Each opens its own page. */
-export function PhotoGrid(props: { photos: GridPhoto[] }) {
+/** Photos in rows. Each opens its own page, unless `linked` is false. */
+export function PhotoGrid(props: { photos: GridPhoto[]; linked?: boolean }) {
+  const { photos, linked = true } = props;
+  const picture = (photo: GridPhoto) => (
+    <img src={photo.preview} alt={describe(photo)} loading="lazy" />
+  );
   return (
     <ul className="photo-grid">
-      {props.photos.map((photo) => (
+      {photos.map((photo) => (
         <li key={photo.id}>
-          <Link to={`/photos/${String(photo.id)}`}>
-            <img src={photo.preview} alt={describe(photo)} loading="lazy" />
-          </Link>
+          {linked ? (
+            <Link to={`/photos/${String(photo.id)}`}>{picture(photo)}</Link>
+          ) : (
+            picture(photo)
+          )}
         </li>
       ))}
     </ul>

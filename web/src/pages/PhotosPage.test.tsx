@@ -5,13 +5,34 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
-import type { Account, Upload } from "../api";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Account, ScanProgress, Upload } from "../api";
 import { Messages } from "../parts/Messages";
 import { text } from "../text/en";
 import { PhotosPage } from "./PhotosPage";
 
 const onLoggedOut = vi.fn();
+
+const quiet: ScanProgress = {
+  total: 0,
+  done: 0,
+  waiting: 0,
+  skipped: 0,
+  checking: false,
+  problem: null,
+  photos: 0,
+  faces: 0,
+};
+
+/** What the scanner has done so far. */
+let library: {
+  progress: ScanProgress;
+  photos: number[];
+  uploadState: Partial<Upload>;
+};
+beforeEach(() => {
+  library = { progress: quiet, photos: [], uploadState: {} };
+});
 
 /** A small server that keeps what it is given, and refuses files as told. */
 function open(
@@ -33,6 +54,7 @@ function open(
           name,
           taken_at: null,
           state: "waiting",
+          reason: null,
         });
       return Response.json({ id: 1, already_there });
     }
@@ -41,7 +63,19 @@ function open(
       uploads = uploads.filter((upload) => upload.id !== id);
       return new Response(null, { status: 204 });
     }
-    return Response.json({ count: uploads.length, uploads });
+    if (url.pathname === "/api/scan") return Response.json(library.progress);
+    if (url.pathname === "/api/photos") {
+      const before = Number(url.searchParams.get("before") ?? Infinity);
+      const older = library.photos.filter((id) => id < before);
+      return Response.json({
+        photos: older.slice(0, 60).map((id) => ({ id, taken_at: null })),
+        has_older: older.length > 60,
+      });
+    }
+    return Response.json({
+      count: uploads.length,
+      uploads: uploads.map((upload) => ({ ...upload, ...library.uploadState })),
+    });
   }
   const server = vi.fn((address: string, options?: RequestInit) =>
     Promise.resolve(answer(address, options)),
@@ -134,5 +168,78 @@ test("returns to the login page when the login has ended", async () => {
   choose(photo("one.jpg"), photo("two.jpg"));
   await vi.waitFor(() => {
     expect(onLoggedOut).toHaveBeenCalledOnce();
+  });
+});
+
+const shown = () =>
+  screen.getAllByRole("img").map((image) => image.getAttribute("src"));
+
+test("says that there are no photos yet", async () => {
+  open();
+  await screen.findByText(text.noPhotos);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+test("follows the scan by itself until it is done", async () => {
+  library.progress = { ...quiet, total: 3, done: 1, waiting: 2, photos: 1 };
+  library.photos = [1];
+  open();
+  choose(photo("one.jpg"));
+  const bar = await screen.findByRole("progressbar", { name: text.scanning });
+  expect(bar).toHaveAttribute("value", "1");
+  expect(bar).toHaveAttribute("max", "3");
+  expect(bar).toHaveAccessibleDescription(
+    `${text.scanned(1, 3)} ${text.found(1, 0)}`,
+  );
+  // Screen readers read this aloud, so it must not hold the numbers.
+  const announced = screen.getByText(text.scanning);
+  expect(announced).toHaveAttribute("role", "status");
+  await screen.findByText(text.scanStates.waiting);
+
+  library.progress = {
+    ...quiet,
+    ...{ total: 3, done: 2, skipped: 1, photos: 2, faces: 4 },
+  };
+  library.photos = [2, 1];
+  library.uploadState = { state: "skipped", reason: "failed" };
+  await screen.findByText(text.scanFinished, {}, { timeout: 5000 });
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  screen.getByText(`${text.found(2, 4)} ${text.skippedPhotos(1)}`);
+  screen.getByText(
+    text.skippedBecause(text.skipReasons.failed ?? "no such reason"),
+  );
+  expect(shown()).toEqual(["/api/photos/2/preview", "/api/photos/1/preview"]);
+}, 10_000);
+
+test("explains why the scan does not go on without the folder", async () => {
+  library.progress = { ...quiet, total: 1, waiting: 1, problem: "unavailable" };
+  open();
+  await screen.findByText(text.folderProblems.unavailable);
+});
+
+test("shows the photos in pages", async () => {
+  library.photos = Array.from({ length: 130 }, (_, index) => 130 - index);
+  library.progress = { ...quiet, total: 130, done: 130, photos: 130 };
+  open();
+  await screen.findByText(text.photoPage(1, 3));
+  expect(shown()).toHaveLength(60);
+  const older = screen.getByRole("button", { name: text.olderPhotos });
+  const newer = screen.getByRole("button", { name: text.newerPhotos });
+  expect(newer).toHaveAttribute("aria-disabled", "true");
+
+  fireEvent.click(older);
+  fireEvent.click(older); // a double click goes one page further, not two
+  await vi.waitFor(() => {
+    expect(shown()[0]).toBe("/api/photos/70/preview");
+  });
+  screen.getByText(text.photoPage(2, 3));
+  fireEvent.click(older);
+  await vi.waitFor(() => {
+    expect(shown()).toHaveLength(10);
+  });
+  expect(older).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(newer);
+  await vi.waitFor(() => {
+    expect(shown()[0]).toBe("/api/photos/70/preview");
   });
 });

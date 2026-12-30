@@ -34,11 +34,31 @@ export interface Upload {
   /** What the camera's clock showed. Known once the photo has been scanned. */
   taken_at: string | null;
   state: "waiting" | "done" | "skipped";
+  /** Why it was skipped. */
+  reason: string | null;
 }
 
 export interface Uploads {
   count: number;
   uploads: Upload[];
+}
+
+/** Counts files, so a photo that was added twice counts twice, except in `photos`. */
+export interface ScanProgress {
+  total: number;
+  done: number;
+  waiting: number;
+  skipped: number;
+  /** The folder is being checked, so more photos may follow. */
+  checking: boolean;
+  problem: FolderState["problem"];
+  photos: number;
+  faces: number;
+}
+
+export interface PhotoPage {
+  photos: { id: number; taken_at: string | null }[];
+  has_older: boolean;
 }
 
 export class RequestFailed extends Error {
@@ -115,6 +135,22 @@ export async function removePhotos(ids: number[]): Promise<number> {
 export async function getUploads(): Promise<Uploads> {
   const response = await request("/api/uploads");
   return (await response.json()) as Uploads;
+}
+
+export async function getProgress(): Promise<ScanProgress> {
+  const response = await request("/api/scan");
+  return (await response.json()) as ScanProgress;
+}
+
+/** The newest photos, or those that follow after the photo `before`. */
+export async function getPhotos(before?: number): Promise<PhotoPage> {
+  const query = before === undefined ? "" : `?before=${String(before)}`;
+  const response = await request(`/api/photos${query}`);
+  return (await response.json()) as PhotoPage;
+}
+
+export function previewAddress(id: number): string {
+  return `/api/photos/${String(id)}/preview`;
 }
 
 /** Says whether the photo is new. False means that it was uploaded before. */

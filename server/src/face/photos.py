@@ -52,6 +52,7 @@ class SkipReason(StrEnum):
     DAMAGED = "damaged"
     TOO_LARGE = "too large"
     NO_ACCESS = "no access"
+    FAILED = "failed"  # several times, for a reason that nobody foresaw, such as too little memory
 
 
 class SkippedPhoto(Exception):  # noqa: N818  # not an error, but a normal outcome

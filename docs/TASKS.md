@@ -68,7 +68,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: load the GeoNames list and turn coordinates into a town and country. Credit GeoNames in the interface.
   - Done when: lookups work without a network connection, and a photo at sea gets no town.
 
-- [ ] **T12 Scanner**: `S1` `S2` `S3` `S4`
+- [x] **T12 Scanner**: `S1` `S2` `S3` `S4`
   - Needs: T02, T05, T08
   - Build: the steps in the Scanning section of `docs/ARCHITECTURE.md`, plus progress for the web interface.
   - Done when: stopping it halfway and starting it again finishes the job without repeating or losing a photo.

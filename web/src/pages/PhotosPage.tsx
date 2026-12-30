@@ -2,8 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Account,
   deleteUpload,
+  getPhotos,
+  getProgress,
   getUploads,
+  type PhotoPage,
+  previewAddress,
   RequestFailed,
+  type ScanProgress,
   type Upload,
   uploadPhoto,
   type Uploads,
@@ -11,13 +16,26 @@ import {
 import { Dialog } from "../parts/Dialog";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
+import { PhotoGrid } from "../parts/PhotoGrid";
 import { photoName } from "../parts/photoName";
+import { ScanStatus } from "../parts/ScanStatus";
 import { useMessage } from "../parts/useMessage";
+import { useRepeat } from "../parts/useRepeat";
 import { text } from "../text/en";
 
 const PHOTO_KINDS =
   "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 const LARGEST = 300 * 1024 * 1024; // the same limit as on the server
+
+const PHOTOS_ON_A_PAGE = 60; // what the server gives
+
+function describeState(upload: Upload): string {
+  if (upload.state !== "skipped" || !upload.reason)
+    return text.scanStates[upload.state];
+  return text.skippedBecause(
+    text.skipReasons[upload.reason] ?? text.skippedForUnknownReason,
+  );
+}
 
 const nameOf = (upload: Upload) => photoName(upload.name, upload.taken_at);
 
@@ -113,41 +131,122 @@ function useDroppedFiles(onFiles: (files: File[]) => void) {
   return hovering;
 }
 
+/** The scanned photos, a page at a time. */
+function ScannedPhotos(props: {
+  page: PhotoPage;
+  number: number;
+  total: number;
+  onNewer: () => void;
+  onOlder: () => void;
+}) {
+  const { page, number } = props;
+  const pages = Math.max(number, Math.ceil(props.total / PHOTOS_ON_A_PAGE));
+  const isFirst = number === 1;
+  return (
+    <section>
+      <h2>{text.scannedPhotos}</h2>
+      <PhotoGrid
+        linked={false}
+        photos={page.photos.map((photo) => ({
+          id: photo.id,
+          preview: previewAddress(photo.id),
+          takenAt: photo.taken_at,
+        }))}
+      />
+      {(!isFirst || page.has_older) && (
+        <nav className="pages" aria-label={text.photoPages}>
+          {/* Never disabled for real, because that would take the keyboard away from them. */}
+          <button
+            type="button"
+            aria-disabled={isFirst}
+            onClick={() => {
+              if (!isFirst) props.onNewer();
+            }}
+          >
+            {text.newerPhotos}
+          </button>
+          <span role="status">{text.photoPage(number, pages)}</span>
+          <button
+            type="button"
+            aria-disabled={!page.has_older}
+            onClick={() => {
+              if (page.has_older) props.onOlder();
+            }}
+          >
+            {text.olderPhotos}
+          </button>
+        </nav>
+      )}
+    </section>
+  );
+}
+
 export function PhotosPage(props: {
   account: Account;
   onLoggedOut: () => void;
 }) {
   const { onLoggedOut } = props;
   const [uploads, setUploads] = useState<Uploads>();
+  const [progress, setProgress] = useState<ScanProgress>();
+  const [photos, setPhotos] = useState<PhotoPage>();
+  // The last photo of each page before this one. Empty on the first page.
+  const [pagesBefore, setPagesBefore] = useState<number[]>([]);
+  const newestLook = useRef(0);
   const [failed, setFailed] = useState(false);
   const [deleting, setDeleting] = useState<Upload>();
   const showMessage = useMessage();
 
   const look = useCallback(async () => {
+    const number = ++newestLook.current;
     try {
-      setUploads(await getUploads());
+      // The progress first: when it says that all is done, the lists that follow are complete.
+      const nextProgress = await getProgress();
+      const [nextUploads, nextPhotos] = await Promise.all([
+        getUploads(),
+        getPhotos(pagesBefore.at(-1)),
+      ]);
+      if (number !== newestLook.current) return; // a later look knows better
+      setProgress(nextProgress);
+      setUploads(nextUploads);
+      setPhotos(nextPhotos);
       setFailed(false);
+      // Everything on this page was deleted.
+      if (nextPhotos.photos.length === 0 && pagesBefore.length > 0)
+        setPagesBefore([]);
     } catch (error) {
+      if (number !== newestLook.current) return;
       if (error instanceof RequestFailed && error.status === 401) onLoggedOut();
       else setFailed(true);
     }
-  }, [onLoggedOut]);
+  }, [onLoggedOut, pagesBefore]);
   useEffect(() => {
     void Promise.resolve().then(look);
   }, [look]);
+  // Uploading can take long, and the page to show can change before it ends.
+  const newestLookFunction = useRef(look);
+  useEffect(() => {
+    newestLookFunction.current = look;
+  }, [look]);
+  const lookNow = useCallback(() => newestLookFunction.current(), []);
 
-  const { add, progress, problems } = useUploading(look, onLoggedOut);
+  const {
+    add,
+    progress: uploading,
+    problems,
+  } = useUploading(lookNow, onLoggedOut);
+  const scanning = !!progress && (progress.waiting > 0 || progress.checking);
+  useRepeat(look, scanning || uploading.total > 0);
   const addFiles = useCallback((files: File[]) => void add(files), [add]);
   const hovering = useDroppedFiles(addFiles);
 
   return (
     <Page title={text.photos}>
-      <p>{text.photosAfterScan}</p>
       {failed && (
         <p className="problem" role="alert">
           {text.serverProblem}
         </p>
       )}
+      {progress && <ScanStatus progress={progress} />}
       <div className={hovering ? "drop hovering" : "drop"}>
         <label htmlFor="add-photos">{text.addPhotos}</label>
         <input
@@ -164,8 +263,8 @@ export function PhotosPage(props: {
         <small id="add-photos-hint">{text.addPhotosHint}</small>
         <small id="add-photos-mac">{text.addPhotosFromMac}</small>
         <p role="status">
-          {progress.total > 0 &&
-            text.uploading(progress.done + 1, progress.total)}
+          {uploading.total > 0 &&
+            text.uploading(uploading.done + 1, uploading.total)}
         </p>
       </div>
       {problems.length > 0 && (
@@ -181,6 +280,22 @@ export function PhotosPage(props: {
           </ul>
         </section>
       )}
+      {photos && progress && photos.photos.length > 0 && (
+        <ScannedPhotos
+          page={photos}
+          number={pagesBefore.length + 1}
+          total={progress.photos}
+          onNewer={() => {
+            setPagesBefore(pagesBefore.slice(0, -1));
+          }}
+          onOlder={() => {
+            const last = photos.photos.at(-1);
+            // Not twice, when someone clicks again before the page has changed.
+            if (last && last.id !== pagesBefore.at(-1))
+              setPagesBefore([...pagesBefore, last.id]);
+          }}
+        />
+      )}
       {uploads && uploads.count > 0 && (
         <section>
           <h2>{text.uploadedPhotos(uploads.count)}</h2>
@@ -191,7 +306,7 @@ export function PhotosPage(props: {
             {uploads.uploads.map((upload) => (
               <li key={upload.id}>
                 <span className="path">{nameOf(upload)}</span>
-                <span>{text.scanStates[upload.state]}</span>
+                <span>{describeState(upload)}</span>
                 {props.account.role === "owner" && (
                   <button
                     type="button"

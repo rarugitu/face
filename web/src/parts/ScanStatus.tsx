@@ -1,0 +1,36 @@
+import { useId } from "react";
+import type { ScanProgress } from "../api";
+import { text } from "../text/en";
+
+/** How far the scan is, and what it has found so far. */
+export function ScanStatus(props: { progress: ScanProgress }) {
+  const { total, waiting, skipped, photos, faces, problem } = props.progress;
+  const label = useId();
+  const numbers = useId();
+  const scanning = waiting > 0;
+  if (total === 0 && photos === 0) return <p>{text.noPhotos}</p>;
+  return (
+    <section>
+      {/* Read aloud when a scan starts and ends. The numbers are not, because they keep changing. */}
+      <p role="status" id={label}>
+        {scanning ? text.scanning : text.scanFinished}
+      </p>
+      {scanning && (
+        <progress
+          aria-labelledby={label}
+          aria-describedby={numbers}
+          value={total - waiting}
+          max={total}
+        />
+      )}
+      <p id={numbers}>
+        {scanning && `${text.scanned(total - waiting, total)} `}
+        {text.found(photos, faces)}
+        {skipped > 0 && ` ${text.skippedPhotos(skipped)}`}
+      </p>
+      {scanning && problem && (
+        <p className="problem">{text.folderProblems[problem]}</p>
+      )}
+    </section>
+  );
+}

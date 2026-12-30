@@ -34,7 +34,8 @@ def test_reaches_the_database(settings: Settings, caplog: pytest.LogCaptureFixtu
     caplog.set_level("INFO")
     run_one_round(settings)
     assert scanner.is_healthy()
-    assert caplog.messages == ["Database reachable", "Stopped"]
+    cannot_scan = "Cannot scan photos: FACE_STORAGE_DIR or FACE_MODELS_DIR is not set"
+    assert caplog.messages == [cannot_scan, "Database reachable", "Stopped"]
 
 
 def test_keeps_going_without_a_database(
@@ -43,7 +44,7 @@ def test_keeps_going_without_a_database(
     caplog.set_level("INFO")
     run_one_round(settings_without_database)
     assert scanner.is_healthy()
-    assert caplog.messages[0] == "Database unavailable, trying again"
+    assert caplog.messages[1] == "Database unavailable, trying again"
     assert "secret" not in caplog.text
 
 

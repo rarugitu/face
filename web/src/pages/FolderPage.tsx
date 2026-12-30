@@ -10,9 +10,8 @@ import { Dialog } from "../parts/Dialog";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
+import { useRepeat } from "../parts/useRepeat";
 import { text } from "../text/en";
-
-const SECONDS_BETWEEN_LOOKS = 1;
 
 function describeState(folder: FolderState): string {
   if (folder.checking) return text.folderChecking;
@@ -47,14 +46,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
     void Promise.resolve().then(look);
   }, [look]);
 
-  const checking = folder?.checking ?? false;
-  useEffect(() => {
-    if (!checking) return;
-    const timer = setInterval(() => void look(), SECONDS_BETWEEN_LOOKS * 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [checking, look]);
+  useRepeat(look, !!folder && (folder.checking || folder.waiting > 0));
 
   async function check() {
     try {

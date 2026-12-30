@@ -66,9 +66,15 @@ test("follows a check until it is done", async () => {
     await screen.findByRole("button", { name: text.checkFolder }),
   );
   await screen.findByText(text.folderChecking);
-  await screen.findByText(text.folderFiles(3, 0), {}, { timeout: 3000 });
+  await screen.findByText(text.folderFiles(3, 0), {}, { timeout: 5000 });
   expect(server).toHaveBeenCalledWith("/api/folder/check", expect.anything());
-});
+}, 10_000);
+
+test("follows the scan until nothing is waiting", async () => {
+  open({ ...quiet, waiting: 1 }, quiet);
+  await screen.findByText(text.folderFiles(2, 1));
+  await screen.findByText(text.folderFiles(2, 0), {}, { timeout: 5000 });
+}, 10_000);
 
 test("removes a missing photo only after asking", async () => {
   const gone = [

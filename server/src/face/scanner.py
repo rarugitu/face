@@ -1,7 +1,8 @@
-"""The scanner. For now it only checks the connected folder (T12 adds finding faces)."""
+"""The scanner: checks the connected folder when asked, and scans waiting photos one by one."""
 
 import argparse
 import logging
+import os
 import signal
 import sys
 import tempfile
@@ -13,7 +14,10 @@ from types import FrameType
 from sqlalchemy.exc import SQLAlchemyError
 
 from face import database, folder
+from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
+from face.storage import Storage
+from face.uploads import clear_incoming
 
 log = logging.getLogger("face.scanner")
 
@@ -23,14 +27,11 @@ HEARTBEAT = Path(tempfile.gettempdir()) / "face-scanner-heartbeat"
 MAX_HEARTBEAT_AGE = 30
 
 
-class Stopping(Exception):  # noqa: N818  # not an error
-    pass
-
-
 def run(settings: Settings, stop: threading.Event) -> None:
     engine = database.connect(settings)
     was_reachable: bool | None = None
     connected = False
+    tidied = False
 
     def keep_going() -> None:
         """Called often during long work, to show that it is not stuck."""
@@ -38,24 +39,45 @@ def run(settings: Settings, stop: threading.Event) -> None:
         if stop.is_set():
             raise Stopping
 
+    storage = Storage(settings.storage_dir) if settings.storage_dir else None
+    photos = None
+    if storage and settings.models_dir:
+        photos = PhotoScanner(engine, storage, settings.models_dir, settings.photos_dir, keep_going)
+    else:
+        log.warning("Cannot scan photos: FACE_STORAGE_DIR or FACE_MODELS_DIR is not set")
+
     while not stop.is_set():
         reachable = database.is_reachable(engine)
         if reachable != was_reachable:
             log.info("Database %s", "reachable" if reachable else "unavailable, trying again")
             was_reachable = reachable
         HEARTBEAT.touch()
-        if reachable and settings.photos_dir:
-            try:
+        busy = False
+        doing = "Checking the photo folder"
+        try:
+            # After every photo, so that a request does not wait for the end of a long scan.
+            if reachable and settings.photos_dir:
                 if not connected:
                     folder.connect(engine)
                     connected = True
-                folder.check_if_requested(engine, settings.photos_dir, keep_going)
-            except Stopping:
-                break
-            except SQLAlchemyError as error:
-                # Only the kind of error, because the full text can contain file names.
-                log.warning("Checking the photo folder failed: %s", type(error).__name__)
-        stop.wait(SECONDS_BETWEEN_ROUNDS)
+                checked = folder.check_if_requested(engine, settings.photos_dir, keep_going)
+                if checked and photos:
+                    photos.folder_was_checked()
+            doing = "Scanning"
+            if reachable and photos and storage:
+                if not tidied:
+                    tidied = True
+                    clear_incoming(storage)
+                    remove_leftovers(engine, storage)
+                busy = photos.scan_next()
+        except Stopping:
+            break
+        except (SQLAlchemyError, OSError) as error:
+            # Only the kind of error, because the full text can contain file names.
+            log.warning("%s failed: %s", doing, type(error).__name__)
+        if not busy:
+            stop.wait(SECONDS_BETWEEN_ROUNDS)
+    engine.dispose()
     log.info("Stopped")
 
 
@@ -80,4 +102,12 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, stop_soon)
     signal.signal(signal.SIGINT, stop_soon)
-    run(Settings(), stop)  # pyright: ignore[reportCallIssue]  # filled from the environment
+    try:
+        run(Settings(), stop)  # pyright: ignore[reportCallIssue]  # filled from the environment
+        code = 0
+    except Stuck:
+        log.error("One photo takes too long. Starting again")  # Docker does that
+        code = 1
+    # Without waiting for a thread that is still busy with a photo.
+    logging.shutdown()
+    os._exit(code)

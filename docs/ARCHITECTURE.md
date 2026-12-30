@@ -102,6 +102,22 @@ The details are in `server/src/face/tables.py`.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
 
+`scanner.py` is the loop, and `scan.py` handles one photo. How they stay reliable:
+
+- **Order.** Uploads come first, and photos that failed before come last. Between two photos, the scanner looks for a request to check the folder.
+- **Attempts.** An attempt is counted and stored before the work starts. A photo that fails 3 times is skipped, even if it kills the scanner each time by using up the memory. Being stopped politely does not count.
+- **Not the photo's fault.** When the folder is off, a file has vanished or the disk is full, the attempt does not count, and the scanner tries again after 5 minutes. It goes on with other photos. For the first two it also asks for a folder check, which forgets vanished files and tells the owner about the folder. A check that a person asks for ends the wait.
+- **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
+- **Previews.** A preview gets its final name just before that transaction ends, so every photo has one. Previews are deleted under the same lock, and only when no photo needs them. When it starts, the scanner deletes previews without a photo.
+- **Stopping.** Reading and finding faces happen in one separate thread, always the same one, because the models must not be shared between threads. When asked to stop, the scanner abandons that work. If one photo takes more than 10 minutes, the scanner ends, and Docker starts it again.
+
+**Progress and previews**
+
+- `GET /api/scan` counts files that are done, waiting and skipped, in the folder and in uploads. It leaves out files that are not photos.
+- `GET /api/photos` lists scanned photos in pages, the last added first.
+- `GET /api/photos/<id>/preview` checks the login every time. The browser may keep a preview, but has to ask before it shows it again.
+- The Photos and Photo folder pages ask again every 2 seconds while something is waiting.
+
 **Checking the connected folder**
 
 - `FACE_PHOTO_FOLDER` in `deploy/.env` names the folder on the computer. The containers see it as `/photos`, read-only.
@@ -152,8 +168,8 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 ## Testing
 
 - Tests use a real Postgres with pgvector, not a substitute.
-- Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable.
-- A few tests run the real models, in `test_recognition.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
+- Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable. `tests/fake_scanner.py` runs the whole scanner with it in its own process, so that tests can kill it.
+- A few tests run the real models, in `test_recognition.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 

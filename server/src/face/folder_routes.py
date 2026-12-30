@@ -9,7 +9,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from face import folder
-from face.library import is_gone, remove_gone_photos
+from face.library import delete_needless_previews, is_gone, remove_gone_photos
 from face.login import CurrentLogin, only_owner
 from face.settings import Settings
 from face.storage import Storage
@@ -116,7 +116,7 @@ def folder_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         with Session(engine) as session, session.begin():
             removed = remove_gone_photos(session, photos.ids)
         if storage:
-            storage.delete_previews(removed)
+            delete_needless_previews(engine, storage, removed)
         return Removed(removed=len(removed))
 
     return router
