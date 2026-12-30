@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from face import folder, recognition, scan, scanner
 from face.app import create_app
-from face.library import wait_for_other_changes
+from face.database import wait_for_other_changes
 from face.recognition import FoundFace
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
@@ -739,6 +739,27 @@ def test_checks_are_done_and_the_heartbeat_goes_on_during_a_long_scan(
     wait_until(lambda: "late.png" in library.jobs())
     assert library.count("scan_jobs WHERE state = 'waiting'") > 2, "between two photos"
     assert heartbeat.stat().st_mtime > before
+
+
+def test_groups_appear_while_the_scan_is_still_running(library: Library, program: Program):
+    """S5"""
+    fill(library)
+    program.environment["FAKE_SECONDS"] = "1"
+    program.start()
+    wait_until(lambda: library.count("people") > 0)
+    assert library.count("scan_jobs WHERE state = 'waiting'") > 0
+
+    wait_until(
+        lambda: (
+            library.count("scan_jobs WHERE state = 'waiting'") == 0
+            and library.count("photos WHERE matched_with IS NULL") == 1  # the one without a face
+        )
+    )
+    # One group is red or white and one is green. The second face in each white photo cannot be the
+    # same person as the first. Those two are alike, but may form a group of their own.
+    colors = "SELECT DISTINCT person_id, vector::text FROM face_people JOIN face_vectors v"
+    colors += " USING (face_id)"
+    assert sorted(str(row[1]) for row in library.ask(colors)) == ["[0,1]", "[1,0]", "[1,0]"]
 
 
 # S2: progress and previews for the web interface

@@ -8,12 +8,14 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from face import database, folder
+from face import database, folder, matching
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
 from face.storage import Storage
@@ -70,6 +72,10 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     clear_incoming(storage)
                     remove_leftovers(engine, storage)
                 busy = photos.scan_next()
+            # After every photo, so that groups appear while the scan is still running (S5).
+            doing = "Matching"
+            if reachable and photos:
+                busy = match_faces(engine, keep_going) or busy
         except Stopping:
             break
         except (SQLAlchemyError, OSError) as error:
@@ -79,6 +85,17 @@ def run(settings: Settings, stop: threading.Event) -> None:
             stop.wait(SECONDS_BETWEEN_ROUNDS)
     engine.dispose()
     log.info("Stopped")
+
+
+def match_faces(engine: Engine, keep_going: Callable[[], None]) -> bool:
+    try:
+        return matching.match_waiting(engine, keep_going=keep_going)
+    except Stopping, SQLAlchemyError:
+        raise
+    except Exception as error:
+        # Must not keep the scanner from scanning. The photo stays on the list.
+        log.error("Matching failed: %s", type(error).__name__)
+        return False
 
 
 def is_healthy() -> bool:

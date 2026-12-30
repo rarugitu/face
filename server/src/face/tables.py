@@ -183,6 +183,9 @@ class Photo(Table):
         ForeignKey(Place.id, ondelete="SET NULL"), index=True
     )
     added_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # The model and limits its faces were last matched with. Empty when they never were.
+    matched_with: Mapped[str | None]
+    match_again: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class PhotoFile(Table):
@@ -258,6 +261,16 @@ class FacePerson(Table):
     person_id: Mapped[int] = mapped_column(ForeignKey(Person.id, ondelete="CASCADE"), index=True)
     decided_by: Mapped[DecidedBy] = mapped_column(one_of(DecidedBy, "decided_by"))
     similarity: Mapped[float | None] = mapped_column(REAL)
+
+
+class OpenQuestion(Table):
+    """A doubtful match to ask people about. Can be rebuilt, like `face_people`."""
+
+    __tablename__ = "questions"
+
+    face_id: Mapped[int] = mapped_column(ForeignKey(Face.id, ondelete="CASCADE"), primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey(Person.id, ondelete="CASCADE"), index=True)
+    similarity: Mapped[float] = mapped_column(REAL)
 
 
 class Answer(Table):

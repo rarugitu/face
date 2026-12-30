@@ -2,10 +2,12 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import Engine, delete, func, select, text
+from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
+from face import matching
+from face.database import wait_for_other_changes
 from face.photos import SkipReason
 from face.storage import Storage
 from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
@@ -56,11 +58,6 @@ def is_gone():
     )
 
 
-def wait_for_other_changes(session: Session) -> None:
-    """Nobody else can add, move or remove files until this transaction ends."""
-    session.execute(text("LOCK TABLE photo_files IN SHARE ROW EXCLUSIVE MODE"))
-
-
 def remove_gone_photos(session: Session, photo_ids: list[int]) -> list[bytes]:
     """Deletes photos with their face data and answers, because a person said so.
 
@@ -69,11 +66,14 @@ def remove_gone_photos(session: Session, photo_ids: list[int]) -> list[bytes]:
     """
     wait_for_other_changes(session)
     gone = list(session.scalars(select(Photo.id).where(Photo.id.in_(photo_ids), is_gone())))
-    faces = select(Face.id).where(Face.photo_id.in_(gone))
+    faces = list(session.scalars(select(Face.id).where(Face.photo_id.in_(gone))))
+    people = matching.before_faces_go(session, faces)
     session.execute(delete(Answer).where(Answer.face_id.in_(faces)))
-    return list(
+    content_hashes = list(
         session.scalars(delete(Photo).where(Photo.id.in_(gone)).returning(Photo.content_hash))
     )
+    matching.remove_needless_groups(session, people)
+    return content_hashes
 
 
 def delete_needless_previews(engine: Engine, storage: Storage, content_hashes: list[bytes]) -> None:

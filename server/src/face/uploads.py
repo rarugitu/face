@@ -18,12 +18,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from face import photos
+from face.database import wait_for_other_changes
 from face.library import (
     Found,
     delete_needless_previews,
     remove_gone_photos,
     save_file,
-    wait_for_other_changes,
 )
 from face.login import CurrentLogin, only_owner
 from face.photos import SkippedPhoto, SkipReason

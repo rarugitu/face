@@ -27,14 +27,14 @@ from sqlalchemy import (
     insert,
     literal,
     select,
-    text,
     update,
 )
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from face import folder, photos, places, recognition
-from face.library import delete_needless_previews, wait_for_other_changes
+from face.database import limit_waiting, wait_for_other_changes
+from face.library import delete_needless_previews
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
 from face.storage import Storage
@@ -443,11 +443,6 @@ class PhotoScanner:
     def storage_problem(self, error: OSError) -> NotNow:
         log.error("Previews cannot be saved: %s", os.strerror(error.errno or 0))
         return NotNow(Scope.EVERYTHING)
-
-
-def limit_waiting(session: Session) -> None:
-    """Rather gives up and tries again than looking stuck, or being slow to stop."""
-    session.execute(text("SET LOCAL lock_timeout = '5s'"))
 
 
 def is_busy(error: OperationalError | InterfaceError) -> bool:

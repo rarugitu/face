@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import settings_for
+from sqlalchemy import Engine
 
 from face import scanner
 from face.settings import Settings
@@ -46,6 +48,26 @@ def test_keeps_going_without_a_database(
     assert scanner.is_healthy()
     assert caplog.messages[1] == "Database unavailable, trying again"
     assert "secret" not in caplog.text
+
+
+def test_matching_that_fails_does_not_stop_the_scanner(
+    engine: Engine,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    settings = settings_for(engine.url.render_as_string(hide_password=False)).model_copy(
+        update={"storage_dir": tmp_path, "models_dir": tmp_path}
+    )
+
+    def fail(*_arguments: object, **_options: object) -> bool:
+        raise ValueError("Anna")
+
+    monkeypatch.setattr(scanner.matching, "match_waiting", fail)
+    run_one_round(settings)
+    assert scanner.is_healthy()
+    assert "Matching failed: ValueError" in caplog.messages
+    assert "Anna" not in caplog.text
 
 
 def test_not_healthy_before_starting_or_after_hanging(heartbeat: Path):

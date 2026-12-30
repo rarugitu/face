@@ -72,10 +72,11 @@ The details are in `server/src/face/tables.py`.
 | `sessions` | Hash of the login cookie, user, when it ends | One row per logged-in browser. Changing a password removes the user's other rows. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
-| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
+| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
+| `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
 | `people` | Name, hidden or not | An unnamed group is a person without a name. |
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
 | `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts. This is the record that must survive everything. |
@@ -86,7 +87,7 @@ The details are in `server/src/face/tables.py`.
 
 - Identify photos by content hash, and store paths relative to their source. Moving a library from the Mac to the Pi depends on this (`R6`).
 - The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones.
-- `face_people` can always be rebuilt from `face_vectors` and `answers`.
+- `face_people` can always be rebuilt from `face_vectors` and `answers`. "Matching" says what that means for groups.
 - When only the recognition model changes, keep the rows in `faces` and calculate new vectors.
 - Vectors from different models are never compared.
 
@@ -98,7 +99,7 @@ The details are in `server/src/face/tables.py`.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels. Boxes are cut off at the edge of the photo.
 6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. Only the scanner loads OpenCV.
-7. **Match.** Compare it with faces people have confirmed, using the two limits below.
+7. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
 
@@ -144,15 +145,42 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 ## Matching
 
+`matching.py` decides who each face is. The scanner calls it after every photo, so groups appear while a scan is still running (`S5`).
+
 | Similarity to a person's confirmed faces | Result |
 |---|---|
-| Above the upper limit | Added automatically |
-| Between the limits | Added to the "Is this Anna?" list |
+| At or above the upper limit | Added automatically |
+| Between the limits | Added to the "Is this Anna?" list, in `questions` |
 | Below the lower limit | Grouped with similar unnamed faces, or left alone |
 
-- Both limits come from the prototype (`T02`) and belong to one model. The current ones are placeholders: see `docs/prototype-results.md`.
+**Limits**
+
+- `RULES` in `matching.py` is the only place with the limits and the model they belong to. `docs/prototype-results.md` says where the numbers come from.
+- After a change to `RULES`, the scanner goes through all photos again in the background, without scanning them. Guesses can change, answers cannot. Each photo remembers the limits it was matched with, so this can stop and go on at any time.
+- Before switching to a new model, calculate its vectors for all faces, starting with the confirmed ones. A photo keeps its old guesses until all its faces have new vectors.
+
+**People**
+
+- Only faces that people confirmed attract others. Faces added by the software do not, because a person could then slowly turn into someone else.
 - Compare with a person's individual faces, not an average. This is what lets one person look different at 2 and at 12 (`P6`).
-- A "no" answer rules out that person for that face permanently (`P5`).
+- The most similar person counts, as in the prototype. The app asks only about people who have a name and are not hidden.
+- "Yes" fixes a face to a person. If several people have a "yes", the newest counts. "No" rules that person out for that face permanently (`P5`).
+- After "not sure", the software never adds that face to that person. It asks again only when a face confirmed later reaches the upper limit.
+- Two faces in one photo are almost never the same person. The software adds only the most similar one to a person, and asks about the others. A person may still say yes to both.
+
+**Groups**
+
+- A face joins a group when it is similar to more than half of its faces, so one face in between does not connect two people. Two groups join when more than half of all pairs are similar. For large groups, 100 faces of each are compared.
+- The limit for this is the upper one. Grouping two faces without asking needs the same certainty as adding one to a person.
+- Two faces from one photo are never in the same group, unless a person says so.
+- A group stays as it is when its photos are matched again. When two groups join, the larger one keeps its number. A group with fewer than two faces disappears.
+- The software never removes or joins away a person who has a name, is hidden or has answers. Such a person can end up without any faces.
+
+**Rebuilding.** People and questions depend only on the vectors, the answers, and which people are named and hidden, not on the order of events. `rebuild` therefore gives the same result as going step by step. Groups can come out differently, because nobody has confirmed them. An action that has to survive, such as naming or hiding a group, must record a "yes" for each of its faces.
+
+**Changing people.** Code that changes people or answers calls `wait_for_other_changes` first, and then `record_answers`, `answers_changed` or `person_changed`. These update all matches and questions at once. Only putting faces into groups is left to the scanner, which does it a moment later.
+
+**Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one.
 
 ## Security
 

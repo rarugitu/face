@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from face import recognition, scanner
+from face import matching, recognition, scanner
 from face.recognition import FoundFace
 
 
@@ -43,4 +43,5 @@ class FakeRecognizer:
 if __name__ == "__main__":
     fake = FakeRecognizer(float(os.environ["FAKE_SECONDS"]), Path(os.environ["FAKE_SEEN"]))
     recognition.load = lambda models: fake
+    matching.RULES = matching.Rules(fake.model, upper=0.7, lower=0.5, group=0.7)
     scanner.main()
