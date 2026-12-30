@@ -1,0 +1,120 @@
+"""The log of the server says nothing about photos or people, also when something goes wrong."""
+
+import logging
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx2
+import pytest
+from conftest import settings_for
+from sqlalchemy import Engine
+
+from face.logs import DiscreetFormatter
+
+SECRET = "Anna"
+
+
+class Server:
+    """The program itself, because how it sets up its log is a part of what is tested."""
+
+    def __init__(self, engine: Engine, storage: Path) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        settings = settings_for(engine.url.render_as_string(hide_password=False))
+        self.process = subprocess.Popen(
+            [Path(sys.executable).parent / "face-server"],
+            env=os.environ
+            | {
+                "FACE_DATABASE_URL": settings.database_url.get_secret_value(),
+                "FACE_STORAGE_DIR": str(storage),
+                "FACE_PORT": str(port),
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.client = httpx2.Client(base_url=f"http://127.0.0.1:{port}")
+
+    def is_ready(self) -> bool:
+        try:
+            return self.client.get("/api/health").status_code == 200
+        except httpx2.TransportError:
+            return False
+
+    def log(self) -> str:
+        """Stops the server, and gives all it has said."""
+        self.process.terminate()
+        return self.process.communicate(timeout=20)[0]
+
+
+@pytest.fixture
+def storage(tmp_path: Path) -> Path:
+    return tmp_path / SECRET
+
+
+@pytest.fixture
+def server(engine: Engine, storage: Path) -> Iterator[Server]:
+    server = Server(engine, storage)
+    try:
+        deadline = time.monotonic() + 30
+        while not server.is_ready():
+            assert time.monotonic() < deadline, "did not start"
+            time.sleep(0.1)
+        yield server
+    finally:
+        server.process.kill()
+        server.process.communicate()
+        server.client.close()
+
+
+def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server, storage: Path):
+    owner = {"name": SECRET, "password": "a long password"}
+    assert server.client.post("/api/setup", json=owner).status_code == 200
+    assert server.client.get("/api/search?with=4711&from=1987-06-05").status_code == 404
+    assert server.client.get("/api/people/4711").status_code == 404
+    assert server.client.get(f"/{SECRET}").status_code == 404
+    # This error has the path of the folder in its text.
+    storage.mkdir()
+    (storage / "incoming").touch()
+    answer = server.client.post(f"/api/uploads?name={SECRET}.jpg", content=b"photo")
+    assert answer.status_code == 500
+
+    log = server.log()
+    for private in (SECRET, "4711", "1987", "long password", "photo\n"):
+        assert private not in log
+    for useful in (
+        "POST /api/setup: 200",
+        "GET /api/search: 404",
+        "GET /api/people/{person_id}: 404",
+        "GET (no API address): 404",
+        "POST /api/uploads: failed",
+    ):
+        assert useful in log, log
+    assert re.search(r"FileExistsError at .*uploads\.py:\d+ upload > .*uploads\.py:\d+ clear_", log)
+    assert "/api/health" not in log, "Docker asks every few seconds"
+
+
+def test_an_error_is_described_by_its_kind_and_place(caplog: pytest.LogCaptureFixture):
+    try:
+        try:
+            raise KeyError(SECRET)
+        except KeyError as error:
+            raise ValueError(SECRET) from error
+    except ValueError:
+        logging.getLogger("some.library").exception("It failed")
+    text = DiscreetFormatter().format(caplog.records[0])
+    assert SECRET not in text
+    here = r"test_logs\.py:\d+ test_an_error_is_described_by_its_kind_and_place"
+    assert re.fullmatch(rf"It failed\nValueError at {here}\nKeyError at {here}", text)
+
+
+def test_asyncio_does_not_show_errors_that_nobody_waited_for():
+    message = f"Task exception was never retrieved\nfuture: <Task exception=ValueError('{SECRET}')>"
+    record = logging.LogRecord("asyncio", logging.ERROR, "", 1, message, None, None)
+    assert DiscreetFormatter().format(record) == "Task exception was never retrieved"

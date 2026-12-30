@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -20,7 +21,6 @@ from typing import Any
 
 import httpx2
 import pytest
-import uvicorn
 from conftest import settings_for
 from fastapi.testclient import TestClient
 from PIL import ExifTags, Image
@@ -29,7 +29,7 @@ from sqlalchemy.pool import Pool
 from test_matching import Album
 
 from face import example_photo, matching, photos
-from face.app import create_app
+from face.app import create_app, make_server
 from face.photos import SkipReason
 
 SERVER = Path(__file__).parents[1]
@@ -106,9 +106,7 @@ class Site:
         app = create_app(
             settings.model_copy(update={"storage_dir": root / "storage", "models_dir": MODELS})
         )
-        self.server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, log_level="info")
-        )
+        self.server = make_server(app, "127.0.0.1", 0)
         self.thread = threading.Thread(target=self.server.run)
         self.thread.start()
         wait_until(lambda: self.server.started)
@@ -212,9 +210,9 @@ def nothing_is_kept(site: Site) -> Generator[dict[str, list[str]]]:
         assert site.content() == before
         assert MARKER not in site.log.text
         assert "Traceback" not in site.log.text
-        # Only addresses, and none of them says anything about the photo.
-        lines = {line.partition(" - ")[2] for line in site.log.lines if ADDRESS in line}
-        assert all(line.startswith(f'"POST {ADDRESS} HTTP/1.1"') for line in lines), lines
+        # Only the address and the status, and they say nothing about the photo.
+        lines = [line for line in site.log.lines if ADDRESS in line]
+        assert all(re.fullmatch(f"POST {ADDRESS}: [a-z0-9 ]+", line) for line in lines), lines
     finally:
         written = None
 

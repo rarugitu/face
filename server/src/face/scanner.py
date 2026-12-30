@@ -15,7 +15,7 @@ from types import FrameType
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from face import database, folder, matching
+from face import database, folder, logs, matching
 from face.backup import forget_interrupted
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
@@ -113,7 +113,7 @@ def main() -> None:
     if parser.parse_args().check:
         sys.exit(0 if is_healthy() else 1)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logs.set_up()
     stop = threading.Event()
 
     def stop_soon(_number: int, _frame: FrameType | None) -> None:

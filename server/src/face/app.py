@@ -10,9 +10,10 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
-from face import database
+from face import database, logs
 from face.folder_routes import folder_routes
 from face.login import login_routes, make_guard
+from face.logs import RequestLog
 from face.people_routes import people_routes
 from face.photo_routes import photo_routes
 from face.question_routes import question_routes
@@ -75,9 +76,18 @@ def create_app(settings: Settings) -> FastAPI:
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))
+    app.add_middleware(RequestLog)
     return app
+
+
+def make_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
+    # Uvicorn's own log of requests would hold whole addresses, with searches and file names.
+    return uvicorn.Server(
+        uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, ws="none")
+    )
 
 
 def main() -> None:
     settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
+    logs.set_up()
+    make_server(create_app(settings), settings.host, settings.port).run()
