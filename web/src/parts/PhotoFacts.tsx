@@ -3,7 +3,7 @@ import type { FaceDetails, PhotoDetails } from "../api";
 import { text } from "../text/en";
 
 function describeDate(takenAt: string | null): string {
-  if (!takenAt) return text.noDate;
+  if (!takenAt) return text.withoutDate;
   return new Date(takenAt).toLocaleString("en", {
     dateStyle: "long",
     timeStyle: "short",
@@ -37,7 +37,7 @@ export function PhotoFacts(props: {
     <div className="facts">
       <h3>{text.photoDetails}</h3>
       <dl>
-        <dt>{text.dateTaken}</dt>
+        <dt>{text.photoDate}</dt>
         <dd>{describeDate(photo.taken_at)}</dd>
         <dt>{text.place}</dt>
         <dd>{describePlace(photo)}</dd>

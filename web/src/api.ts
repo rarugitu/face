@@ -61,6 +61,47 @@ export interface PhotoPage {
   has_older: boolean;
 }
 
+export interface PersonSummary {
+  id: number;
+  /** Empty for a group that nobody has named. */
+  name: string | null;
+  hidden: boolean;
+  faces: number;
+  photos: number;
+  /** One to show. Empty when there are no faces. */
+  face_id: number | null;
+}
+
+/** Why no town can find a photo: it has no coordinates, or no town is near them. */
+export type NoTown = "none" | "no_town";
+
+export interface SearchPage {
+  photos: PhotoPage["photos"];
+  /** `after` in the address of the next page. Empty on the last one. */
+  next: string | null;
+  /** On all pages together. */
+  total: number;
+  /** Photos that may fit, but lack a date or town. These values find them. */
+  left_out: { date: "none" | null; place: NoTown | null; photos: number }[];
+}
+
+export interface CountryChoice {
+  code: string;
+  photos: number;
+  towns: { id: number; name: string; photos: number }[];
+}
+
+/** What occurs in the library. Those with the most photos come first. */
+export interface SearchChoices {
+  photos: number;
+  first_day: string | null;
+  last_day: string | null;
+  without_date: number;
+  without_location: number;
+  without_town: number;
+  countries: CountryChoice[];
+}
+
 export type AnswerKind = "yes" | "no" | "not sure";
 
 /** Is this face that person? */
@@ -112,6 +153,8 @@ export class RequestFailed extends Error {
     readonly status: number,
     /** Seconds to wait before trying again. */
     readonly wait = 0,
+    /** What the server says about the reason. */
+    readonly detail?: unknown,
   ) {
     super(`Request failed: ${String(status)}`);
   }
@@ -123,7 +166,10 @@ async function request(address: string, options?: RequestInit) {
   });
   if (!response.ok) {
     const wait = Number(response.headers.get("Retry-After"));
-    throw new RequestFailed(response.status, wait);
+    const body = (await response.json().catch(() => null)) as {
+      detail?: unknown;
+    } | null;
+    throw new RequestFailed(response.status, wait, body?.detail);
   }
   return response;
 }
@@ -229,6 +275,37 @@ export async function getOriginalProblem(
   const response = await request(`/api/photos/${String(id)}/original/state`);
   return ((await response.json()) as { problem: OriginalProblem | null })
     .problem;
+}
+
+/** `query` is what follows the question mark in the address of the search page. */
+export async function findPhotos(query: string): Promise<SearchPage> {
+  const response = await request(`/api/search?${query}`);
+  return (await response.json()) as SearchPage;
+}
+
+export async function getSearchChoices(): Promise<SearchChoices> {
+  const response = await request("/api/search/choices");
+  return (await response.json()) as SearchChoices;
+}
+
+/** Everyone who has a name and is not hidden, in the order of their names. */
+export async function getNamedPeople(): Promise<PersonSummary[]> {
+  const people: PersonSummary[] = [];
+  for (;;) {
+    const offset = String(people.length);
+    const response = await request(`/api/people?limit=200&offset=${offset}`);
+    const page = (await response.json()) as {
+      total: number;
+      people: PersonSummary[];
+    };
+    people.push(...page.people);
+    if (page.people.length === 0 || people.length >= page.total) return people;
+  }
+}
+
+export async function getPerson(id: number): Promise<PersonSummary> {
+  const response = await request(`/api/people/${String(id)}`);
+  return (await response.json()) as PersonSummary;
 }
 
 /** Says whether the photo is new. False means that it was uploaded before. */

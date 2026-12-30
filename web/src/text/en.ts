@@ -1,3 +1,22 @@
+const numberOf = (count: number) => count.toLocaleString("en");
+const photosOf = (count: number) =>
+  count === 1 ? "1 photo" : `${numberOf(count)} photos`;
+const listOf = (names: string[]) => new Intl.ListFormat("en").format(names);
+
+/** What a photo does not have, so that a search cannot judge it. */
+interface Lack {
+  date: "none" | null;
+  place: "none" | "no_town" | null;
+}
+
+function lackOf({ date, place }: Lack): string {
+  const things = [
+    date && "date",
+    place && { none: "location", no_town: "town nearby" }[place],
+  ];
+  return `no ${things.filter(Boolean).join(" or ")}`;
+}
+
 /** Every text a user can see. Components never contain text themselves. */
 export const text = {
   appName: "Face",
@@ -121,8 +140,8 @@ export const text = {
     return all ? `${photo}, with ${all}` : photo;
   },
   photoDetails: "Details",
-  dateTaken: "Date",
-  noDate: "No date",
+  photoDate: "Date",
+  withoutDate: "No date",
   place: "Place",
   near: (places: string[]) => `Near ${places.join(", ")}`,
   noTownNearby: "No town nearby",
@@ -152,6 +171,100 @@ export const text = {
   },
   cannotBeShown:
     "The full size cannot be shown. You can still download the original.",
+
+  search: "Search",
+  searchButton: "Search",
+  newSearch: "Start a new search",
+  choicesProblem:
+    "The people, dates and places to choose from could not be loaded.",
+  notSearchedYet: "Press Search to see the photos for these changes.",
+  peopleInPhoto: "People in the photo",
+  peopleNotInPhoto: "People not in the photo",
+  chosenPeople: (label: string, names: string[]) =>
+    `${label}: ${names.length > 0 ? listOf(names) : "none chosen"}`,
+  allOfThem: "Photos that show all of the people you choose.",
+  noneOfThem: "Photos that show none of the people you choose.",
+  findPerson: "Find by name",
+  findPersonHint: "When only one name is left, press Enter to choose it.",
+  peopleFound: (count: number) =>
+    count === 1 ? "1 name found." : `${numberOf(count)} names found.`,
+  personChosen: (name: string) => `${name} was chosen.`,
+  withPhotos: (name: string, photos: number) => `${name} (${numberOf(photos)})`,
+  nobodyNamed:
+    "Nobody has a name yet. Once people have names, you can search for them here.",
+  personWithoutName: "Someone without a name",
+  personNotListed: "Someone who is not in the list",
+  dateTaken: "Date taken",
+  firstDay: "From",
+  lastDay: "To",
+  photoDates: (first: string, last: string) =>
+    `Your photos are from ${first} to ${last}.`,
+  noDate: (photos: number) => `No date (${numberOf(photos)})`,
+  placeTaken: "Place",
+  country: "Country",
+  anyCountry: "Anywhere",
+  town: "Town",
+  anyTown: "Any town",
+  townNotListed: "A town without photos",
+  noTown: {
+    none: (photos: number) => `No location (${numberOf(photos)})`,
+    no_town: (photos: number) => `No town nearby (${numberOf(photos)})`,
+  },
+  photosFound: (count: number) => photosOf(count),
+  firstPage: "First page",
+  leftOut: (count: number, lack: Lack) =>
+    count === 1
+      ? `1 more photo fits, but has ${lackOf(lack)}.`
+      : `${numberOf(count)} more photos fit, but have ${lackOf(lack)}.`,
+  showLeftOut: (lack: Lack) => `Show photos with ${lackOf(lack)}`,
+  nothingFound: "No photos fit this search.",
+  libraryEmpty: "There are no photos in your library yet.",
+  pageEmpty: "There are no more photos on this page.",
+  removeOne: "You can remove a condition:",
+  removeCondition: (condition: string, photos?: number) =>
+    `Remove “${condition}”` +
+    (photos === undefined ? "" : `: ${photosOf(photos)}`),
+  removeSeveral:
+    "Removing one condition is not enough. Remove several, or start a new search.",
+  conditions: {
+    with: (name: string) => `with ${name}`,
+    without: (name: string) => `without ${name}`,
+    from: (day: string) => `from ${day}`,
+    to: (day: string) => `until ${day}`,
+    days: (first: string, last: string) => `from ${first} to ${last}`,
+    place: (name: string) => `in ${name}`,
+    noDate: "no date",
+    noTown: { none: "no location", no_town: "no town nearby" },
+  },
+  thisTown: "this town",
+  townHasNoPhotos: "The town in this search has no photos any more.",
+  peopleGone: (count: number) =>
+    count === 1
+      ? "One of the people in this search is no longer in your library. They may have been deleted, or merged with someone else."
+      : `${numberOf(count)} of the people in this search are no longer in your library. They may have been deleted, or merged with others.`,
+  searchWithoutThem: "Search without them",
+  townGone: "The town in this search is no longer in the list of towns.",
+  searchWithoutTown: "Search without the town",
+  withAndWithout: (names: string[]) =>
+    `This search asks for photos that show ${listOf(names)}, and also for photos that do not. No photo can be both.`,
+  onlyWith: (names: string[]) => `Search for photos with ${listOf(names)}`,
+  onlyWithout: (names: string[]) =>
+    `Search for photos without ${listOf(names)}`,
+  datesReversed: "The first day of this search is after the last day.",
+  swapDates: "Swap the two days",
+  dateAndNoDate:
+    "This search asks for photos from certain days, and also for photos with no date. No photo can be both.",
+  onlyDates: "Search by the days",
+  onlyNoDate: "Search for photos with no date",
+  placeAndNoPlace:
+    "This search asks for photos from a certain place, and also for photos with no place. No photo can be both.",
+  onlyPlace: "Search by the place",
+  onlyNoPlace: "Search for photos with no place",
+  wrongPage: "This page of the search does not exist.",
+  tooManyPeople: "This search has too many people. Choose at most 50.",
+  notUnderstood: (parts: string[]) =>
+    `Face does not understand this part of the web address: ${listOf(parts)}.`,
+  searchWithoutPart: "Search without that part",
 
   folder: "Photo folder",
   folderNotConnected:

@@ -106,7 +106,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: search from a face in the library or a photo from outside it, on the server and in the web interface.
   - Done when: a test proves that the outside photo is not kept anywhere after the search.
 
-- [ ] **T19 Search screen**: `F1` `F2` `F4` `F5` `F6`
+- [x] **T19 Search screen**: `F1` `F2` `F4` `F5` `F6`
   - Needs: T07, T17
   - Build: choose people, dates and places, and show the results.
   - Done when: a search can be reopened from its web address, and empty results explain what to change.

@@ -6,6 +6,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PhotosPage } from "./pages/PhotosPage";
 import { QuestionsPage } from "./pages/QuestionsPage";
+import { SearchPage } from "./pages/SearchPage";
 import { SetupPage } from "./pages/SetupPage";
 import { Layout } from "./parts/Layout";
 import { Messages } from "./parts/Messages";
@@ -66,6 +67,10 @@ export function App() {
               <Route index element={null} />
               <Route path="photos/:photoId" element={null} />
             </Route>
+            <Route
+              path="search"
+              element={<SearchPage onLoggedOut={logOut} />}
+            />
             <Route
               path="folder"
               element={<FolderPage onLoggedOut={logOut} />}

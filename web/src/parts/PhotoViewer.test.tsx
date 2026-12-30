@@ -99,7 +99,7 @@ test("says what is not known", async () => {
   details = { ...photo, taken_at: null, place: null, files: [], faces: [] };
   open();
   await screen.findByRole("img", { name: text.photoWithoutDate });
-  screen.getByText(text.noDate);
+  screen.getByText(text.withoutDate);
   screen.getByText(text.noTownNearby);
   screen.getByText(text.noFile);
   screen.getByText(text.noFaces);

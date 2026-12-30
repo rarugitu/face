@@ -205,6 +205,15 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Postgres limited to two cores, also with outdated statistics. It needs no index of its own.
 
+**The search page** is at `/search`, with the same parts in its address as `GET /api/search`. It passes the address on as it is, without `limit`, so the server alone decides what a search means. `/search?with=7` shows the photos of person 7. `searchAddress.ts` reads and writes addresses.
+
+- **The form** holds a draft. Only the Search button changes the address. Each search is therefore one step for the Back button, and half a date is never searched.
+- **Results** stay until the next answer arrives. An answer that comes after a newer question is ignored. The number of photos is in one `status` area, which is read aloud once for each answer.
+- **Pages** have `after` in their address. The way back to newer pages is kept in the browser's history, because an address cannot tell it. Someone who opens the address of a later page gets a button to the first page instead.
+- **Nothing found.** The page lists the conditions, and how many photos there would be without each one. It asks the server for that, with one small search for each of the first 8 conditions.
+- **Refused searches** get a sentence and links that lead to a search that works, such as the same one without a person who is gone.
+- **People** who are hidden, unnamed or gone are not offered, but are shown when an address contains them, so that they can be removed.
+
 ## Changing people
 
 `people.py` holds what users can do with people, and `people_routes.py` its addresses. It stores what users say as answers, and leaves the guesses to `matching.py`. This is what makes every action outlive a new scan, a rebuild and other limits.
