@@ -375,6 +375,19 @@ def test_rows_that_do_not_fit_change_nothing_and_are_not_shown(
 # Side by side
 
 
+def test_the_next_backup_can_start_at_once(engine: Engine):
+    is_free = text(
+        "SELECT NOT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND objid = :lock"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
+    )
+    # Connected already, because connecting takes longer than Postgres needs to notice the end.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        for _ in range(20):
+            with backup.only_one(engine):
+                assert not connection.scalar(is_free, {"lock": backup.BACKUP_LOCK})
+            assert connection.scalar(is_free, {"lock": backup.BACKUP_LOCK})
+
+
 def test_only_one_backup_or_restore_runs_at_a_time(packed: bytes, engine: Engine, storage: Storage):
     with backup.only_one(engine):
         with pytest.raises(Refused, match="still running"):

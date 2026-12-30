@@ -177,7 +177,13 @@ def only_one(engine: Engine) -> Generator[None]:
         connection.detach()  # closed in the end, and that releases the lock
         if not connection.scalar(text(f"SELECT pg_try_advisory_lock({BACKUP_LOCK})")):
             raise Refused("Another backup or restore is still running.")
-        yield
+        try:
+            yield
+        finally:
+            # Postgres notices a closed connection only a moment later, and the next one may come
+            # before that.
+            with contextlib.suppress(SQLAlchemyError):
+                connection.execute(text(f"SELECT pg_advisory_unlock({BACKUP_LOCK})"))
 
 
 @contextmanager
