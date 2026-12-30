@@ -506,6 +506,30 @@ def test_a_photo_in_work_is_not_taken_by_another_scanner(
     assert list(library.jobs().values()) == [("done", 1, None)]
 
 
+def test_the_lock_on_a_job_is_free_as_soon_as_the_work_ends(
+    library: Library, recognizer: FakeRecognizer, monkeypatch: pytest.MonkeyPatch
+):
+    """Postgres notices a closed connection only a moment later. A photo that is tried again at once
+    would then look as if another scanner had it."""
+
+    def fail(image: Image.Image) -> list[FoundFace]:
+        raise RuntimeError
+
+    monkeypatch.setattr(recognizer, "find", fail)
+    monkeypatch.setattr(scan, "RETRY_AFTER", 0)
+    monkeypatch.setattr(scan, "MAX_ATTEMPTS", 1000)
+    library.upload(picture(RED))
+    photos = library.scanner()
+    held = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database ="
+    held += " (SELECT oid FROM pg_database WHERE datname = current_database())"
+    # Already open, because opening one takes long enough to hide the gap.
+    with library.engine.connect() as connection:
+        connection.execute(text(held))
+        for _ in range(50):
+            assert photos.scan_next()
+            assert connection.scalar(text(held)) == 0
+
+
 def test_the_website_can_change_things_during_slow_work(
     library: Library, recognizer: FakeRecognizer, monkeypatch: pytest.MonkeyPatch
 ):
@@ -680,11 +704,16 @@ def test_stopping_halfway_and_starting_again_repeats_and_loses_nothing(
     else:
         process.send_signal(signal.SIGKILL)
         assert process.wait(timeout=5) == -signal.SIGKILL
+        # It may have died between saving a preview and giving it its name. The next one deletes
+        # such a file, but only once it is so old that no other program can still be writing it.
+        for left in library.storage.incoming.iterdir():
+            os.utime(left, (0, 0))
 
     finished = library.ask("SELECT id, content_hash FROM photos ORDER BY id")
     faces = library.ask("SELECT id, photo_id FROM faces ORDER BY id")
     assert 3 <= len(finished) < len(COLORS), "stopped halfway"
-    assert library.stored() == [row for row in expected if row in library.stored()]
+    stored = library.stored()  # once, because the database may still be saving the last photo
+    assert stored == [row for row in expected if row in stored]
 
     process = program.start()
     wait_until(lambda: library.count("scan_jobs WHERE state = 'waiting'") == 0)

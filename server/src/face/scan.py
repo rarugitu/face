@@ -5,6 +5,7 @@ half a photo. Everything slow happens before that transaction, without holding a
 website could need. Afterwards it checks that the file is still the one it started with.
 """
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -29,7 +30,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from face import folder, photos, places, recognition
@@ -230,10 +231,16 @@ class PhotoScanner:
             # Only this connection holds the lock on the job. Not going back to the pool, it is
             # closed in the end, and that releases the lock. So does a crash.
             connection.detach()
-            job = self.take(connection)
-            if job is None:
-                return False
-            self.handle(job, self.recognizer)
+            try:
+                job = self.take(connection)
+                if job is None:
+                    return False
+                self.handle(job, self.recognizer)
+            finally:
+                # Postgres notices a closed connection only a moment later. Until then, the job
+                # would look as if another scanner had it.
+                with contextlib.suppress(SQLAlchemyError):
+                    connection.execute(select(func.pg_advisory_unlock_all()))
         return True
 
     # The waiting list
