@@ -42,12 +42,14 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | Command | What it does |
 |---|---|
 | `make up` | Starts the app at `http://127.0.0.1:8080` |
+| `make update` | Downloads newer base images with security updates, then does the same as `make up` |
 | `make stop` | Stops it and keeps its data |
 | `make logs` | Follows what it reports |
 | `make backup` | Saves the library to `~/face-backups`, or to `TO=…` |
 | `make restore FILE=…` | Restores a backup, after a question |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
 | `make check-server` | Checks one part. Also `check-web`, `check-prototype`, `check-app` and `check-backup`. |
+| `make check-updates` | Looks for known security problems in the packages. Needs the internet, so it is not part of `make check`. GitHub runs it every Monday. |
 | `make face-models` | Downloads the face models for the server tests. `make check-server` does this too. |
 | `make format` | Formats all code |
 
@@ -65,6 +67,7 @@ cd web && pnpm vitest run src/App.test.tsx
 - `make check-app` downloads two test browsers the first time. On Linux they also need system libraries: run `pnpm exec playwright install-deps chromium-headless-shell webkit` in `web/`.
 - On Linux, do not run `make check-app` and `make check-backup` at the same time. Chromium stops loading a page when Docker adds a network.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
+- When `make check-updates` fails, update the package. Only a problem that cannot affect Face, or that nobody can fix yet, goes into `deploy/known-problems.toml`, with the reason and an end date.
 - The model comparison tool is explained in `prototype/README.md`.
 - In a sandbox that shares its folder with a Mac, set `UV_PROJECT_ENVIRONMENT=.venv-sandbox`, so the two do not overwrite each other's Python packages.
 

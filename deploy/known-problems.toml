@@ -1,0 +1,24 @@
+# Known security problems that "make check-updates" does not report. Only for problems that cannot
+# affect Face, or that nobody can fix yet. Say why, and look again when "until" has passed: from
+# the day after it, the check fails again. Three months is a good time.
+
+[[problem]]
+id = "CVE-2026-137940"
+package = "pillow"
+until = 2027-03-31
+reason = """Needs ImageMath and a TIFF file. Face does not use ImageMath, and photos.py opens no TIFF. \
+On 2026-12-30 there was no fixed version."""
+
+[[problem]]
+id = "OSV-2020-2308"
+package = "libheif"
+until = 2027-03-31
+reason = """An automatic report from 2020 that nobody closed, so it counts for every version. \
+The place it names is in libde265, which has got many checks for such files since then."""
+
+[[problem]]
+id = "OSV-2023-1129"
+package = "libheif"
+until = 2027-03-31
+reason = """An automatic report from 2023 that nobody closed, so it counts for every version. \
+The code it names was written anew in July 2024 (libheif pull request 1226)."""

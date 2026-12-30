@@ -25,7 +25,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | Python | 3.14, managed with `uv` |
 | API | FastAPI |
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
-| Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. |
+| Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. `make check-updates` says when they have a known security problem. |
 | Face models | YuNet to find faces, and SFace to tell people apart. See `docs/prototype-results.md`. Both run in OpenCV (`opencv-python-headless`), without ONNX Runtime: the vectors are the same, and it is faster and one library less. |
 | Web interface | React with React Router, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
@@ -54,6 +54,8 @@ web/             TypeScript web interface
 deploy/
   Dockerfile     one image for the server and scanner
   compose.yaml   version 1
+  check-updates.py     looks for known security problems, for "make check-updates"
+  known-problems.toml  the ones it leaves out, with reasons and end dates
   smoke-test.sh  starts a separate copy of the app and checks it
   watch-network.py  names what the containers of that copy try to reach outside
   backup.sh      backs up and restores, for "make backup" and "make restore"
@@ -474,6 +476,13 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
   - The memory limits, 4 GB for each part of the app and 2 GB for Postgres, stop a part that has gone wrong from taking everything. They reserve nothing, so they may be larger than the memory that Docker has. The largest photos need about 2.2 GB. If the server reaches its limit, the process with an example photo is stopped first, and the website goes on.
   - Docker keeps at most 30 MB of logs for each container.
 - Logs never contain passwords, people's names, file names, searches or image data. The server writes one line for each request: the method, the form of the address, such as `/api/photos/{photo_id}`, and the status. Successful health checks are left out. Of an error, `logs.py` shows only its kind and its place in the code, because its text can contain anything. Uvicorn's own log of requests is off. Names are still never part of a web address, and `database.py` keeps values out of database errors.
+
+## Updates
+
+**Security updates** come in two ways:
+
+- **Packages** have fixed versions in the lock files, and libheif and libde265 a fixed commit in the Dockerfile. `check-updates.py` asks osv.dev about all of them, and sends only their names and versions. It needs no account. GitHub runs it every Monday (`updates.yaml`), and it fails when there is a known problem. It also asks about old versions with known problems, so a check that finds nothing there fails too.
+- **Python, Debian and Postgres** come from the base images, which are not covered by that check. `make update` downloads the newest ones and builds the app again. `make up` never does, so it works without internet. For that, it downloads missing base images by name once. Docker would otherwise ask the internet about them for every build, even if nothing has changed.
 
 ## Testing
 

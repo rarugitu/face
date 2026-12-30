@@ -1,13 +1,23 @@
 COMPOSE = docker compose --file deploy/compose.yaml
+# The images that deploy/Dockerfile starts from. Docker asks the internet about them for every build,
+# unless they were downloaded by name. So "up" does that once, and then works without internet.
+BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dockerfile | sort -u)
 
-.PHONY: help up stop logs backup restore check check-server check-web check-prototype \
-	check-app check-backup face-models install-web format
+.PHONY: help up update stop logs backup restore check check-server check-web check-prototype \
+	check-app check-backup check-updates face-models install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 up: deploy/.env ## Start the app at http://127.0.0.1:8080
+	@for image in $(BASE_IMAGES); do \
+		docker image inspect $$image >/dev/null 2>&1 || docker pull $$image || exit; done
 	$(COMPOSE) up --build --detach --wait
+
+update: deploy/.env ## Get security updates for Python, Debian and Postgres, then do the same as "up"
+	@for image in $(BASE_IMAGES); do docker pull $$image || exit; done
+	$(COMPOSE) pull database
+	@$(MAKE) --no-print-directory up
 
 stop: ## Stop the app and keep its data
 	$(COMPOSE) stop
@@ -48,6 +58,10 @@ check-app: install-web ## Start a separate copy of the whole app and use it in t
 
 check-backup: ## Back up and restore separate copies of the app (needs Docker)
 	./deploy/backup-test.sh
+
+# Not part of "check", because it needs the internet, and can fail without any change here.
+check-updates: ## Look for known security problems in the packages that Face uses
+	uv run --no-project --python 3.14 deploy/check-updates.py
 
 format: install-web ## Format all code
 	cd server && uv run ruff check --fix . && uv run ruff format .

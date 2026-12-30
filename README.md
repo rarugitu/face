@@ -81,10 +81,12 @@ The previews and faces are there even before the folder is connected. Do not del
 ```sh
 make backup
 git pull
-make up
+make update
 ```
 
-`make up` also updates the database. It keeps everything, or stops without changing anything.
+This also updates the database. It keeps everything, or stops without changing anything.
+
+**Do this about once a month, also when Face itself has not changed.** `make update` downloads the newest Python, Debian and Postgres, which often contain security updates, and builds Face with them. `make up` never does that. It uses what is on your computer already, so it also works without internet.
 
 To go back, get the old version of Face again and restore the backup you made before the update. A backup from an older version works in a newer one, but not the other way round.
 
