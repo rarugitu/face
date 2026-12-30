@@ -18,6 +18,7 @@ from test_uploads import count, picture, run, scan, stored_files, upload
 from face import backup
 from face.app import create_app
 from face.backup import LEFT_OUT, Refused
+from face.scanner import tidy
 from face.storage import Storage
 from face.update_database import update
 
@@ -240,6 +241,29 @@ def test_a_library_is_replaced_only_on_request(
 
     restore(engine, storage, packed, replace=True)
     assert (kept(engine), files(storage)) == expected
+
+
+def test_the_old_uploads_go_even_if_the_restore_is_killed_at_the_end(
+    packed: bytes,
+    owner: TestClient,
+    engine: Engine,
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    expected = files(storage)
+    owner.delete("/api/uploads/1")
+    upload(owner, picture("blue"), "later.jpg")
+
+    def die(*_: object) -> None:
+        raise SystemExit
+
+    monkeypatch.setattr(backup, "remove_unused", die)
+    with pytest.raises(SystemExit):
+        restore(engine, storage, packed, replace=True)
+    monkeypatch.undo()
+    assert len(files(storage)) == len(expected) + 1
+    tidy(engine, storage)
+    assert files(storage) == expected
 
 
 def test_uploads_without_a_database_count_as_a_library(

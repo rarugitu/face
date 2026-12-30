@@ -70,6 +70,36 @@ def test_matching_that_fails_does_not_stop_the_scanner(
     assert "Anna" not in caplog.text
 
 
+def test_tidies_up_from_time_to_time(
+    engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    settings = settings_for(engine.url.render_as_string(hide_password=False)).model_copy(
+        update={"storage_dir": tmp_path, "models_dir": tmp_path}
+    )
+    monkeypatch.setattr(scanner, "SECONDS_BETWEEN_ROUNDS", 0.02)
+    monkeypatch.setattr(scanner, "SECONDS_BETWEEN_TIDYING", 0)
+    times: list[float] = []
+    enough, stop = threading.Event(), threading.Event()
+
+    def fail(*_: object) -> None:
+        times.append(time.monotonic())
+        if len(times) >= 3:
+            enough.set()
+        raise PermissionError
+
+    monkeypatch.setattr(scanner, "finish_deletions", fail)
+    left = tmp_path / "backup"
+    left.mkdir()
+    thread = threading.Thread(target=scanner.run, args=(settings, stop))
+    thread.start()
+    try:
+        assert enough.wait(timeout=20)
+    finally:
+        stop.set()
+        thread.join(timeout=20)
+    assert not left.exists(), "one failure does not keep the other steps from working"
+
+
 def test_not_healthy_before_starting_or_after_hanging(heartbeat: Path):
     assert not scanner.is_healthy()
     heartbeat.touch()

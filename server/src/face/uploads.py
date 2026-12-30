@@ -3,6 +3,7 @@
 import contextlib
 import errno
 import hashlib
+import logging
 import threading
 import time
 import uuid
@@ -29,7 +30,17 @@ from face.library import (
 from face.login import CurrentLogin, only_owner
 from face.photos import SkippedPhoto, SkipReason
 from face.storage import Storage, safe_name
-from face.tables import JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
+from face.tables import (
+    JobState,
+    Photo,
+    PhotoFile,
+    ScanJob,
+    Source,
+    SourceKind,
+    UnfinishedDeletion,
+)
+
+log = logging.getLogger("face.uploads")
 
 UPLOADS = "uploads"  # the name of the source
 LONGEST_LIST = 1000
@@ -114,14 +125,20 @@ def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: byt
         )
         # Before the end of the transaction, so that the database never lists a file without one.
         target = storage.upload(path)
-        storage.delete_upload(path)  # left behind by a crash, because the database has no such file
+        # Left behind by a crash or an unfinished deletion, because the database has no such file.
+        storage.delete_upload(digest)
+        session.execute(delete(UnfinishedDeletion).where(UnfinishedDeletion.content_hash == digest))
         target.parent.mkdir(parents=True)
         arrived.replace(target)
     return Uploaded(id=file_id, already_there=False)
 
 
-def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool:
-    """Deletes an upload. Its photo goes too, unless the connected folder also holds it."""
+def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool | None:
+    """Deletes an upload. Its photo goes too, unless the connected folder also holds it.
+
+    None when there is no such upload. False when the file itself could not be deleted yet, and the
+    scanner has to do it later.
+    """
     with Session(engine) as session, session.begin():
         wait_for_other_changes(session)
         file = session.execute(
@@ -133,19 +150,49 @@ def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool:
             .returning(PhotoFile.path, PhotoFile.photo_id)
         ).one_or_none()
         if file is None:
-            return False
+            return None
         if file.photo_id:
             remove_gone_photos(session, [file.photo_id])
-    # Only now, so that a failed transaction loses nothing. The same photo may have been uploaded
-    # again since then, and that one must stay.
-    digest = PurePosixPath(file.path).parts[0]
+        digest = bytes.fromhex(PurePosixPath(file.path).parts[0])
+        note_deletions(session, [digest])
+    # Only now, so that a failed transaction loses nothing.
+    finished = finish_deletion(engine, storage, digest)
+    if not finished:
+        log.warning("An upload cannot be deleted now")
+    # Even without a photo, because a scanner that was killed can leave a preview behind.
+    delete_needless_previews(engine, storage, [digest])
+    return finished
+
+
+def note_deletions(session: Session, digests: list[bytes]) -> None:
+    """From the end of this transaction on, the files of these uploads have to go."""
+    for digest in digests:
+        session.execute(
+            insert(UnfinishedDeletion).values(content_hash=digest).on_conflict_do_nothing()
+        )
+
+
+def finish_deletion(engine: Engine, storage: Storage, digest: bytes) -> bool:
+    """False when the file cannot be deleted now."""
     with Session(engine) as session, session.begin():
         wait_for_other_changes(session)
-        if find_upload(session, digest) is None:
-            storage.delete_upload(file.path)
-    # Even without a photo, because a scanner that was killed can leave a preview behind.
-    delete_needless_previews(engine, storage, [bytes.fromhex(digest)])
+        # The same photo may have been uploaded again since then, and that one must stay.
+        if find_upload(session, digest.hex()) is None:
+            try:
+                storage.delete_upload(digest)
+            except OSError:
+                return False
+        session.execute(delete(UnfinishedDeletion).where(UnfinishedDeletion.content_hash == digest))
     return True
+
+
+def finish_deletions(engine: Engine, storage: Storage) -> None:
+    """For the scanner: deletes what a crash or a disk that refused has left."""
+    with Session(engine) as session:
+        waiting = list(session.scalars(select(UnfinishedDeletion.content_hash)))
+    failed = sum(not finish_deletion(engine, storage, digest) for digest in waiting)
+    if failed:
+        log.warning("Uploads that cannot be deleted now: %d", failed)
 
 
 def clear_incoming(storage: Storage) -> None:
@@ -224,9 +271,12 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         return result
 
     @router.delete("/{file_id}", status_code=204)
-    def delete_one(file_id: Id, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+    def delete_one(file_id: Id, login: CurrentLogin, response: Response) -> None:  # pyright: ignore[reportUnusedFunction]
         only_owner(login)
-        if storage is None or not delete_upload(engine, storage, file_id):
+        finished = delete_upload(engine, storage, file_id) if storage else None
+        if finished is None:
             raise HTTPException(404, "no such upload")
+        if not finished:
+            response.status_code = 202  # out of the library, but its file is still on the disk
 
     return router

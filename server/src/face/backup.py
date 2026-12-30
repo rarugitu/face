@@ -36,7 +36,7 @@ import psycopg
 from alembic.script import ScriptDirectory
 from psycopg import sql
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import Connection, Engine, inspect, text
+from sqlalchemy import Connection, Engine, insert, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ from face import database
 from face.database import wait_for_other_changes
 from face.settings import Settings
 from face.storage import Storage
+from face.tables import UnfinishedDeletion
 from face.update_database import alembic_config, apply
 
 log = logging.getLogger("face.backup")
@@ -55,7 +56,8 @@ MAX_JSON = 200 * BLOCK
 BACKUP_LOCK = 7_302  # any fixed number that differs from folder.CHECK_LOCK
 
 # Everyone logs in again after a restore. Otherwise it would bring back logins that were ended.
-LEFT_OUT = {"alembic_version", "sessions", "failed_logins"}
+# Unfinished deletions are about the disk of one computer.
+LEFT_OUT = {"alembic_version", "sessions", "failed_logins", "unfinished_deletions"}
 
 NAMES = re.compile(
     r"database/[a-z0-9_]+\.gz"
@@ -479,6 +481,18 @@ def place_files(storage: Storage, contents: Contents, folder: Path, placed: list
     os.sync()
 
 
+def note_old_uploads(connection: Connection, storage: Storage) -> None:
+    """Together with the old library, its uploads have to go, even if a crash comes next."""
+    needed = {file.parent for file in files_in_use(connection, storage)}
+    old = [
+        {"content_hash": bytes.fromhex(folder.name)}
+        for folder in storage.uploads.glob("*")
+        if folder not in needed and re.fullmatch("[0-9a-f]{64}", folder.name)
+    ]
+    if old:
+        connection.execute(insert(UnfinishedDeletion), old)
+
+
 def remove_unused(engine: Engine, storage: Storage, files: list[Path]) -> None:
     """Deletes those files that the database does not know."""
     with engine.connect() as connection:
@@ -506,6 +520,7 @@ def restore(
             with engine.begin() as connection:
                 fill_database(connection, about, contents, folder)
                 place_files(storage, contents, folder, placed)
+                note_old_uploads(connection, storage)
         except BaseException:
             # The database says which library it holds, even if the connection broke at the end.
             # If it does not answer, unused files stay. That is better than deleting too much.

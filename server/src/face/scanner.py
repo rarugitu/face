@@ -20,11 +20,12 @@ from face.backup import forget_interrupted
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
 from face.storage import Storage
-from face.uploads import clear_incoming
+from face.uploads import clear_incoming, finish_deletions
 
 log = logging.getLogger("face.scanner")
 
 SECONDS_BETWEEN_ROUNDS = 2
+SECONDS_BETWEEN_TIDYING = 10 * 60
 # Touched on every round, so that a scanner that hangs can be noticed and restarted.
 HEARTBEAT = Path(tempfile.gettempdir()) / "face-scanner-heartbeat"
 MAX_HEARTBEAT_AGE = 30
@@ -34,7 +35,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
     engine = database.connect(settings)
     was_reachable: bool | None = None
     connected = False
-    tidied = False
+    tidy_at = 0.0
 
     def keep_going() -> None:
         """Called often during long work, to show that it is not stuck."""
@@ -68,11 +69,9 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     photos.folder_was_checked()
             doing = "Scanning"
             if reachable and photos and storage:
-                if not tidied:
-                    tidied = True
-                    clear_incoming(storage)
-                    remove_leftovers(engine, storage)
-                    forget_interrupted(engine, storage)
+                if time.monotonic() >= tidy_at:
+                    tidy(engine, storage)
+                    tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
                 busy = photos.scan_next()
             # After every photo, so that groups appear while the scan is still running (S5).
             doing = "Matching"
@@ -87,6 +86,21 @@ def run(settings: Settings, stop: threading.Event) -> None:
             stop.wait(SECONDS_BETWEEN_ROUNDS)
     engine.dispose()
     log.info("Stopped")
+
+
+def tidy(engine: Engine, storage: Storage) -> None:
+    """Deletes files that nobody needs any more. One that refuses does not keep the others."""
+    steps: list[Callable[[], None]] = [
+        lambda: finish_deletions(engine, storage),
+        lambda: remove_leftovers(engine, storage),
+        lambda: forget_interrupted(engine, storage),
+        lambda: clear_incoming(storage),
+    ]
+    for step in steps:
+        try:
+            step()
+        except (SQLAlchemyError, OSError) as error:
+            log.warning("Tidying up failed: %s", type(error).__name__)
 
 
 def match_faces(engine: Engine, keep_going: Callable[[], None]) -> bool:

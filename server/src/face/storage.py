@@ -1,8 +1,12 @@
 """The app's own files: uploaded originals and previews. The connected folder is not part of it."""
 
+import contextlib
+import logging
 import re
 import shutil
 from pathlib import Path
+
+log = logging.getLogger("face.storage")
 
 
 class Storage:
@@ -23,12 +27,21 @@ class Storage:
         name = content_hash.hex()
         return self.previews / name[:2] / f"{name}.jpg"
 
-    def delete_upload(self, path: str) -> None:
-        shutil.rmtree(self.upload(path).parent, ignore_errors=True)
+    def delete_upload(self, content_hash: bytes) -> None:
+        """Raises OSError when the file is still there afterwards."""
+        with contextlib.suppress(FileNotFoundError):
+            shutil.rmtree(self.uploads / content_hash.hex())
 
     def delete_previews(self, content_hashes: list[bytes]) -> None:
+        """Leaves what cannot be deleted now to the scanner, which looks for it again and again."""
+        failed = 0
         for content_hash in content_hashes:
-            self.preview(content_hash).unlink(missing_ok=True)
+            try:
+                self.preview(content_hash).unlink(missing_ok=True)
+            except OSError:
+                failed += 1
+        if failed:
+            log.warning("Previews that cannot be deleted now: %d", failed)
 
 
 def safe_name(name: str) -> str:

@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import io
 import os
@@ -11,8 +12,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import Engine, text
 
-from face import photos
+from face import photos, uploads
 from face.app import create_app
+from face.scanner import tidy
 from face.storage import Storage, safe_name
 
 
@@ -34,6 +36,20 @@ def owner(engine: Engine, storage: Storage) -> TestClient:
     client = TestClient(app)
     client.post("/api/setup", json={"name": "Owner", "password": "a long password"})
     return client
+
+
+@pytest.fixture
+def disk_refuses(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Nothing below uploads/ and previews/ can be deleted, until `undo` is called."""
+    real = os.unlink
+
+    def refuse(path: object, *, dir_fd: int | None = None) -> None:
+        if "incoming" not in str(path):
+            raise PermissionError(errno.EACCES, "refused", str(path))
+        real(str(path), dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", refuse)
+    return monkeypatch
 
 
 def upload(client: TestClient, data: bytes, name: str = "a.jpg"):
@@ -215,6 +231,71 @@ def test_deleting_before_the_scan(owner: TestClient, storage: Storage, engine: E
     file_id = upload(owner, picture()).json()["id"]
     assert owner.delete(f"/api/uploads/{file_id}").status_code == 204
     assert (stored_files(storage), count(engine, "scan_jobs")) == ([], 0)
+
+
+def test_a_file_that_cannot_be_deleted_is_not_forgotten(
+    owner: TestClient, storage: Storage, engine: Engine, disk_refuses: pytest.MonkeyPatch
+):
+    file_id = upload(owner, picture()).json()["id"]
+    scan(engine, storage, picture())
+    assert owner.delete(f"/api/uploads/{file_id}").status_code == 202, "not finished"
+    assert owner.get("/api/uploads").json()["count"] == count(engine, "photos") == 0
+    tidy(engine, storage)
+    assert len(stored_files(storage)) == 2, "the disk still refuses"
+    disk_refuses.undo()
+    tidy(engine, storage)
+    assert (stored_files(storage), count(engine, "unfinished_deletions")) == ([], 0)
+
+
+def test_a_server_that_dies_while_deleting_forgets_nothing(
+    owner: TestClient, storage: Storage, engine: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    class Killed(BaseException):
+        pass
+
+    def die(*_: object) -> None:
+        raise Killed
+
+    file_id = upload(owner, picture()).json()["id"]
+    scan(engine, storage, picture())
+    monkeypatch.setattr(uploads, "finish_deletion", die)
+    with pytest.raises(Killed):
+        uploads.delete_upload(engine, storage, file_id)
+    monkeypatch.undo()
+    assert count(engine, "photo_files") == 0
+    assert len(stored_files(storage)) == 2
+    tidy(engine, storage)
+    assert (stored_files(storage), count(engine, "unfinished_deletions")) == ([], 0)
+
+
+def test_uploading_again_wins_over_an_unfinished_deletion(
+    owner: TestClient, storage: Storage, engine: Engine, disk_refuses: pytest.MonkeyPatch
+):
+    file_id = upload(owner, picture(), "old.jpg").json()["id"]
+    assert owner.delete(f"/api/uploads/{file_id}").status_code == 202
+    with pytest.raises(PermissionError):
+        upload(owner, picture(), "new.jpg")
+    assert owner.get("/api/uploads").json()["count"] == 0, "not without its file"
+    assert count(engine, "unfinished_deletions") == 1
+
+    disk_refuses.undo()
+    assert upload(owner, picture(), "new.jpg").status_code == 201
+    tidy(engine, storage)
+    # As if the scanner had read its list just before the upload.
+    assert uploads.finish_deletion(engine, storage, hashlib.sha256(picture()).digest())
+    path = f"{hashlib.sha256(picture()).hexdigest()}/new.jpg"
+    assert stored_files(storage) == [f"uploads/{path}"]
+    assert storage.upload(path).read_bytes() == picture()
+
+
+def test_uploads_that_the_database_does_not_know_are_kept(
+    owner: TestClient, storage: Storage, engine: Engine
+):
+    """Otherwise a lost database would also cost the uploads."""
+    upload(owner, picture())
+    run(engine, "DELETE FROM photo_files")
+    tidy(engine, storage)
+    assert len(stored_files(storage)) == 1
 
 
 def test_a_photo_that_is_also_in_the_folder_stays(

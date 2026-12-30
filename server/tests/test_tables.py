@@ -66,6 +66,7 @@ def test_deleting_a_person_keeps_the_photos_and_faces(library: Connection):
         "INSERT INTO photos (content_hash, width, height) VALUES ('short', 1, 1)",
         "UPDATE photos SET latitude = 50 WHERE id = 2",
         "UPDATE photos SET latitude = 91 WHERE id = 1",
+        "INSERT INTO unfinished_deletions (content_hash) VALUES ('short')",
         "INSERT INTO photo_files (source_id, path, size, modified_ns)"
         " VALUES (1, 'summer/one.jpg', 1, 1)",
         'UPDATE faces SET "right" = 1.2 WHERE id = 1',

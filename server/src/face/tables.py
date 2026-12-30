@@ -205,6 +205,22 @@ class PhotoFile(Table):
     missing_since: Mapped[datetime | None]
 
 
+class UnfinishedDeletion(Table):
+    """The file of an upload that is no longer in the library, but may still be on the disk.
+
+    Written together with the deletion itself, so that a crash or a disk that refuses cannot make
+    anyone forget the file. If the photo is in the library again, this means nothing.
+    """
+
+    __tablename__ = "unfinished_deletions"
+    __table_args__ = (
+        CheckConstraint("octet_length(content_hash) = 32", name="content_hash_is_sha256"),
+    )
+
+    content_hash: Mapped[bytes] = mapped_column(primary_key=True)
+    asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class Face(Table):
     """Positions are fractions of the upright photo, from 0 to 1."""
 
