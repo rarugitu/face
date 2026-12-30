@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { text } from "./text/en";
@@ -92,6 +92,19 @@ test("opens the photos after logging in", async () => {
   expect(
     await screen.findByRole("heading", { name: text.photos }),
   ).toBeInTheDocument();
+});
+
+test("credits GeoNames, as its licence asks", async () => {
+  serverAnswers({ "/api/session": session(false, owner) });
+  render(<App />);
+  const footer = within(await screen.findByRole("contentinfo"));
+  expect(footer.getByRole("link", { name: text.geoNames })).toHaveAttribute(
+    "href",
+    "https://www.geonames.org/",
+  );
+  expect(
+    footer.getByRole("link", { name: text.placeNamesLicence }),
+  ).toHaveAttribute("href", "https://creativecommons.org/licenses/by/4.0/");
 });
 
 test("returns to the login page when the login has ended", async () => {

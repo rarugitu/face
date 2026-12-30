@@ -6,6 +6,9 @@ export const text = {
   cancel: "Cancel",
   skipToContent: "Skip to content",
   mainMenu: "Main menu",
+  placeNamesFrom: "Place names: shortened list from",
+  geoNames: "GeoNames",
+  placeNamesLicence: "CC BY 4.0",
   pageTitle: (page: string) => `${page} – Face`,
 
   serverProblem:

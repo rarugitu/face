@@ -62,7 +62,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: upload and delete, on the server and in the web interface, with size and content checks.
   - Done when: deleting an upload also removes its preview and face data.
 
-- [ ] **T11 Place names**: part of `F5`
+- [x] **T11 Place names**: part of `F5`
   - Needs: T05
   - Build: load the GeoNames list and turn coordinates into a town and country. Credit GeoNames in the interface.
   - Done when: lookups work without a network connection, and a photo at sea gets no town.

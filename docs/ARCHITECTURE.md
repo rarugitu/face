@@ -41,6 +41,8 @@ server/          Python project: API, scanner, shared code
   src/face/
     tables.py    the database tables
     migrations/  database changes, inside the package so that the image contains them
+    geonames/    the list of towns, with its licence
+  tools/         scripts for developers, not part of the app
   tests/
     samples/     made-up data for each database version
 web/             TypeScript web interface
@@ -77,7 +79,7 @@ The details are in `server/src/face/tables.py`.
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
 | `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts. This is the record that must survive everything. |
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
-| `places` | Town, country, coordinates | Loaded from GeoNames. |
+| `places` | Town, country code, coordinates, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
 
 **Rules**
 
@@ -113,6 +115,15 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - An upload is saved in `incoming/` first, and moved only after `photos.py` could open it. The size limits are the same as for scanning.
 - Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
 - Only the owner can delete.
+
+## Place names
+
+- `find_place` in `places.py` gives the nearest town within 30 km, or none. The limit is wide enough for national parks. A photo close to the coast gets the nearest town on land, and one further out at sea gets none.
+- The list is `cities500` from GeoNames: towns with more than 500 people, and the seats of small regions. A shortened copy is in the repo, because GeoNames changes its files daily and keeps no old versions. `server/tools/shorten_geonames.py` makes it and explains how to renew it.
+- GeoNames lists many districts without naming their city. The script works that out from the city's population, so a photo in Montmartre belongs to Paris. This can also join a small town to a large city right next to it.
+- `face-update-database` loads the list after the database changes. If the list has changed, it looks up all photos again, so no photo keeps a town that is no longer listed.
+- The database holds country codes. The browser can turn them into names with `Intl.DisplayNames`, without a list of our own.
+- GeoNames must be credited (CC BY 4.0). The bottom of every page does that after logging in.
 
 ## Matching
 

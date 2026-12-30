@@ -143,15 +143,17 @@ class Source(Table):
 
 
 class Place(Table):
-    """A town from GeoNames, with the number GeoNames gave it."""
+    """A town from GeoNames, with the number GeoNames gave it. `places.py` loads them."""
 
     __tablename__ = "places"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     name: Mapped[str]
     country_code: Mapped[str]
-    latitude: Mapped[float]
+    latitude: Mapped[float] = mapped_column(index=True)
     longitude: Mapped[float]
+    # Only for districts. Photos taken there belong to the city.
+    city_id: Mapped[int | None] = mapped_column(ForeignKey("places.id"), index=True)
 
 
 class Photo(Table):

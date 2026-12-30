@@ -97,3 +97,17 @@ def test_a_failed_update_changes_nothing(empty_database: Engine, monkeypatch: py
     with pytest.raises(ProgrammingError):
         update(empty_database)
     assert shape(empty_database) == []
+
+
+def test_the_update_step_also_loads_the_list_of_towns(
+    empty_database: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    def connect(_settings: object) -> Engine:
+        return empty_database
+
+    monkeypatch.setenv("FACE_DATABASE_URL", "postgresql+psycopg://unused")
+    monkeypatch.setattr("sys.argv", ["face-update-database"])
+    monkeypatch.setattr(update_database.database, "connect", connect)
+    update_database.main()
+    with empty_database.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM places")).scalar_one() > 200_000

@@ -1,6 +1,6 @@
-"""Applies database changes. Runs before a new version of the app starts.
+"""Applies database changes and loads the list of towns. Runs before a new version starts.
 
-All changes are applied in one transaction: either all of them succeed, or nothing changes.
+All database changes are applied in one transaction: either all of them succeed, or nothing changes.
 There is no way back to an older version, except restoring a backup.
 """
 
@@ -11,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine
 
-from face import database
+from face import database, places
 from face.settings import Settings
 
 
@@ -50,3 +50,5 @@ def main() -> None:
     update(engine)
     if arguments.draft:
         draft(engine, *arguments.draft)
+    else:
+        places.load(engine)

@@ -53,6 +53,19 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
       <main id="content" tabIndex={-1}>
         <Outlet />
       </main>
+      <footer>
+        {text.placeNamesFrom}{" "}
+        <a href="https://www.geonames.org/" rel="noreferrer">
+          {text.geoNames}
+        </a>
+        {", "}
+        <a
+          href="https://creativecommons.org/licenses/by/4.0/"
+          rel="license noreferrer"
+        >
+          {text.placeNamesLicence}
+        </a>
+      </footer>
       {changingPassword && (
         <ChangePassword
           onClose={() => {

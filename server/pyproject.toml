@@ -39,9 +39,11 @@ select = ["B", "E", "F", "I", "N", "PTH", "RUF", "S", "SIM", "UP"]
 "tests/**" = ["S"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "tools"]
+extraPaths = ["src", "tools"]
 exclude = ["src/face/migrations/versions"] # mostly generated, and tested against a real database
 typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tools"]
