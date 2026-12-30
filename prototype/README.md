@@ -5,11 +5,18 @@ Compares two face models, SFace and AuraFace, on real photos, to choose one for 
 ## Before you start
 
 - Install [uv](https://docs.astral.sh/uv/), for example with `brew install uv`.
-- Copy 100 to 200 photos into a folder **outside this repo**. Include several people with at least 10 photos each, some group photos, poor light, and the same children at different ages.
+- Make a folder **outside this repo**, such as `~/face-photos`, and copy 100 to 200 photos into it. Include several people with at least 10 photos each, some group photos, poor light, and the same children at different ages.
 
 ## Steps
 
-Run these in the `prototype` folder. `~/face-photos` and `~/face-work` are examples.
+The tool uses two folders. The names are examples, and `~` means your home folder:
+
+| Folder | Who makes it | What is in it |
+|---|---|---|
+| `~/face-photos` | You | Your photos. No need to sort them. The tool only reads them. |
+| `~/face-work` | The tool, in step 2 | Small pictures of the faces it found. **You sort these**, in step 3. |
+
+Run these commands in the `prototype` folder of this repo.
 
 1. **Download the models** (about 300 MB, once):
 
@@ -17,7 +24,7 @@ Run these in the `prototype` folder. `~/face-photos` and `~/face-work` are examp
    uv run face-compare get-models
    ```
 
-2. **Find the faces:**
+2. **Find the faces** in your photos. This makes `~/face-work`:
 
    ```sh
    uv run face-compare find ~/face-photos ~/face-work
@@ -42,7 +49,9 @@ Run these in the `prototype` folder. `~/face-photos` and `~/face-work` are examp
 
    The result is also saved as `~/face-work/results.md`. It is safe to share.
 
-Afterwards you can delete `~/face-work`. It contains pictures of faces.
+To start again, delete `~/face-work` first. That also deletes your sorting.
+
+Afterwards you can delete `~/face-work`. It contains pictures of faces. If `~/face-photos` holds only copies, you can delete that too.
 
 ## Reading the result
 
