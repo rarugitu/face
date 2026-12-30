@@ -7,9 +7,10 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo"
   },
-  "include": ["*.config.ts", "*.test.ts", "journeys", "src/text"]
+  "include": ["*.config.ts", "licences.ts", "*.test.ts", "journeys", "src/text"]
 }

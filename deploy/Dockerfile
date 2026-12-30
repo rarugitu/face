@@ -48,10 +48,19 @@ COPY server/pyproject.toml server/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY server/src ./src
 RUN uv sync --locked --no-dev --no-editable
+# Every package has to bring its licence, because we may not pass it on without. The one for the web
+# interface is in web/licences.ts.
+RUN .venv/bin/python -c "\
+from importlib.metadata import distributions; \
+missing = [d.name for d in distributions() if not any( \
+    file.name.lower().startswith(('licen', 'copying')) for file in d.files or [])]; \
+raise SystemExit(f'No licence text found for {missing}' if missing else 0)"
 
 FROM python:3.14-slim-trixie
 RUN useradd --system --uid 10001 face && install --directory --owner=face /storage
 COPY --from=heic /usr/local/lib/libde265.so.0 /usr/local/lib/libheif.so.1 /usr/local/lib/
+COPY --from=heic /build/libde265/COPYING /usr/local/share/licenses/libde265/
+COPY --from=heic /build/libheif/COPYING /usr/local/share/licenses/libheif/
 RUN ldconfig
 COPY --from=server /app/.venv /app/.venv
 COPY --from=web /web/dist /app/web

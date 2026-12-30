@@ -28,6 +28,7 @@ export const text = {
   placeNamesFrom: "Place names: shortened list from",
   geoNames: "GeoNames",
   placeNamesLicence: "CC BY 4.0",
+  softwareLicences: "Licences of the software in these pages",
   pageTitle: (page: string) => `${page} – Face`,
 
   serverProblem:

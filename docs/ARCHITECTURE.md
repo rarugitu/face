@@ -477,12 +477,18 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
   - Docker keeps at most 30 MB of logs for each container.
 - Logs never contain passwords, people's names, file names, searches or image data. The server writes one line for each request: the method, the form of the address, such as `/api/photos/{photo_id}`, and the status. Successful health checks are left out. Of an error, `logs.py` shows only its kind and its place in the code, because its text can contain anything. Uvicorn's own log of requests is off. Names are still never part of a web address, and `database.py` keeps values out of database errors.
 
-## Updates
+## Updates and licences
 
 **Security updates** come in two ways:
 
 - **Packages** have fixed versions in the lock files, and libheif and libde265 a fixed commit in the Dockerfile. `check-updates.py` asks osv.dev about all of them, and sends only their names and versions. It needs no account. GitHub runs it every Monday (`updates.yaml`), and it fails when there is a known problem. It also asks about old versions with known problems, so a check that finds nothing there fails too.
 - **Python, Debian and Postgres** come from the base images, which are not covered by that check. `make update` downloads the newest ones and builds the app again. `make up` never does, so it works without internet. For that, it downloads missing base images by name once. Docker would otherwise ask the internet about them for every build, even if nothing has changed.
+
+**Licences.** What we pass on has to come with its licences.
+
+- The build lists the packages that really end up in the web interface, with their licence texts, in `licences.txt`. The bottom of every page links to it.
+- The Python packages, the face models and the list of towns bring theirs. Those of libheif and libde265 are in `/usr/local/share/licenses`.
+- The build fails when a web or Python package has no licence text. `web/licences.ts` and the Dockerfile check that.
 
 ## Testing
 

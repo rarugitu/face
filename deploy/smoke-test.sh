@@ -53,6 +53,12 @@ address="http://127.0.0.1:$FACE_PORT"
 curl --fail --silent "$address/api/health" | grep -q '"ok"' || fail "the server is not healthy"
 curl --fail --silent "$address/" | grep -q 'id="root"' || fail "the page does not open"
 
+curl --fail --silent "$address/licences.txt" | grep -q '^## react-dom ' \
+  || fail "the licences of the web interface are missing"
+compose exec -T server sh -c \
+  'cd /usr/local/share/licenses && test -s libheif/COPYING && test -s libde265/COPYING' \
+  || fail "the licence of libheif or libde265 is missing"
+
 compose exec -T database psql --username face --tuples-only --command '\dt' | grep -q answers \
   || fail "the database has no tables"
 

@@ -87,6 +87,9 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
         >
           {text.placeNamesLicence}
         </a>
+        <br />
+        {/* A file that the build makes, see licences.ts. */}
+        <a href="/licences.txt">{text.softwareLicences}</a>
       </footer>
       {changingPassword && (
         <ChangePassword

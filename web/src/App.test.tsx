@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { LICENCES } from "../licences";
 import { App } from "./App";
 import { text } from "./text/en";
 
@@ -105,6 +106,15 @@ test("credits GeoNames, as its licence asks", async () => {
   expect(
     footer.getByRole("link", { name: text.placeNamesLicence }),
   ).toHaveAttribute("href", "https://creativecommons.org/licenses/by/4.0/");
+});
+
+test("leads to the licences of the packages in it", async () => {
+  serverAnswers({ "/api/session": session(false, owner) });
+  render(<App />);
+  const footer = within(await screen.findByRole("contentinfo"));
+  expect(
+    footer.getByRole("link", { name: text.softwareLicences }),
+  ).toHaveAttribute("href", `/${LICENCES}`);
 });
 
 test("returns to the login page when the login has ended", async () => {
