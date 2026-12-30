@@ -1,0 +1,60 @@
+# Version 1: everything on one computer. Start it with "make up" in the main folder.
+name: face
+
+x-app: &app
+  image: face:local
+  platform: linux/arm64
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  environment:
+    FACE_DATABASE_URL: postgresql+psycopg://face:${FACE_DB_PASSWORD}@database:5432/face
+  depends_on:
+    database:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  database:
+    image: pgvector/pgvector:pg18-trixie
+    platform: linux/arm64
+    environment:
+      POSTGRES_USER: face
+      POSTGRES_DB: face
+      POSTGRES_PASSWORD: ${FACE_DB_PASSWORD:?is not set. Start the app with "make up"}
+    volumes:
+      - database:/var/lib/postgresql
+    networks: [inside]
+    healthcheck:
+      # Over the network, because the first start also runs a temporary database without it.
+      test: pg_isready --host 127.0.0.1 --username face
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  server:
+    <<: *app
+    ports:
+      - 127.0.0.1:${FACE_PORT:-8080}:8080 # this computer only
+    networks: [inside, outside]
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/api/health')"
+      interval: 5s
+      start_period: 10s
+
+  scanner:
+    <<: *app
+    command: face-scanner
+    networks: [inside]
+    healthcheck:
+      test: face-scanner --check
+      interval: 5s
+      start_period: 10s
+
+networks:
+  inside:
+    internal: true # no way out to the internet
+  outside: # needed to reach the server from this computer
+
+volumes:
+  database:

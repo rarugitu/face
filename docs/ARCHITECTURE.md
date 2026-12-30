@@ -27,10 +27,12 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
 | Images | Pillow with pillow-heif |
 | Face models | YuNet to find faces. SFace or AuraFace to tell people apart, decided in `T02`. |
-| Web interface | React, TypeScript in strict mode, Vite, `pnpm` |
+| Web interface | React, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
-| Web checks | ESLint, the TypeScript compiler, Vitest, and Playwright for whole journeys |
-| Base images | `python:3.14-slim-trixie`, `pgvector/pgvector:pg18-trixie` |
+| Web checks | ESLint 9, Prettier, the TypeScript compiler, Vitest, and Playwright for whole journeys |
+| Base images | `python:3.14-slim-trixie`, `node:24-trixie-slim` (only while building), `pgvector/pgvector:pg18-trixie` |
+
+TypeScript 7 and ESLint 10 exist, but on 2026-12-30 `typescript-eslint` and `eslint-plugin-jsx-a11y` did not support them yet.
 
 ## Folders
 
@@ -40,8 +42,11 @@ server/          Python project: API, scanner, shared code
   migrations/    database changes
   tests/
 web/             TypeScript web interface
+  src/text/      all text people see
 deploy/
+  Dockerfile     one image for the server and scanner
   compose.yaml   version 1
+  smoke-test.sh  starts a separate copy of the app and checks it
   k3s/           version 2
 prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
@@ -104,6 +109,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - Image files are served through the server after a login check, never from a public folder.
 - Logins use a session cookie that scripts cannot read. Passwords are hashed with Argon2.
 - Version 1 listens only on `127.0.0.1` on the Mac.
+- The database and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. On k3s a network policy covers all three.
 - Logs never contain passwords, people's names or image data.
 
 ## Testing

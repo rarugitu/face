@@ -1,0 +1,10 @@
+# Changes for smoke-test.sh: the database lives in memory, so nothing is stored.
+services:
+  database:
+    volumes: !override []
+    tmpfs: /var/lib/postgresql
+    restart: "no"
+  server:
+    restart: "no"
+  scanner:
+    restart: "no"

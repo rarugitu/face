@@ -1,0 +1,41 @@
+COMPOSE = docker compose --file deploy/compose.yaml
+
+.PHONY: help up stop logs check check-server check-web check-prototype check-app format
+
+help: ## Show this list
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+up: deploy/.env ## Start the app at http://127.0.0.1:8080
+	$(COMPOSE) up --build --detach --wait
+
+stop: ## Stop the app and keep its data
+	$(COMPOSE) stop
+
+logs: ## Follow what the app reports
+	$(COMPOSE) logs --follow
+
+check: check-server check-web check-prototype check-app ## Run all checks (faster with make -j4 check)
+
+check-server: ## Check the server and scanner (needs Docker)
+	cd server && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
+		&& uv run pyright && uv run pytest --quiet
+
+check-web: ## Check the web interface
+	cd web && pnpm install --frozen-lockfile --silent && pnpm lint && pnpm build && pnpm test
+
+check-prototype: ## Check the model comparison tool
+	cd prototype && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
+		&& uv run pyright && uv run pytest --quiet
+
+check-app: ## Start a separate copy of the whole app and check it (needs Docker)
+	./deploy/smoke-test.sh
+
+format: ## Format all code
+	cd server && uv run ruff check --fix . && uv run ruff format .
+	cd prototype && uv run ruff check --fix . && uv run ruff format .
+	cd web && pnpm install --frozen-lockfile --silent && pnpm format
+
+# Made once, with a random database password. Without this file the app cannot open its database.
+deploy/.env:
+	@umask 077 && echo "FACE_DB_PASSWORD=$$(openssl rand -hex 24)" > $@
+	@echo "Created $@ with a new database password"

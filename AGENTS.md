@@ -37,7 +37,28 @@ Ask before you change a requirement, add a service or container, replace a techn
 
 ## Commands
 
-The model comparison tool has its own commands, in `prototype/README.md`. There is no other code yet. Task `T04` sets up the project and must replace this section with the real commands for starting the app, running all checks, and running a single test.
+You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
+
+| Command | What it does |
+|---|---|
+| `make up` | Starts the app at `http://127.0.0.1:8080` |
+| `make stop` | Stops it and keeps its data |
+| `make logs` | Follows what it reports |
+| `make -j4 check` | Runs all checks. Use this before finishing a task. |
+| `make check-server` | Checks one part. Also `check-web`, `check-prototype` and `check-app`. |
+| `make format` | Formats all code |
+
+To run a single test:
+
+```sh
+cd server && uv run pytest tests/test_app.py -k healthy
+cd web && pnpm vitest run src/App.test.tsx
+```
+
+- The server tests start their own Postgres in Docker. To use another one, set `FACE_TEST_DATABASE_URL`.
+- To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
+- The model comparison tool is explained in `prototype/README.md`.
+- In a sandbox that shares its folder with a Mac, set `UV_PROJECT_ENVIRONMENT=.venv-sandbox`, so the two do not overwrite each other's Python packages.
 
 ## Git
 

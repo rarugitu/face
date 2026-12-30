@@ -1,0 +1,9 @@
+# Only the source code goes into a build, so private files can never end up in an image.
+*
+!server/pyproject.toml
+!server/uv.lock
+!server/src
+!web
+web/node_modules
+web/dist
+**/__pycache__

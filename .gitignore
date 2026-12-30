@@ -35,7 +35,7 @@
 # Python
 __pycache__/
 *.py[cod]
-.venv/
+.venv*/
 .pytest_cache/
 .ruff_cache/
 .coverage
@@ -45,6 +45,7 @@ dist/
 
 # Web
 node_modules/
+.pnpm-store/
 playwright-report/
 test-results/
 *.tsbuildinfo

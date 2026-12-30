@@ -1,0 +1,5 @@
+# Install the native parts for both a Mac and Linux, so one folder works on either.
+supportedArchitectures:
+  os: [darwin, linux]
+  cpu: [arm64]
+  libc: [glibc]

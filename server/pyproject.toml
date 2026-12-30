@@ -1,0 +1,39 @@
+[project]
+name = "face"
+version = "0.1.0"
+description = "Finds people in a family's photos"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi",
+    "psycopg[binary]",
+    "pydantic-settings",
+    "sqlalchemy",
+    "uvicorn",
+]
+
+[project.scripts]
+face-server = "face.app:main"
+face-scanner = "face.scanner:main"
+
+[dependency-groups]
+dev = ["httpx2", "pyright[nodejs]", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "N", "PTH", "RUF", "S", "SIM", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

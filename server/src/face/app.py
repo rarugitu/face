@@ -1,0 +1,56 @@
+"""The server: the API, and the built web interface."""
+
+from pathlib import Path
+from typing import Literal
+
+import uvicorn
+from fastapi import FastAPI, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException
+from starlette.types import Scope
+
+from face import database
+from face.settings import Settings
+
+
+class Health(BaseModel):
+    status: Literal["ok", "database unavailable"]
+
+
+class WebInterface(StaticFiles):
+    """Serves the web interface, which handles its own addresses such as /people."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(directory=folder, html=True)
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as error:
+            is_page = "." not in Path(path).name and path.split("/")[0] != "api"
+            if error.status_code != 404 or not is_page:
+                raise
+            return await super().get_response("index.html", scope)
+
+
+def create_app(settings: Settings) -> FastAPI:
+    engine = database.connect(settings)
+    # FastAPI's own documentation pages load scripts from another site, so they stay off.
+    app = FastAPI(title="Face", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/api/health")
+    def health(response: Response) -> Health:  # pyright: ignore[reportUnusedFunction]
+        if database.is_reachable(engine):
+            return Health(status="ok")
+        response.status_code = 503
+        return Health(status="database unavailable")
+
+    if settings.web_dir:
+        app.mount("/", WebInterface(settings.web_dir))
+    return app
+
+
+def main() -> None:
+    settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)

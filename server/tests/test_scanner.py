@@ -1,0 +1,69 @@
+import os
+import signal
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from face import scanner
+from face.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def heartbeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "heartbeat"
+    monkeypatch.setattr(scanner, "HEARTBEAT", path)
+    return path
+
+
+def run_one_round(settings: Settings) -> None:
+    stop = threading.Event()
+    thread = threading.Thread(target=scanner.run, args=(settings, stop))
+    thread.start()
+    deadline = time.monotonic() + 20
+    while not scanner.is_healthy() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    stop.set()
+    thread.join(timeout=20)
+    assert not thread.is_alive()
+
+
+def test_reaches_the_database(settings: Settings, caplog: pytest.LogCaptureFixture):
+    caplog.set_level("INFO")
+    run_one_round(settings)
+    assert scanner.is_healthy()
+    assert caplog.messages == ["Database reachable", "Stopped"]
+
+
+def test_keeps_going_without_a_database(
+    settings_without_database: Settings, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level("INFO")
+    run_one_round(settings_without_database)
+    assert scanner.is_healthy()
+    assert caplog.messages[0] == "Database unavailable, trying again"
+    assert "secret" not in caplog.text
+
+
+def test_not_healthy_before_starting_or_after_hanging(heartbeat: Path):
+    assert not scanner.is_healthy()
+    heartbeat.touch()
+    assert scanner.is_healthy()
+    long_ago = time.time() - scanner.MAX_HEARTBEAT_AGE - 1
+    os.utime(heartbeat, (long_ago, long_ago))
+    assert not scanner.is_healthy()
+
+
+def test_stops_quickly_when_the_container_stops(settings: Settings, tmp_path: Path):
+    environment = os.environ | {
+        "FACE_DATABASE_URL": settings.database_url.get_secret_value(),
+        "TMPDIR": str(tmp_path),
+    }
+    with subprocess.Popen(["face-scanner"], env=environment) as process:
+        deadline = time.monotonic() + 20
+        while not (tmp_path / "face-scanner-heartbeat").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=5) == 0

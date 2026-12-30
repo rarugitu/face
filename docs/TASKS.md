@@ -25,7 +25,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### Foundation
 
-- [ ] **T04 Project setup**: `R1` `R2`
+- [x] **T04 Project setup**: `R1` `R2`
   - Needs: nothing
   - Build: the folders in `docs/ARCHITECTURE.md`, a server with a health check, an empty scanner, a web page that shows the server is reachable, Docker Compose, and one command that runs all checks. Add the same checks to GitHub Actions on ARM64 machines.
   - Done when: a fresh clone starts with one command, all images are ARM64, and the Commands section of `AGENTS.md` is filled in.
@@ -42,7 +42,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 - [ ] **T07 Web interface base**
   - Needs: T04. Connects to T06 when that is ready.
-  - Build: page layout, login page, light and dark appearance, one place for all text, and shared parts such as the photo grid, dialogs and messages.
+  - Build: page layout, login page, a first Playwright test, a check that components contain no text, light and dark appearance, one place for all text, and shared parts such as the photo grid, dialogs and messages.
   - Done when: it works with a keyboard and a screen reader, and no text is written directly in components.
 
 ### Photos
