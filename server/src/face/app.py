@@ -15,8 +15,8 @@ from face.folder_routes import folder_routes
 from face.login import login_routes, make_guard
 from face.people_routes import people_routes
 from face.photo_routes import photo_routes
-from face.search_routes import search_routes
 from face.question_routes import question_routes
+from face.search_routes import search_routes
 from face.settings import Settings
 from face.storage import Storage
 from face.uploads import upload_routes
