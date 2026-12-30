@@ -10,6 +10,7 @@ from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
 
 from face import folder
+from face.ids import Id
 from face.photos import SkipReason
 from face.settings import Settings
 from face.storage import Storage
@@ -86,7 +87,7 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
 
     @router.get("/photos")
     def list_photos(  # pyright: ignore[reportUnusedFunction]
-        before: int | None = None, limit: Annotated[int, Query(ge=1, le=LONGEST_PAGE)] = 60
+        before: Id | None = None, limit: Annotated[int, Query(ge=1, le=LONGEST_PAGE)] = 60
     ) -> PhotoPage:
         """A page of photos. `before` is the last photo of the page before it."""
         photos = select(Photo.id, Photo.taken_at).order_by(Photo.id.desc()).limit(limit + 1)
@@ -101,7 +102,7 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
 
     @router.get("/photos/{photo_id}/preview")
     def preview(  # pyright: ignore[reportUnusedFunction]
-        photo_id: int, if_none_match: Annotated[str, Header()] = ""
+        photo_id: Id, if_none_match: Annotated[str, Header()] = ""
     ) -> Response:
         with Session(engine) as session:
             content_hash = session.scalar(select(Photo.content_hash).where(Photo.id == photo_id))

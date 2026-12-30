@@ -10,13 +10,12 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from face import search
+from face.ids import LARGEST_ID, Id
 from face.photo_routes import LONGEST_PAGE
 from face.search import Choices, FoundPhoto, LeftOut, NoDate, NoTown, Position, Search
 
-LARGEST_ID = 2**63 - 1
 MOST_PEOPLE = 50
 
-Id = Annotated[int, Field(ge=1, le=LARGEST_ID)]
 People = Annotated[list[Id], Field(max_length=MOST_PEOPLE)]
 
 

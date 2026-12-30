@@ -9,6 +9,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from face import folder
+from face.ids import Id
 from face.library import delete_needless_previews, is_gone, remove_gone_photos
 from face.login import CurrentLogin, only_owner
 from face.settings import Settings
@@ -43,7 +44,7 @@ class FolderState(BaseModel):
 
 
 class PhotosToRemove(BaseModel):
-    ids: Annotated[list[int], Field(max_length=LONGEST_LIST)]
+    ids: Annotated[list[Id], Field(max_length=LONGEST_LIST)]
 
 
 class Removed(BaseModel):

@@ -18,10 +18,11 @@ from starlette.requests import ClientDisconnect
 
 from face import matching, photos, similar
 from face.example_photo import ExampleFace, ExamplePhoto, LookedAt, PersonLeft, find_faces
+from face.ids import LARGEST_ID, Id
 from face.photo_routes import LONGEST_PAGE
 from face.photos import SkippedPhoto, SkipReason
 from face.search import FoundPhoto
-from face.search_routes import LARGEST_ID, Id, SearchProblem, refuse
+from face.search_routes import SearchProblem, refuse
 from face.similar import FoundSimilar, KnownPerson, Position
 
 LONGEST_VECTOR = 2048  # much more than any face model needs

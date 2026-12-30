@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from face import photos
 from face.database import wait_for_other_changes
+from face.ids import Id
 from face.library import (
     Found,
     delete_needless_previews,
@@ -223,7 +224,7 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         return result
 
     @router.delete("/{file_id}", status_code=204)
-    def delete_one(file_id: int, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+    def delete_one(file_id: Id, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
         only_owner(login)
         if storage is None or not delete_upload(engine, storage, file_id):
             raise HTTPException(404, "no such upload")

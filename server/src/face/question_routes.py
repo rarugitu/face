@@ -11,6 +11,7 @@ from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from face import matching
+from face.ids import Id
 from face.login import CurrentLogin
 from face.matching import Gone, NewAnswer
 from face.tables import AnswerKind, OpenQuestion, Person
@@ -37,10 +38,10 @@ class Questions(BaseModel):
 
 
 class GivenAnswer(BaseModel):
-    face_id: int
-    person_id: int
+    face_id: Id
+    person_id: Id
     answer: AnswerKind
-    first: int | None = None  # the face to ask about next, if its question is still open
+    first: Id | None = None  # the face to ask about next, if its question is still open
 
 
 class AnswerStored(Questions):
@@ -48,7 +49,7 @@ class AnswerStored(Questions):
 
 
 class Undo(BaseModel):
-    first: int | None = None  # as above. Without it, the question that comes back is the first.
+    first: Id | None = None  # as above. Without it, the question that comes back is the first.
 
 
 def list_questions(session: Session, limit: int, first: int | None = None) -> Questions:
@@ -107,7 +108,7 @@ def question_routes(engine: Engine) -> APIRouter:
 
     @router.get("")
     def questions(  # pyright: ignore[reportUnusedFunction]
-        limit: Annotated[int, Query(ge=0, le=LONGEST_LIST)] = AT_ONCE, first: int | None = None
+        limit: Annotated[int, Query(ge=0, le=LONGEST_LIST)] = AT_ONCE, first: Id | None = None
     ) -> Questions:
         """The next questions. With `limit=0` it only counts them."""
         with same_moment(engine) as session:
@@ -132,7 +133,7 @@ def question_routes(engine: Engine) -> APIRouter:
         return AnswerStored(answer_id=answer_id, **following.model_dump())
 
     @router.post("/answers/{answer_id}/undo")
-    def undo(answer_id: int, wanted: Undo, login: CurrentLogin) -> Questions:  # pyright: ignore[reportUnusedFunction]
+    def undo(answer_id: Id, wanted: Undo, login: CurrentLogin) -> Questions:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session, session.begin():
             try:
                 face_id = matching.undo_answer(session, answer_id, login.user_id)

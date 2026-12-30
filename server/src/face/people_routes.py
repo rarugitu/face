@@ -4,12 +4,13 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Annotated, Any, Self
 
-from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from face import people
+from face.ids import LARGEST_ID, Id
 from face.login import CurrentLogin, Name
 from face.matching import Gone
 from face.people import NameTaken, NothingLeft, NotNamed, Show, Summary
@@ -21,10 +22,8 @@ from face.tables import Face, Photo
 LONGEST_PAGE = 200
 MOST_FACES = 10_000  # in one action
 
-Number = Annotated[int, Field(ge=1, lt=2**63)]  # what the database can hold
-Id = Annotated[int, Path(ge=1, lt=2**63)]
-Faces = Annotated[list[Number], Field(min_length=1, max_length=MOST_FACES)]
-People = Annotated[list[Number], Field(min_length=1, max_length=1000)]
+Faces = Annotated[list[Id], Field(min_length=1, max_length=MOST_FACES)]
+People = Annotated[list[Id], Field(min_length=1, max_length=1000)]
 Limit = Annotated[int, Query(ge=1, le=LONGEST_PAGE)]
 
 
@@ -68,7 +67,7 @@ class ChosenFaces(BaseModel):
 
 
 class ChosenPicture(BaseModel):
-    face: Number
+    face: Id
 
 
 class NewPerson(BaseModel):
@@ -117,7 +116,7 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     @router.get("/people")
     def list_people(  # pyright: ignore[reportUnusedFunction]
         show: Show = Show.NAMED,
-        offset: Annotated[int, Query(ge=0, lt=2**63)] = 0,
+        offset: Annotated[int, Query(ge=0, le=LARGEST_ID)] = 0,
         limit: Limit = 60,
     ) -> PeoplePage:
         """Named people in the order of their names, or groups with the largest first."""
@@ -133,7 +132,7 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     @router.get("/people/{person_id}/faces")
     def list_faces(  # pyright: ignore[reportUnusedFunction]
         person_id: Id,
-        before: Annotated[int | None, Query(ge=1, lt=2**63)] = None,
+        before: Id | None = None,
         limit: Limit = 60,
     ) -> FacePage:
         """A page of faces. `before` is the last face of the page before it."""
