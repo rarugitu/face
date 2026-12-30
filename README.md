@@ -16,6 +16,16 @@ Then open http://127.0.0.1:8080. `make stop` stops it and keeps its data, and `m
 
 The first start creates `deploy/.env` with the database password. Keep that file: without it, the app cannot open its database.
 
+## Connect your photos
+
+Add a line with the full path of your photo folder to `deploy/.env`, then run `make up` again:
+
+```sh
+FACE_PHOTO_FOLDER=/Users/anna/Pictures/Family
+```
+
+Face only reads this folder and never changes it. The "Photo folder" page shows what it found. The folder must exist when the app starts, so connect its disk first.
+
 ## Work on it
 
 Read `AGENTS.md`. It applies to people as well as coding agents.

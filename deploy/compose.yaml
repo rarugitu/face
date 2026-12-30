@@ -9,6 +9,15 @@ x-app: &app
     dockerfile: deploy/Dockerfile
   environment:
     FACE_DATABASE_URL: postgresql+psycopg://face:${FACE_DB_PASSWORD}@database:5432/face
+    FACE_PHOTOS_DIR: ${FACE_PHOTO_FOLDER:+/photos}
+  volumes:
+    # Read-only. Without a photo folder, an empty folder takes its place and the app ignores it.
+    - type: bind
+      source: ${FACE_PHOTO_FOLDER:-./no-photos}
+      target: /photos
+      read_only: true
+      bind:
+        create_host_path: false # a typing mistake must not create a folder
   depends_on:
     update:
       condition: service_completed_successfully

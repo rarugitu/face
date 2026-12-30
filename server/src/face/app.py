@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
 from face import database
+from face.folder_routes import folder_routes
 from face.login import login_routes, make_guard
 from face.settings import Settings
 
@@ -54,6 +55,7 @@ def create_app(settings: Settings) -> FastAPI:
         return Health(status="database unavailable")
 
     app.include_router(login_routes(engine))
+    app.include_router(folder_routes(engine, settings))
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))

@@ -47,6 +47,49 @@ export const text = {
   photoFrom: (date: string) => `Photo from ${date}`,
   photoWithoutDate: "Photo without a date",
 
+  folder: "Photo folder",
+  folderNotConnected:
+    "No photo folder is connected. Set FACE_PHOTO_FOLDER in the file deploy/.env to the full path of a folder, then start the app again.",
+  folderChecking: "Looking through the folder…",
+  folderNeverChecked: "The folder has not been checked yet.",
+  folderChecked: (time: string) => `Last checked: ${time}`,
+  folderProblems: {
+    unavailable:
+      "The folder is not available. Check that its disk is connected and turned on. Nothing in your library was changed.",
+    empty:
+      "The folder looks empty, although it held photos before. Check that its disk is connected. Nothing in your library was changed.",
+  },
+  folderFiles: (files: number, waiting: number) =>
+    waiting
+      ? `Photos in the folder: ${String(files)}. Waiting to be scanned: ${String(waiting)}.`
+      : `Photos in the folder: ${String(files)}.`,
+  checkFolder: "Look for new photos",
+  gonePhotos: (count: number) => `Missing photos (${String(count)})`,
+  goneExplanation:
+    "These photos are no longer in the folder. They stay in your library until you remove them. If you put a photo back, it is recognised again.",
+  goneReplaced: "A photo that was replaced by a different one",
+  remove: "Remove",
+  removePhoto: (path: string) => `Remove ${path}`,
+  removeAll: "Remove all in this list",
+  removeTitle: "Remove from your library?",
+  removeExplanation: (count: number) =>
+    count === 1
+      ? "This removes 1 photo from your library, with its faces and the names you gave them. This cannot be undone. No file is deleted."
+      : `This removes ${String(count)} photos from your library, with their faces and the names you gave them. This cannot be undone. No files are deleted.`,
+  removed: (count: number) =>
+    count === 1
+      ? "1 photo was removed."
+      : `${String(count)} photos were removed.`,
+  skippedFiles: (count: number) => `Skipped files (${String(count)})`,
+  onlyFirst: (count: number) => `Only the first ${String(count)} are shown.`,
+  skipReasons: {
+    unsupported: "Not a kind of photo that Face can read",
+    damaged: "Damaged",
+    "too large": "Too large",
+    "no access": "Face is not allowed to open it",
+  } as Record<string, string>,
+  skippedForUnknownReason: "Could not be read",
+
   notFoundTitle: "Page not found",
   notFound: "There is nothing at this address.",
   toPhotos: "Go to your photos",

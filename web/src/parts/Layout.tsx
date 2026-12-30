@@ -33,6 +33,9 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
         <strong>{text.appName}</strong>
         <nav aria-label={text.mainMenu}>
           <NavLink to="/">{text.photos}</NavLink>
+          {props.account.role === "owner" && (
+            <NavLink to="/folder">{text.folder}</NavLink>
+          )}
         </nav>
         <span className="account">{props.account.name}</span>
         <button

@@ -52,7 +52,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: decode each format, turn photos upright, read date and coordinates, make previews, and explain why a file was skipped.
   - Done when: tests cover each format, all eight stored rotations, damaged files, missing dates, and the video half of a Live Photo.
 
-- [ ] **T09 Connected folder**: `A1` `A6` `A7` `A8`
+- [x] **T09 Connected folder**: `A1` `A6` `A7` `A8`
   - Needs: T05, T08
   - Build: go through the folder, notice new, changed, moved and missing files, and ask before removing anything.
   - Done when: tests cover each case, including a folder that is suddenly unavailable, and nothing is ever written to it.

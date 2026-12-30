@@ -9,6 +9,25 @@ export interface SessionState {
   account: Account | null;
 }
 
+export interface GonePhoto {
+  id: number;
+  path: string | null;
+  missing_since: string | null;
+}
+
+export interface FolderState {
+  connected: boolean;
+  checking: boolean;
+  checked_at: string | null;
+  problem: "unavailable" | "empty" | null;
+  files: number;
+  waiting: number;
+  gone_count: number;
+  gone: GonePhoto[];
+  skipped_count: number;
+  skipped: { path: string; reason: string }[];
+}
+
 export class RequestFailed extends Error {
   constructor(
     /** The HTTP status, or 0 when there was no answer. */
@@ -63,4 +82,19 @@ export async function changePassword(
   password: string,
 ): Promise<void> {
   await post("/api/password", { current, new: password });
+}
+
+export async function getFolder(): Promise<FolderState> {
+  const response = await request("/api/folder");
+  return (await response.json()) as FolderState;
+}
+
+export async function checkFolder(): Promise<void> {
+  await post("/api/folder/check");
+}
+
+/** Gives the number of photos that were removed. Photos that have come back are kept. */
+export async function removePhotos(ids: number[]): Promise<number> {
+  const response = await post("/api/folder/remove", { ids });
+  return ((await response.json()) as { removed: number }).removed;
 }

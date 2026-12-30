@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { type Account, getSession, type SessionState } from "./api";
+import { FolderPage } from "./pages/FolderPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PhotosPage } from "./pages/PhotosPage";
@@ -25,6 +26,10 @@ export function App() {
     setSession({ needs_setup: false, account });
   }
 
+  function logOut() {
+    setSession({ needs_setup: false, account: null });
+  }
+
   if (session === "loading") {
     return (
       <main className="narrow">
@@ -45,20 +50,17 @@ export function App() {
   if (session.needs_setup) return <SetupPage onLoggedIn={logIn} />;
   if (!session.account) return <LoginPage onLoggedIn={logIn} />;
 
-  const layout = (
-    <Layout
-      account={session.account}
-      onLoggedOut={() => {
-        setSession({ needs_setup: false, account: null });
-      }}
-    />
-  );
+  const layout = <Layout account={session.account} onLoggedOut={logOut} />;
   return (
     <Messages>
       <BrowserRouter>
         <Routes>
           <Route element={layout}>
             <Route index element={<PhotosPage />} />
+            <Route
+              path="folder"
+              element={<FolderPage onLoggedOut={logOut} />}
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

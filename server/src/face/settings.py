@@ -7,9 +7,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="FACE_")
+    model_config = SettingsConfigDict(env_prefix="FACE_", env_ignore_empty=True)
 
     database_url: SecretStr  # secret because it contains the password
     web_dir: Path | None = None  # the built web interface
+    photos_dir: Path | None = None  # the connected folder, which is only ever read
     host: str = "127.0.0.1"
     port: int = 8080

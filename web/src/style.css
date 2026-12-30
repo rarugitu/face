@@ -52,6 +52,11 @@ nav a[aria-current="page"] {
   font-weight: bold;
 }
 
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
 .account {
   margin-left: auto;
   color: var(--quiet);
@@ -148,6 +153,25 @@ dialog h2 {
   border: 1px solid var(--line);
   border-radius: 0.4rem;
   background: var(--raised);
+}
+
+.files {
+  padding: 0;
+  list-style: none;
+}
+
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding-block: 0.4rem;
+  border-bottom: 1px solid var(--raised);
+}
+
+.files .path {
+  flex: 1 1 15rem;
+  overflow-wrap: anywhere;
 }
 
 .photo-grid {

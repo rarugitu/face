@@ -68,7 +68,7 @@ The details are in `server/src/face/tables.py`.
 | `users` | Name, password hash, role | Roles are `owner` and `family`. |
 | `sessions` | Hash of the login cookie, user, when it ends | One row per logged-in browser. Changing a password removes the user's other rows. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
-| `sources` | A connected folder, or uploads | The real path comes from settings, not the database. |
+| `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
@@ -89,7 +89,7 @@ The details are in `server/src/face/tables.py`.
 
 ## Scanning
 
-1. **Find.** Go through the connected folder, or receive an upload. A new or changed file gets a `scan_jobs` row. Unchanged size and modified time means the file is skipped.
+1. **Find.** Go through the connected folder, or receive an upload. A new or changed file gets a `scan_jobs` row. Unchanged size and modified time means the file is skipped. `folder.py` does this in the scanner, after the server has stored the request. Details are below.
 2. **Identify.** Calculate the content hash. If the photo is already known, only record the new location.
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
@@ -98,6 +98,14 @@ The details are in `server/src/face/tables.py`.
 7. **Match.** Compare it with faces people have confirmed, using the two limits below.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
+
+**Checking the connected folder**
+
+- `FACE_PHOTO_FOLDER` in `deploy/.env` names the folder on the computer. The containers see it as `/photos`, read-only.
+- A changed file is hashed at once, and so is a new file with the same size as a known photo. This recognises moved, renamed and copied photos without scanning them again (`A7`).
+- A photo is missing when no file holds it any more. It stays in the library, with its faces and answers, until the owner removes it (`A8`).
+- When the folder cannot be read, or suddenly holds no files, nothing changes. Files below a subfolder that cannot be read do not count as missing.
+- Hidden files and links are ignored. A link could lead out of the folder.
 
 ## Matching
 

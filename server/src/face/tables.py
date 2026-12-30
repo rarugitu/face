@@ -35,6 +35,13 @@ class SourceKind(StrEnum):
     UPLOADS = "uploads"
 
 
+class FolderProblem(StrEnum):
+    """Why the last check of a folder changed nothing."""
+
+    UNAVAILABLE = "unavailable"
+    EMPTY = "empty"
+
+
 class DecidedBy(StrEnum):
     SOFTWARE = "software"
     USER = "user"
@@ -130,6 +137,9 @@ class Source(Table):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     kind: Mapped[SourceKind] = mapped_column(one_of(SourceKind, "kind"))
     name: Mapped[str] = mapped_column(unique=True)
+    check_requested_at: Mapped[datetime | None]  # empty once the scanner has done it
+    checked_at: Mapped[datetime | None]
+    problem: Mapped[FolderProblem | None] = mapped_column(one_of(FolderProblem, "problem"))
 
 
 class Place(Table):
