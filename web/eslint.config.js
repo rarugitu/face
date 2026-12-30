@@ -52,4 +52,19 @@ export default defineConfig(
     languageOptions: { parserOptions: { projectService: true } },
   },
   noTextInComponents,
+  {
+    files: ["journeys/**"],
+    ignores: ["journeys/offline.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          name: "@playwright/test",
+          importNames: ["test"],
+          message:
+            'Import it from "./offline", which notices requests to outside the app.',
+        },
+      ],
+    },
+  },
 );

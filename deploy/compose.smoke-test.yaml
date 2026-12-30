@@ -1,10 +1,61 @@
 # Changes for smoke-test.sh: the database lives in memory, so nothing is stored.
+#
+# Also, nothing gets out, and "watcher" names everything that tries. On the real network "inside",
+# a container without a way out gives up before it sends anything, so nobody would notice. Here all
+# of them get a way that leads nowhere. smoke-test.sh checks the real network separately.
+x-nowhere: &nowhere
+  dns: 192.0.2.53 # belongs to nobody. Only questions that Docker cannot answer itself go there.
+  restart: "no"
+
 services:
+  watcher:
+    image: ${FACE_IMAGE:-face:local} # only for its Python
+    platform: linux/arm64
+    command: python /watch-network.py face-${FACE_PORT}-in face-${FACE_PORT}-out
+    volumes:
+      - ./watch-network.py:/watch-network.py:ro
+    network_mode: host # of the computer that runs Docker, which on a Mac is Docker's own
+    user: root
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    healthcheck:
+      test: test -e /tmp/watching
+      interval: 1s
+    restart: "no"
+
+  # The fixed hardware addresses tell the watcher who it is. They are the same in watch-network.py.
   database:
+    <<: *nowhere
     volumes: !override []
     tmpfs: /var/lib/postgresql
-    restart: "no"
+    depends_on: # everything else waits for the database
+      watcher:
+        condition: service_healthy
+    networks:
+      inside: { mac_address: "02:00:00:00:00:01" }
+      outside: { mac_address: "02:00:00:00:00:01" }
+  update:
+    <<: *nowhere
+    networks:
+      inside: { mac_address: "02:00:00:00:00:02" }
+      outside: { mac_address: "02:00:00:00:00:02" }
   server:
-    restart: "no"
+    <<: *nowhere
+    networks:
+      inside: { mac_address: "02:00:00:00:00:03" }
+      outside: { mac_address: "02:00:00:00:00:03" }
   scanner:
-    restart: "no"
+    <<: *nowhere
+    networks:
+      inside: { mac_address: "02:00:00:00:00:04" }
+      outside: { mac_address: "02:00:00:00:00:04" }
+
+networks:
+  inside:
+    driver_opts:
+      com.docker.network.bridge.name: face-${FACE_PORT}-in
+  outside:
+    enable_ipv6: true # otherwise an attempt over IPv6 would not be noticed
+    driver_opts:
+      com.docker.network.bridge.name: face-${FACE_PORT}-out
+      com.docker.network.bridge.enable_ip_masquerade: "false" # so no answer finds its way back

@@ -1,9 +1,18 @@
 #!/bin/sh
 # Starts a separate copy of the app, checks it, and stops it. Never touches the real app's data.
+# Nothing in it can reach the outside, and whatever tries is named and makes the check fail.
+# To run two at once, give one of them another SMOKE_PROJECT, SMOKE_PORT and FACE_IMAGE.
 set -eu
 cd "$(dirname "$0")"
 
-export COMPOSE_PROJECT_NAME=face-smoke-test
+export COMPOSE_PROJECT_NAME="${SMOKE_PROJECT:-face-smoke-test}"
+case $COMPOSE_PROJECT_NAME in
+  face-*-test*) ;;
+  *) # everything in it is removed at the end
+    echo "$COMPOSE_PROJECT_NAME is not a name for tests" >&2
+    exit 1
+    ;;
+esac
 export FACE_PORT="${SMOKE_PORT:-18080}"
 export FACE_DB_PASSWORD=smoke-test
 FACE_PHOTO_FOLDER=$(mktemp -d)
@@ -16,20 +25,29 @@ compose() {
   docker compose --env-file /dev/null --file compose.yaml --file compose.smoke-test.yaml "$@"
 }
 
+# What the containers tried to reach outside the app, see watch-network.py.
+attempts() {
+  compose logs --no-log-prefix watcher 2>/dev/null | grep '^Attempt: ' | sort | uniq -c
+}
+
 fail() {
   echo "Failed: $1" >&2
   compose logs --tail 30 >&2
+  attempts >&2
   exit 1
 }
 
-can_reach_internet() {
-  compose exec -T "$1" python -c \
-    "import socket; socket.create_connection(('1.1.1.1', 443), timeout=3)" >/dev/null 2>&1
+# Asks for a name and sends something to an address, to see that the watcher notices both. Both
+# belong to nobody.
+try_outside() {
+  compose "$@" bash -c 'echo >/dev/udp/198.51.100.7/9; timeout 1 getent hosts test.invalid' \
+    >/dev/null 2>&1 </dev/null || true
 }
 
 trap 'compose down --volumes --timeout 2 >/dev/null 2>&1; rm -r "$FACE_PHOTO_FOLDER"' EXIT
 
-compose up --build --detach --wait --wait-timeout 120 || fail "the app did not start"
+compose build update || fail "the image cannot be built"
+compose up --detach --wait --wait-timeout 120 || fail "the app did not start"
 
 address="http://127.0.0.1:$FACE_PORT"
 curl --fail --silent "$address/api/health" | grep -q '"ok"' || fail "the server is not healthy"
@@ -76,11 +94,36 @@ for image in $(compose config --images | sort -u); do
   [ "$architecture" = arm64 ] || fail "$image is $architecture, not arm64"
 done
 
-if can_reach_internet scanner; then
-  fail "the scanner can reach the internet"
-fi
+# The changes for this test give all containers a second network. So this looks at the real settings,
+# and tries the real network "inside" from a container that has nothing else.
+docker compose --env-file /dev/null --file compose.yaml config --format json \
+  | docker run --rm --interactive --network "${COMPOSE_PROJECT_NAME}_inside" \
+    "${FACE_IMAGE:-face:local}" python -c "
+import errno, json, socket, sys
+settings = json.load(sys.stdin)
+assert settings['networks']['inside']['internal'] is True
+for name, service in settings['services'].items():
+    networks = {'inside', 'outside'} if name == 'server' else {'inside'}
+    assert set(service.get('networks', {})) == networks, f'{name} is on other networks'
+    assert 'network_mode' not in service, f'{name} has a network mode'
+socket.getaddrinfo('database', 5432)
+for address in '1.1.1.1', '2606:4700:4700::1111':
+    try:
+        socket.create_connection((address, 443), timeout=3)
+    except OSError as error:
+        assert error.errno in (errno.ENETUNREACH, errno.EADDRNOTAVAIL), f'{address}: {error}'
+    else:
+        raise SystemExit(f'connected to {address}')
+try:
+    socket.getaddrinfo('example.com', 443)
+except socket.gaierror:
+    pass
+else:
+    raise SystemExit('found the address of example.com')
+" || fail "the database, update or scanner has a way to the internet"
 
-published=$(docker ps --filter label=com.docker.compose.project=face-smoke-test --format '{{.Ports}}')
+published=$(docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+  --format '{{.Ports}}')
 if echo "$published" | grep -q -- '->5432'; then
   fail "the database can be reached from outside the app"
 fi
@@ -90,4 +133,19 @@ fi
 
 (cd ../web && FACE_ADDRESS="$address" pnpm test:journeys "$@") || fail "a journey does not work"
 
-echo "The app starts and works"
+tried=$(attempts)
+[ -z "$tried" ] || fail "a container tried to reach something outside the app"
+
+# The watcher must still be there, and notice every container. Otherwise its silence means nothing.
+for service in database server scanner; do
+  try_outside exec -T "$service" &
+done
+try_outside run --rm --no-deps -T update &
+wait
+for service in database update server scanner; do
+  for what in "sent something to 198.51.100.7 port 9" "asked for the address of 'test.invalid'"; do
+    attempts | grep -q "$service $what" || fail "nobody noticed that the $service $what"
+  done
+done
+
+echo "The app starts and works, and nothing tried to reach the outside"

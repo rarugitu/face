@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { text } from "../src/text/en";
+import { test } from "./offline";
 import { logIn } from "./owner";
 
 const astronaut = new URL(

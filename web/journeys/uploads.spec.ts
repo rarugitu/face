@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { text } from "../src/text/en";
+import { test } from "./offline";
 import { logIn } from "./owner";
 
 // It holds one face. The photo in the folder of the other journey holds none.

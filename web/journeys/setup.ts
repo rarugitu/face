@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { text } from "../src/text/en";
+import { test } from "./offline";
 import { owner } from "./owner";
 
 test("the first visitor makes the owner account", async ({ page }) => {

@@ -55,6 +55,7 @@ deploy/
   Dockerfile     one image for the server and scanner
   compose.yaml   version 1
   smoke-test.sh  starts a separate copy of the app and checks it
+  watch-network.py  names what the containers of that copy try to reach outside
   backup.sh      backs up and restores, for "make backup" and "make restore"
   backup-test.sh backs up one copy of the app and restores it into another
   k3s/           version 2
@@ -419,7 +420,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
 - Requests that change something are refused when the browser says they come from another website.
 - Version 1 listens only on `127.0.0.1` on the Mac.
-- The database and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. On k3s a network policy covers all three.
+- The database, update and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. So on version 1 nothing stops the server from reaching the internet, but `make check-app` fails if it tries. On k3s a network policy covers all of them.
 - Logs never contain passwords, people's names or image data. Names are therefore never part of a web address, and `database.py` keeps values out of database errors.
 
 ## Testing
@@ -430,6 +431,10 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log. It does the same for a face that is recognised.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
+- `make check-app` also proves that the app works without the internet, and does not even try to reach it. From the first start to the last journey, every attempt makes the check fail and is named:
+  - **Containers.** `compose.smoke-test.yaml` gives them all a network that leads nowhere, because on the real one an attempt fails before anything is sent, and nobody would notice. `watch-network.py` starts before them and reads what they send there: questions for names, connections and other packets, over IPv4 and IPv6. At the end, each container tries to reach something on purpose, so a watcher that sees nothing fails too.
+  - **The real network.** The script checks the settings in `compose.yaml` itself, and that a container on the network `inside` finds no way out.
+  - **Pages.** Every journey uses the `test` from `web/journeys/offline.ts`. Requests to anything but the app go to a proxy that refuses them. ESLint reports a journey that forgets this.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
 
 - `make check-backup` makes a library in one copy of the app, backs it up and restores it into an empty one, with the same commands that people use. It chooses the copy with `use`, which asks Docker Compose for the names of everything it would touch, and stops unless all of them belong to the test. `test_backup.py` covers damaged files, failures halfway and backups from every older version.

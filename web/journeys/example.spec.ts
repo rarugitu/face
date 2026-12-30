@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { text } from "../src/text/en";
 import {
   addPictures,
@@ -8,6 +8,7 @@ import {
   expectAccessible,
   removeEverything,
 } from "./faces";
+import { test } from "./offline";
 import { logIn } from "./owner";
 
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
