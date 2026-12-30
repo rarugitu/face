@@ -10,7 +10,9 @@ x-app: &app
   environment:
     FACE_DATABASE_URL: postgresql+psycopg://face:${FACE_DB_PASSWORD}@database:5432/face
     FACE_PHOTOS_DIR: ${FACE_PHOTO_FOLDER:+/photos}
+    FACE_STORAGE_DIR: /storage
   volumes:
+    - storage:/storage # uploads and previews
     # Read-only. Without a photo folder, an empty folder takes its place and the app ignores it.
     - type: bind
       source: ${FACE_PHOTO_FOLDER:-./no-photos}
@@ -76,3 +78,4 @@ networks:
 
 volumes:
   database:
+  storage:

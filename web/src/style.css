@@ -155,6 +155,28 @@ dialog h2 {
   background: var(--raised);
 }
 
+.drop {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 40rem;
+  padding: 1rem;
+  border: 2px dashed var(--line);
+  border-radius: 0.6rem;
+}
+
+.drop.hovering {
+  border-color: var(--main);
+  background: var(--raised);
+}
+
+.drop small {
+  color: var(--quiet);
+}
+
+.drop p {
+  margin: 0;
+}
+
 .files {
   padding: 0;
   list-style: none;

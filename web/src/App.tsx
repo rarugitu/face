@@ -56,7 +56,12 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route element={layout}>
-            <Route index element={<PhotosPage />} />
+            <Route
+              index
+              element={
+                <PhotosPage account={session.account} onLoggedOut={logOut} />
+              }
+            />
             <Route
               path="folder"
               element={<FolderPage onLoggedOut={logOut} />}

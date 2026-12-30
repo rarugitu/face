@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from face import folder, scanner
 from face.app import create_app
 from face.folder import check_if_requested, connect, request_check
+from face.library import is_gone
 from face.tables import Photo
 
 Check = Callable[[], None]
@@ -92,7 +93,7 @@ def photos(engine: Engine) -> dict[object, object]:
 
 def gone(engine: Engine) -> list[object]:
     with Session(engine) as session:
-        return list(session.scalars(select(Photo.id).where(folder.is_gone())))
+        return list(session.scalars(select(Photo.id).where(is_gone())))
 
 
 def states(engine: Engine) -> dict[object, object]:

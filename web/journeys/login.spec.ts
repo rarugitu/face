@@ -66,7 +66,7 @@ test("changing the password", async ({ page }) => {
     await dialog.getByLabel(text.newPassword).fill(next);
     await dialog.getByLabel(text.repeatPassword).fill(next);
     await dialog.getByRole("button", { name: text.changePassword }).click();
-    await expect(page.getByRole("status")).toHaveText(text.passwordChanged);
+    await expect(page.getByText(text.passwordChanged)).toBeVisible();
     await expect(dialog).toBeHidden();
     await page.getByRole("button", { name: text.close }).click();
   }

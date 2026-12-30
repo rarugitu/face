@@ -11,27 +11,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from sqlalchemy import Engine, delete, func, select, text, update
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
-from face.photos import SkipReason, sort_names
-from face.tables import (
-    Answer,
-    Face,
-    FolderProblem,
-    JobState,
-    Photo,
-    PhotoFile,
-    ScanJob,
-    Source,
-    SourceKind,
-)
+from face.library import OTHER, Found, save_file
+from face.photos import sort_names
+from face.tables import FolderProblem, Photo, PhotoFile, Source, SourceKind
 
 log = logging.getLogger("face.folder")
 
 FOLDER = "photos"  # the name of the source. Version 1 has one connected folder.
-OTHER = aliased(PhotoFile)
 CHECK_LOCK = 7_301  # any fixed number: only one check runs at a time
 
 
@@ -39,13 +29,6 @@ class Unavailable(Exception):  # noqa: N818  # normal when a disk or NAS is off
     def __init__(self, problem: FolderProblem) -> None:
         super().__init__(problem.value)
         self.problem = problem
-
-
-@dataclass(frozen=True)
-class Found:
-    size: int
-    modified_ns: int
-    supported: bool
 
 
 @dataclass
@@ -264,34 +247,6 @@ def check(
     )
 
 
-def save_file(
-    session: Session, source_id: int, path: str, found: Found, photo_id: int | None
-) -> None:
-    """Stores what was found. A photo exists only once it has been scanned, so it needs no job."""
-    values = {
-        "photo_id": photo_id,
-        "size": found.size,
-        "modified_ns": found.modified_ns,
-        "missing_since": None,
-    }
-    file_id = session.scalar(
-        insert(PhotoFile)
-        .values(source_id=source_id, path=path, **values)
-        .on_conflict_do_update(index_elements=[PhotoFile.source_id, PhotoFile.path], set_=values)
-        .returning(PhotoFile.id)
-    )
-    if not found.supported:
-        job = {"state": JobState.SKIPPED, "reason": SkipReason.UNSUPPORTED.value}
-    else:
-        job = {"state": JobState.DONE if photo_id else JobState.WAITING, "reason": None}
-    job |= {"attempts": 0, "updated_at": func.now()}
-    session.execute(
-        insert(ScanJob)
-        .values(photo_file_id=file_id, **job)
-        .on_conflict_do_update(index_elements=[ScanJob.photo_file_id], set_=job)
-    )
-
-
 def forget_needless_files(session: Session, source_id: int) -> None:
     """Forgets missing files that lose nothing: the photo is elsewhere, or was never read."""
     elsewhere = (
@@ -306,24 +261,3 @@ def forget_needless_files(session: Session, source_id: int) -> None:
             PhotoFile.photo_id.is_(None) | elsewhere,
         )
     )
-
-
-def is_gone():
-    """A condition: no file holds this photo any more."""
-    return ~(
-        select(OTHER.id).where(OTHER.photo_id == Photo.id, OTHER.missing_since.is_(None)).exists()
-    )
-
-
-def remove_gone_photos(session: Session, photo_ids: list[int]) -> int:
-    """Deletes photos with their face data and answers, because the owner said so.
-
-    Leaves out photos that have come back since the owner saw the list.
-    """
-    # Wait for a check that is saving its results, so that it cannot bring back a photo meanwhile.
-    session.execute(text("LOCK TABLE photo_files IN SHARE ROW EXCLUSIVE MODE"))
-    gone = list(session.scalars(select(Photo.id).where(Photo.id.in_(photo_ids), is_gone())))
-    faces = select(Face.id).where(Face.photo_id.in_(gone))
-    session.execute(delete(Answer).where(Answer.face_id.in_(faces)))
-    session.execute(delete(Photo).where(Photo.id.in_(gone)))
-    return len(gone)

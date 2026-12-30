@@ -26,6 +26,10 @@ FACE_PHOTO_FOLDER=/Users/anna/Pictures/Family
 
 Face only reads this folder and never changes it. The "Photo folder" page shows what it found. The folder must exist when the app starts, so connect its disk first.
 
+## Add single photos
+
+The "Photos" page takes photos from the file picker, or dropped anywhere on the page. Face keeps its own copy of these, in a Docker volume.
+
 ## Work on it
 
 Read `AGENTS.md`. It applies to people as well as coding agents.

@@ -28,6 +28,17 @@ export interface FolderState {
   skipped: { path: string; reason: string }[];
 }
 
+export interface Upload {
+  id: number;
+  name: string;
+  state: "waiting" | "done" | "skipped";
+}
+
+export interface Uploads {
+  count: number;
+  uploads: Upload[];
+}
+
 export class RequestFailed extends Error {
   constructor(
     /** The HTTP status, or 0 when there was no answer. */
@@ -97,4 +108,20 @@ export async function checkFolder(): Promise<void> {
 export async function removePhotos(ids: number[]): Promise<number> {
   const response = await post("/api/folder/remove", { ids });
   return ((await response.json()) as { removed: number }).removed;
+}
+
+export async function getUploads(): Promise<Uploads> {
+  const response = await request("/api/uploads");
+  return (await response.json()) as Uploads;
+}
+
+/** Says whether the photo is new. False means that it was uploaded before. */
+export async function uploadPhoto(file: File): Promise<boolean> {
+  const address = `/api/uploads?name=${encodeURIComponent(file.name)}`;
+  const response = await request(address, { method: "POST", body: file });
+  return !((await response.json()) as { already_there: boolean }).already_there;
+}
+
+export async function deleteUpload(id: number): Promise<void> {
+  await request(`/api/uploads/${String(id)}`, { method: "DELETE" });
 }

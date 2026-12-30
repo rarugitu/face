@@ -44,7 +44,7 @@ COPY server/src ./src
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.14-slim-trixie
-RUN useradd --system --uid 10001 face
+RUN useradd --system --uid 10001 face && install --directory --owner=face /storage
 COPY --from=heic /usr/local/lib/libde265.so.0 /usr/local/lib/libheif.so.1 /usr/local/lib/
 RUN ldconfig
 COPY --from=server /app/.venv /app/.venv

@@ -1,0 +1,75 @@
+"""What is in the library: the files that hold photos, and removing photos for good."""
+
+from dataclasses import dataclass
+
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, aliased
+
+from face.photos import SkipReason
+from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
+
+OTHER = aliased(PhotoFile)
+
+
+@dataclass(frozen=True)
+class Found:
+    size: int
+    modified_ns: int
+    supported: bool
+
+
+def save_file(
+    session: Session, source_id: int, path: str, found: Found, photo_id: int | None
+) -> int:
+    """Stores what was found. A photo exists only once it has been scanned, so it needs no job."""
+    values = {
+        "photo_id": photo_id,
+        "size": found.size,
+        "modified_ns": found.modified_ns,
+        "missing_since": None,
+    }
+    file_id = session.execute(
+        insert(PhotoFile)
+        .values(source_id=source_id, path=path, **values)
+        .on_conflict_do_update(index_elements=[PhotoFile.source_id, PhotoFile.path], set_=values)
+        .returning(PhotoFile.id)
+    ).scalar_one()
+    if not found.supported:
+        job = {"state": JobState.SKIPPED, "reason": SkipReason.UNSUPPORTED.value}
+    else:
+        job = {"state": JobState.DONE if photo_id else JobState.WAITING, "reason": None}
+    job |= {"attempts": 0, "updated_at": func.now()}
+    session.execute(
+        insert(ScanJob)
+        .values(photo_file_id=file_id, **job)
+        .on_conflict_do_update(index_elements=[ScanJob.photo_file_id], set_=job)
+    )
+    return file_id
+
+
+def is_gone():
+    """A condition: no file holds this photo any more."""
+    return ~(
+        select(OTHER.id).where(OTHER.photo_id == Photo.id, OTHER.missing_since.is_(None)).exists()
+    )
+
+
+def wait_for_other_changes(session: Session) -> None:
+    """Nobody else can add, move or remove files until this transaction ends."""
+    session.execute(text("LOCK TABLE photo_files IN SHARE ROW EXCLUSIVE MODE"))
+
+
+def remove_gone_photos(session: Session, photo_ids: list[int]) -> list[bytes]:
+    """Deletes photos with their face data and answers, because a person said so.
+
+    Leaves out photos that some file still holds. Gives the content hashes, so that the caller can
+    delete the previews once the transaction has succeeded.
+    """
+    wait_for_other_changes(session)
+    gone = list(session.scalars(select(Photo.id).where(Photo.id.in_(photo_ids), is_gone())))
+    faces = select(Face.id).where(Face.photo_id.in_(gone))
+    session.execute(delete(Answer).where(Answer.face_id.in_(faces)))
+    return list(
+        session.scalars(delete(Photo).where(Photo.id.in_(gone)).returning(Photo.content_hash))
+    )

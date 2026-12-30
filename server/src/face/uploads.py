@@ -1,0 +1,206 @@
+"""Uploading photos through the browser, and deleting them again."""
+
+import errno
+import hashlib
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+from sqlalchemy import Engine, delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from face import photos
+from face.library import Found, remove_gone_photos, save_file, wait_for_other_changes
+from face.login import CurrentLogin, only_owner
+from face.photos import SkippedPhoto, SkipReason
+from face.storage import Storage, safe_name
+from face.tables import JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
+
+UPLOADS = "uploads"  # the name of the source
+LONGEST_LIST = 1000
+FORGET_INCOMING_AFTER = 24 * 60 * 60  # seconds, for uploads that were cut off by a crash
+
+STATUS = {
+    SkipReason.TOO_LARGE: 413,
+    SkipReason.UNSUPPORTED: 415,
+    SkipReason.DAMAGED: 422,
+    SkipReason.NO_ACCESS: 500,
+}
+
+
+class Upload(BaseModel):
+    id: int
+    name: str
+    size: int
+    uploaded_at: datetime
+    state: JobState
+
+
+class Uploads(BaseModel):
+    count: int
+    uploads: list[Upload]  # the newest first, at most LONGEST_LIST
+
+
+class Uploaded(BaseModel):
+    id: int
+    already_there: bool
+
+
+async def receive(request: Request, target: Path) -> bytes:
+    """Saves the body of a request without holding it in memory. Gives its hash."""
+    if int(request.headers.get("content-length") or 0) > photos.MAX_BYTES:
+        raise SkippedPhoto(SkipReason.TOO_LARGE)
+    content_hash = hashlib.sha256()
+    size = 0
+    with target.open("xb") as file:
+        async for part in request.stream():
+            size += len(part)
+            if size > photos.MAX_BYTES:
+                raise SkippedPhoto(SkipReason.TOO_LARGE)
+            content_hash.update(part)
+            await run_in_threadpool(file.write, part)
+    return content_hash.digest()
+
+
+def find_source(session: Session) -> int:
+    session.execute(
+        insert(Source)
+        .values(kind=SourceKind.UPLOADS, name=UPLOADS)
+        .on_conflict_do_nothing(index_elements=[Source.name])
+    )
+    return session.execute(select(Source.id).where(Source.name == UPLOADS)).scalar_one()
+
+
+def keep(engine: Engine, storage: Storage, arrived: Path, name: str, digest: bytes) -> Uploaded:
+    """Moves a checked photo to its place, unless the same photo was uploaded before."""
+    path = f"{digest.hex()}/{name}"
+    with Session(engine) as session, session.begin():
+        source_id = find_source(session)
+        wait_for_other_changes(session)
+        earlier = session.scalar(
+            select(PhotoFile.id).where(
+                PhotoFile.source_id == source_id,
+                PhotoFile.path.startswith(f"{digest.hex()}/", autoescape=True),
+            )
+        )
+        if earlier is not None:
+            return Uploaded(id=earlier, already_there=True)
+        details = arrived.stat()
+        photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == digest))
+        file_id = save_file(
+            *(session, source_id, path),
+            Found(details.st_size, details.st_mtime_ns, supported=True),
+            photo_id,
+        )
+        # Before the end of the transaction, so that the database never lists a file without one.
+        target = storage.upload(path)
+        storage.delete_upload(path)  # left behind by a crash, because the database has no such file
+        target.parent.mkdir(parents=True)
+        arrived.replace(target)
+    return Uploaded(id=file_id, already_there=False)
+
+
+def delete_upload(engine: Engine, storage: Storage, file_id: int) -> bool:
+    """Deletes an upload. Its photo goes too, unless the connected folder also holds it."""
+    with Session(engine) as session, session.begin():
+        wait_for_other_changes(session)
+        file = session.execute(
+            delete(PhotoFile)
+            .where(
+                PhotoFile.id == file_id,
+                PhotoFile.source_id.in_(select(Source.id).where(Source.name == UPLOADS)),
+            )
+            .returning(PhotoFile.path, PhotoFile.photo_id)
+        ).one_or_none()
+        if file is None:
+            return False
+        removed = remove_gone_photos(session, [file.photo_id]) if file.photo_id else []
+    storage.delete_previews(removed)
+    storage.delete_upload(file.path)
+    return True
+
+
+def clear_incoming(storage: Storage) -> None:
+    storage.incoming.mkdir(parents=True, exist_ok=True)
+    for file in storage.incoming.iterdir():
+        if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
+            file.unlink(missing_ok=True)
+
+
+def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
+    router = APIRouter(prefix="/api/uploads")
+    one_at_a_time = threading.Lock()  # opening a large photo takes hundreds of megabytes
+
+    def check(arrived: Path) -> None:
+        with one_at_a_time:
+            photos.read(photos.load(arrived))
+
+    @router.get("")
+    def list_uploads() -> Uploads:  # pyright: ignore[reportUnusedFunction]
+        in_uploads = Source.name == UPLOADS
+        with Session(engine) as session:
+            count = session.scalar(select(func.count(PhotoFile.id)).join(Source).where(in_uploads))
+            rows = session.execute(
+                select(PhotoFile, ScanJob.state)
+                .join(Source)
+                .join(ScanJob)
+                .where(in_uploads)
+                .order_by(PhotoFile.id.desc())
+                .limit(LONGEST_LIST)
+            )
+            return Uploads(
+                count=count or 0,
+                uploads=[
+                    Upload(
+                        id=file.id,
+                        name=PurePosixPath(file.path).name,
+                        size=file.size,
+                        uploaded_at=datetime.fromtimestamp(file.modified_ns / 1e9).astimezone(),
+                        state=state,
+                    )
+                    for file, state in rows
+                ],
+            )
+
+    @router.post("", status_code=201)
+    async def upload(  # pyright: ignore[reportUnusedFunction]
+        request: Request, response: Response, name: Annotated[str, Query(max_length=1000)]
+    ) -> Uploaded:
+        """Takes one photo, as the plain body of the request."""
+        if storage is None:
+            raise HTTPException(503, "no storage")
+        name = safe_name(name)
+        if PurePosixPath(name).suffix.lower() not in photos.PHOTO_ENDINGS:
+            raise HTTPException(415, SkipReason.UNSUPPORTED.value)
+        arrived = storage.incoming / uuid.uuid4().hex
+        try:
+            await run_in_threadpool(clear_incoming, storage)
+            digest = await receive(request, arrived)
+            await run_in_threadpool(check, arrived)
+            result = await run_in_threadpool(keep, engine, storage, arrived, name, digest)
+        except SkippedPhoto as skipped:
+            raise HTTPException(STATUS[skipped.reason], skipped.reason.value) from skipped
+        except OSError as error:
+            if error.errno in {errno.ENOSPC, errno.EDQUOT}:
+                raise HTTPException(507, "no space left") from error
+            raise
+        finally:
+            arrived.unlink(missing_ok=True)
+        if result.already_there:
+            response.status_code = 200
+        return result
+
+    @router.delete("/{file_id}", status_code=204)
+    def delete_one(file_id: int, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+        only_owner(login)
+        if storage is None or not delete_upload(engine, storage, file_id):
+            raise HTTPException(404, "no such upload")
+
+    return router

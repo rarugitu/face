@@ -57,7 +57,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: go through the folder, notice new, changed, moved and missing files, and ask before removing anything.
   - Done when: tests cover each case, including a folder that is suddenly unavailable, and nothing is ever written to it.
 
-- [ ] **T10 Uploads**: `A2` `A9`
+- [x] **T10 Uploads**: `A2` `A9`
   - Needs: T06, T08
   - Build: upload and delete, on the server and in the web interface, with size and content checks.
   - Done when: deleting an upload also removes its preview and face data.

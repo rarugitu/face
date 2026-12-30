@@ -43,7 +43,39 @@ export const text = {
     "Your password was changed. Other browsers have been logged out.",
 
   photos: "Photos",
-  noPhotos: "There are no photos yet.",
+  photosAfterScan: "Photos appear here once they have been scanned.",
+  addPhotos: "Add photos",
+  addPhotosHint:
+    "Or drop them anywhere on this page. JPEG, PNG, WebP and HEIC, up to 300 MB each.",
+  uploading: (current: number, total: number) =>
+    `Uploading ${String(current)} of ${String(total)}…`,
+  uploaded: (added: number, known: number) =>
+    [
+      added > 0 || known === 0 ? `Uploaded: ${String(added)}.` : "",
+      known > 0 ? `Already uploaded before: ${String(known)}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  notUploaded: (count: number) => `Not uploaded (${String(count)})`,
+  uploadProblems: {
+    413: "Too large",
+    415: "Not a kind of photo that Face can read",
+    422: "Damaged",
+    507: "There is no space left for more photos",
+  } as Record<number, string>,
+  uploadedPhotos: (count: number) => `Uploaded photos (${String(count)})`,
+  onlyNewest: (count: number) => `Only the newest ${String(count)} are shown.`,
+  scanStates: {
+    waiting: "Waiting to be scanned",
+    done: "Scanned",
+    skipped: "Skipped",
+  },
+  delete: "Delete",
+  deletePhoto: (name: string) => `Delete ${name}`,
+  deleteTitle: "Delete this photo?",
+  deleteExplanation: (name: string) =>
+    `This deletes ${name} from Face, with its faces and the names you gave them. This cannot be undone.`,
+  deleted: (name: string) => `${name} was deleted.`,
   photoFrom: (date: string) => `Photo from ${date}`,
   photoWithoutDate: "Photo without a date",
 

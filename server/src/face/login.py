@@ -126,6 +126,11 @@ def current_login(request: Request) -> Login:
 CurrentLogin = Annotated[Login, Depends(current_login)]
 
 
+def only_owner(login: Login) -> None:
+    if login.account.role != Role.OWNER:
+        raise HTTPException(403, "only for the owner")
+
+
 def make_guard(engine: Engine):
     def guard(request: Request) -> None:
         # Browsers say where a request comes from. Other websites, and other programs on this

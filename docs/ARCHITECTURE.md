@@ -107,6 +107,13 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - When the folder cannot be read, or suddenly holds no files, nothing changes. Files below a subfolder that cannot be read do not count as missing.
 - Hidden files and links are ignored. A link could lead out of the folder.
 
+**Uploads**
+
+- `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/<content hash>/<file name>` and `previews/`.
+- An upload is saved in `incoming/` first, and moved only after `photos.py` could open it. The size limits are the same as for scanning.
+- Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
+- Only the owner can delete.
+
 ## Matching
 
 | Similarity to a person's confirmed faces | Result |

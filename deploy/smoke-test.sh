@@ -27,7 +27,7 @@ can_reach_internet() {
     "import socket; socket.create_connection(('1.1.1.1', 443), timeout=3)" >/dev/null 2>&1
 }
 
-trap 'compose stop --timeout 2 >/dev/null 2>&1; rm -r "$FACE_PHOTO_FOLDER"' EXIT
+trap 'compose down --volumes --timeout 2 >/dev/null 2>&1; rm -r "$FACE_PHOTO_FOLDER"' EXIT
 
 compose up --build --detach --wait --wait-timeout 120 || fail "the app did not start"
 

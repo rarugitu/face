@@ -9,9 +9,11 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from face import folder
-from face.login import CurrentLogin, Login
+from face.library import is_gone, remove_gone_photos
+from face.login import CurrentLogin, only_owner
 from face.settings import Settings
-from face.tables import FolderProblem, JobState, Photo, PhotoFile, Role, ScanJob, Source
+from face.storage import Storage
+from face.tables import FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source
 
 LONGEST_LIST = 1000
 
@@ -48,17 +50,13 @@ class Removed(BaseModel):
     removed: int
 
 
-def only_owner(login: Login) -> None:
-    if login.account.role != Role.OWNER:
-        raise HTTPException(403, "only for the owner")
-
-
 def folder_state(session: Session, connected: bool) -> FolderState:
     source = session.scalar(select(Source).where(Source.name == folder.FOLDER))
+    source_id = source.id if source else None
     jobs = (
         select(ScanJob.state, func.count())
         .join(PhotoFile)
-        .where(PhotoFile.source_id == (source.id if source else None))
+        .where(PhotoFile.source_id == source_id)
         .where(PhotoFile.missing_since.is_(None))
         .group_by(ScanJob.state)
     )
@@ -66,14 +64,15 @@ def folder_state(session: Session, connected: bool) -> FolderState:
     skipped = session.execute(
         select(PhotoFile.path, ScanJob.reason)
         .join(ScanJob)
-        .where(ScanJob.state == JobState.SKIPPED, PhotoFile.missing_since.is_(None))
+        .where(PhotoFile.source_id == source_id, PhotoFile.missing_since.is_(None))
+        .where(ScanJob.state == JobState.SKIPPED)
         .order_by(PhotoFile.path)
         .limit(LONGEST_LIST)
     )
     gone = session.execute(
         select(Photo.id, func.min(PhotoFile.path), func.max(PhotoFile.missing_since))
         .outerjoin(PhotoFile)
-        .where(folder.is_gone())
+        .where(is_gone())
         .group_by(Photo.id)
         .order_by(func.min(PhotoFile.path), Photo.id)
         .limit(LONGEST_LIST)
@@ -86,14 +85,14 @@ def folder_state(session: Session, connected: bool) -> FolderState:
         problem=source.problem if source else None,
         files=counts.get(JobState.DONE, 0) + counts.get(JobState.WAITING, 0),
         waiting=counts.get(JobState.WAITING, 0),
-        gone_count=session.scalar(select(func.count(Photo.id)).where(folder.is_gone())) or 0,
+        gone_count=session.scalar(select(func.count(Photo.id)).where(is_gone())) or 0,
         gone=[GonePhoto(id=row[0], path=row[1], missing_since=row[2]) for row in gone],
         skipped_count=counts.get(JobState.SKIPPED, 0),
         skipped=[SkippedFile(path=path, reason=reason or "") for path, reason in skipped],
     )
 
 
-def folder_routes(engine: Engine, settings: Settings) -> APIRouter:
+def folder_routes(engine: Engine, settings: Settings, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api/folder")
     connected = settings.photos_dir is not None
 
@@ -115,6 +114,9 @@ def folder_routes(engine: Engine, settings: Settings) -> APIRouter:
         """Removes missing photos from the library. The only way they ever leave it."""
         only_owner(login)
         with Session(engine) as session, session.begin():
-            return Removed(removed=folder.remove_gone_photos(session, photos.ids))
+            removed = remove_gone_photos(session, photos.ids)
+        if storage:
+            storage.delete_previews(removed)
+        return Removed(removed=len(removed))
 
     return router

@@ -4,7 +4,9 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "journeys",
   forbidOnly: true,
-  workers: 1, // all journeys share one app and one account
+  // All journeys share one app and one account, so one failure can make the others fail too.
+  workers: 1,
+  maxFailures: 1,
   reporter: "list",
   timeout: 20_000,
   use: {

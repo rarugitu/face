@@ -105,7 +105,10 @@ test("returns to the login page when the login has ended", async () => {
 });
 
 test("says when logging out did not work", async () => {
-  serverAnswers({ "/api/session": session(false, owner) });
+  serverAnswers({
+    "/api/session": session(false, owner),
+    "/api/uploads": () => Response.json({ count: 0, uploads: [] }),
+  });
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: text.logOut }));
   expect(await screen.findByText(text.serverProblem)).toBeInTheDocument();
