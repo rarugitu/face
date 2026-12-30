@@ -298,6 +298,19 @@ def test_a_worker_that_fails_says_nothing_about_the_photo(
     assert "Looking for faces in an example photo failed" in keeps_nothing.log.messages
 
 
+def test_a_worker_that_dies_during_the_upload_is_noticed(
+    keeps_nothing: Site, monkeypatch: pytest.MonkeyPatch
+):
+    replace_worker(monkeypatch, "import os; os._exit(1)")
+    picture = save(portrait())
+    with keeps_nothing.leave_after(picture, 1000) as connection:
+        wait_until(lambda: not workers())
+        time.sleep(0.3)  # so that the pipe is surely broken when the rest arrives
+        connection.sendall(picture[1000:])
+        assert connection.recv(1000).startswith(b"HTTP/1.1 503")
+    assert "Looking for faces in an example photo failed" in keeps_nothing.log.messages
+
+
 def test_a_worker_that_takes_too_long_is_stopped(
     keeps_nothing: Site, monkeypatch: pytest.MonkeyPatch
 ):

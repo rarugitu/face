@@ -85,8 +85,8 @@ async def send(request: Request, worker: asyncio.StreamWriter) -> None:
             worker.write(part)
             await worker.drain()  # waits until there is room, so nothing piles up here
         worker.close()
-    except (BrokenPipeError, ConnectionResetError) as error:  # it died
-        raise SkippedPhoto(SkipReason.FAILED) from error
+    except BrokenPipeError, ConnectionResetError:
+        return  # it died, so there is no answer to read, and `understand` deals with that
 
 
 async def next_part(parts: AsyncIterator[bytes]) -> bytes:
