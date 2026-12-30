@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
+face-backup = "face.backup:main"
 face-server = "face.app:main"
 face-scanner = "face.scanner:main"
 face-update-database = "face.update_database:main"

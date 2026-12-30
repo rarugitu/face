@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [server, web, prototype, app]
+        part: [server, web, prototype, app, backup]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm # a native ARM64 machine
     timeout-minutes: 15

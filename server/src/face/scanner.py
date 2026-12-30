@@ -16,6 +16,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from face import database, folder, matching
+from face.backup import forget_interrupted
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
 from face.storage import Storage
@@ -71,6 +72,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     tidied = True
                     clear_incoming(storage)
                     remove_leftovers(engine, storage)
+                    forget_interrupted(engine, storage)
                 busy = photos.scan_next()
             # After every photo, so that groups appear while the scan is still running (S5).
             doing = "Matching"

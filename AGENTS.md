@@ -44,8 +44,10 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make up` | Starts the app at `http://127.0.0.1:8080` |
 | `make stop` | Stops it and keeps its data |
 | `make logs` | Follows what it reports |
+| `make backup` | Saves the library to `~/face-backups`, or to `TO=…` |
+| `make restore FILE=…` | Restores a backup, after a question |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
-| `make check-server` | Checks one part. Also `check-web`, `check-prototype` and `check-app`. |
+| `make check-server` | Checks one part. Also `check-web`, `check-prototype`, `check-app` and `check-backup`. |
 | `make face-models` | Downloads the face models for the server tests. `make check-server` does this too. |
 | `make format` | Formats all code |
 
@@ -59,6 +61,7 @@ cd web && pnpm vitest run src/App.test.tsx
 
 - To change the database: edit `server/src/face/tables.py`, then run `uv run face-update-database --draft 0004 "what changes"` in `server/`, with `FACE_DATABASE_URL` set to a throwaway database. Check the result by hand, and add `tests/samples/0004.sql` with a row for every table. Never edit a migration that is already on `main`.
 - The server tests start their own Postgres in Docker. `make check-server` runs them in four processes, and each has its own. To use another one, set `FACE_TEST_DATABASE_URL`.
+- `make check-backup` uses two copies of the app with names of their own. Never run `make backup` or `make restore` to test something: they work on the owner's library.
 - `make check-app` downloads two test browsers the first time. On Linux they also need system libraries: run `pnpm exec playwright install-deps chromium-headless-shell webkit` in `web/`.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
 - The model comparison tool is explained in `prototype/README.md`.

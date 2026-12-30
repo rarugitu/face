@@ -1,0 +1,9 @@
+# Changes for backup-test.sh: no address on this computer, and nothing starts again by itself.
+services:
+  database:
+    restart: "no"
+  server:
+    ports: !reset []
+    restart: "no"
+  scanner:
+    restart: "no"

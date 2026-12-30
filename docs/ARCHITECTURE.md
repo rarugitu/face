@@ -55,6 +55,8 @@ deploy/
   Dockerfile     one image for the server and scanner
   compose.yaml   version 1
   smoke-test.sh  starts a separate copy of the app and checks it
+  backup.sh      backs up and restores, for "make backup" and "make restore"
+  backup-test.sh backs up one copy of the app and restores it into another
   k3s/           version 2
 prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
@@ -354,6 +356,42 @@ How the page stays quick without mixing up answers:
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
 
+## Backup
+
+`backup.py` makes, checks and restores backups (`R3`, `R4`). It is the program `face-backup` in the app's image, and works only with the standard input and output. `deploy/backup.sh` adds what needs the computer: the file, the question, and stopping and starting the app. The nightly backups of version 2 can use the same program.
+
+**The file** is a tar file:
+
+| Part | Holds |
+|---|---|
+| `about.json` | What this is, the version of the database, and totals. It comes first, so that a file from a newer version is refused at once. |
+| `database/<table>.gz` | The rows of each table, as text from Postgres' `COPY` |
+| `uploads/`, `previews/` | The files, as in the `storage` volume |
+| `contents.json` | Size and SHA-256 of everything before it. It comes last, so half a file never has it. |
+
+- **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
+- **New tables** are included without any change here. `LEFT_OUT` names the exceptions: logins and failed logins. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
+- **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
+- **The connected folder is not included,** and neither is `deploy/.env`.
+- **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.
+- The default folder is `~/face-backups`: outside the repo, and not in a folder that a Mac may copy to iCloud, such as Documents.
+
+**Backing up while the app runs**
+
+- For a moment, `wait_for_other_changes` keeps all files as they are. In that time, a transaction starts that goes on seeing the database as it is, and every file gets a second name (a hard link) in `backup/`. That takes no space, and a photo that is deleted a moment later is still in the backup.
+- `backup.sh` writes to a file that ends in `.part`, reads it again completely, and only then gives it its real name.
+- If the library itself has lost a file, the backup is made anyway, with a warning.
+
+**Restoring**
+
+- The app is stopped. The file is checked and unpacked into `restoring/` in the `storage` volume first.
+- One transaction then empties the database, creates the tables in the version of the backup, fills them, and applies the newer database changes. Just before it ends, the files move to their places. Their names contain the hash of the photo, so they can lie next to the old ones.
+- The end of that transaction decides which library there is. Before it, the old library is complete, and after it the new one. Files that the database does not know are deleted afterwards.
+- Postgres writes no errors into its log during this, because they would show the rows.
+- If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it starts. Uploads that were already moved stay in the volume, unused, until the next restore. They are not deleted automatically, because a lost database would then also cost the uploads.
+
+A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and restoring it 17 seconds.
+
 ## Security
 
 - Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.
@@ -374,6 +412,8 @@ How the page stays quick without mixing up answers:
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
+
+- `make check-backup` makes a library in one copy of the app, backs it up and restores it into an empty one, with the same commands that people use. It chooses the copy with `use`, which asks Docker Compose for the names of everything it would touch, and stops unless all of them belong to the test. `test_backup.py` covers damaged files, failures halfway and backups from every older version.
 
 ## Version 2 is already in view
 

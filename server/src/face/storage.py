@@ -7,9 +7,13 @@ from pathlib import Path
 
 class Storage:
     def __init__(self, root: Path) -> None:
+        self.root = root
         self.uploads = root / "uploads"
         self.incoming = root / "incoming"  # uploads that have not been checked yet
         self.previews = root / "previews"
+        # Only while a backup is made or restored.
+        self.backup = root / "backup"
+        self.restoring = root / "restoring"
 
     def upload(self, path: str) -> Path:
         """`path` is what the database holds: a folder named after the content, and the name."""

@@ -21,6 +21,7 @@
 /data/
 /photos/
 /backups/
+face-backup-*.tar*
 *.dump
 *.sql.gz
 .env

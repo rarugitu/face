@@ -2,7 +2,7 @@
 name: face
 
 x-app: &app
-  image: face:local
+  image: ${FACE_IMAGE:-face:local} # another name only for tests
   platform: linux/arm64
   build:
     context: ..

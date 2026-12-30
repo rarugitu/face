@@ -9,7 +9,7 @@ import logging
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
 from face import database, places
 from face.settings import Settings
@@ -22,10 +22,15 @@ def alembic_config() -> Config:
 
 
 def update(engine: Engine, to: str = "head") -> None:
-    config = alembic_config()
     with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.upgrade(config, to)
+        apply(connection, to)
+
+
+def apply(connection: Connection, to: str = "head") -> None:
+    """As a part of the caller's transaction."""
+    config = alembic_config()
+    config.attributes["connection"] = connection
+    command.upgrade(config, to)
 
 
 def draft(engine: Engine, number: str, message: str) -> None:

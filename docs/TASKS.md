@@ -118,7 +118,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### Finish
 
-- [ ] **T21 Backup and restore**: `R3` `R4`
+- [x] **T21 Backup and restore**: `R3` `R4`
   - Needs: T14
   - Build: one command for each, and written steps.
   - Done when: an automated test restores into an empty installation and finds every name, answer and upload.
