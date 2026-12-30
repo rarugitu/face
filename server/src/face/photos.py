@@ -133,6 +133,21 @@ def read(data: bytes) -> Photo:
     )
 
 
+def warm_up() -> None:
+    """Loads all that Pillow and Python otherwise load when a photo first needs it.
+
+    For processes that may not open any file, not even their own, once a photo has arrived.
+    """
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6
+    exif.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.DateTimeOriginal] = "2000:01:01 00:00:00"
+    exif.get_ifd(ExifTags.IFD.GPSInfo)[ExifTags.GPS.GPSLatitude] = (1.0, 1.0, 1.0)
+    for mode, format in (("RGB", "JPEG"), ("P", "PNG"), ("RGBA", "WEBP")):
+        file = io.BytesIO()
+        Image.new(mode, (8, 8)).save(file, format, exif=exif.tobytes())
+        make_preview(read(file.getvalue()).image)
+
+
 def make_preview(image: Image.Image) -> bytes:
     """A small JPEG without the date, place or camera of the original."""
     scale = min(1, PREVIEW_SIZE / max(image.size))

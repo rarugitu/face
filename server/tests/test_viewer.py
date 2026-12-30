@@ -4,9 +4,6 @@ import asyncio
 import hashlib
 import io
 import os
-import threading
-import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -331,29 +328,6 @@ def together(library: Library, addresses: list[str]) -> list[int]:
         return arrived
 
     return asyncio.run(ask())
-
-
-def test_converts_one_photo_at_a_time_without_holding_up_others(
-    library: Library, monkeypatch: pytest.MonkeyPatch
-):
-    data = save(upright_picture(), "HEIF")
-    photo, simple = library.photo(data, "a.heic"), library.photo(JPEG, "a.jpg")
-    busy = threading.Lock()
-    convert: Callable[..., str | bytes] = originals.convert
-
-    def slowly(*arguments: Any) -> str | bytes:
-        assert busy.acquire(blocking=False), "two at the same time"
-        try:
-            time.sleep(0.05)
-            return convert(*arguments)
-        finally:
-            busy.release()
-
-    monkeypatch.setattr(originals, "convert", slowly)
-    # More than there are threads for requests.
-    many = [f"/api/photos/{photo}/full"] * 50
-    arrived = together(library, [*many, f"/api/photos/{simple}/full"])
-    assert arrived.index(50) < 25
 
 
 # D6 and safety: files that are not what they were

@@ -6,36 +6,21 @@ models, and whatever a harmful image file may have done to it.
 """
 
 import base64
-import ctypes
 import json
-import os
-import resource
 import sys
-from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from face import photos, recognition
+from face.confined import (
+    leave_no_trace,
+    leave_others_alone,
+    let_others_go_first,
+    limit_memory,
+    open_nothing_more,
+)
 from face.photos import SkippedPhoto, SkipReason
-
-PR_SET_DUMPABLE = 4
-
-
-def leave_no_trace() -> None:
-    """From here on, this process cannot write to any file, not even when it crashes."""
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    if sys.platform == "linux":
-        # Some systems hand the memory of a crashed process to a program, whatever the limits say.
-        ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
-
-
-def let_others_go_first() -> None:
-    """The website stays responsive, and if memory runs out, this process is the one to go."""
-    os.nice(10)
-    with suppress(OSError):  # only exists on Linux
-        Path("/proc/self/oom_score_adj").write_text("1000")
 
 
 def look_at(data: bytes, recognizer: recognition.Recognizer) -> dict[str, Any]:
@@ -53,9 +38,13 @@ def look_at(data: bytes, recognizer: recognition.Recognizer) -> dict[str, Any]:
 def main() -> None:
     let_others_go_first()
     leave_no_trace()
+    leave_others_alone()
+    limit_memory()
     try:
         # While the photo is still on its way.
         recognizer = recognition.load(Path(sys.argv[1]))
+        photos.warm_up()
+        open_nothing_more()
         answer = look_at(sys.stdin.buffer.read(), recognizer)
     except SkippedPhoto as skipped:
         answer = {"problem": skipped.reason}

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import Scope
 
-from face import database, logs
+from face import confined, database, logs
 from face.folder_routes import folder_routes
 from face.gate import protect
 from face.login import login_routes, make_guard
@@ -90,6 +90,7 @@ def make_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
 
 
 def main() -> None:
+    confined.hide_memory()  # from the processes that open photos, which run as the same user
     settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
     logs.set_up()
     make_server(create_app(settings), settings.host, settings.port).run()

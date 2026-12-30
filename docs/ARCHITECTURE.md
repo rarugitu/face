@@ -13,7 +13,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 ```
 
 - **Server:** the API and the built web interface, in one container.
-- **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests. Only the photo of someone who searches with an example goes past it: a short-lived process of the server looks at that one, see "Searching with an example".
+- **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests. Only the photo of someone who searches with an example goes past it: a short-lived process of the server looks at that one, see "Searching with an example". The server's checks of uploads and photos in full size also happen in such processes, see "Opening photos from users".
 - **Postgres:** the only place that holds state, apart from image files.
 - The server and scanner share one Python project and one container image, started with different commands.
 - The server also needs read access to the connected folder, to show originals.
@@ -137,7 +137,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 **Uploads**
 
 - `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/<content hash>/<file name>` and `previews/`.
-- An upload is saved in `incoming/` first, and moved only after `photos.py` could open it. The size limits are the same as for scanning.
+- An upload is saved in `incoming/` first, and moved only after `photos.py` could open it, in a process of its own. The size limits are the same as for scanning. One upload is checked at a time. If its sender leaves before the end of the check, it is not kept.
 - Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
 - Only the owner can delete.
 - **A deleted file is never forgotten.** The transaction that deletes an upload also writes its hash into `unfinished_deletions`. The file is deleted after that, and the row last. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
@@ -255,7 +255,7 @@ Someone can search with a face in the library, or with a photo from outside it (
 **A photo from outside is never kept**
 
 - **In the server,** the photo goes from the request into a pipe, part by part. It is not read as a form, because the framework writes large form files to the disk. The server never holds the photo as a whole.
-- **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It has taken away its own right to write files, and leaves no memory dump when it crashes. It gets no settings, so it does not know the password of the database. It knows no names either: the server adds them to its answer.
+- **At the other end of the pipe,** `example_worker.py` finds the faces, in a process of its own that ends after one photo. It gives up the same rights as the process in "Opening photos from users", so it cannot write files, and leaves no memory dump when it crashes. It knows no names either: the server adds them to its answer.
 - **If the person leaves,** the server stops that process at once. It also does so after 2 minutes, or when no part of the photo arrives for 30 seconds.
 - **Logs** contain only the address and the status. The address is the same for every photo. The file name is never sent, and recognised names are only in the answer. A failure is logged without its reason.
 - **In the browser,** the photo, the vectors, the names and the page of the results are only in the memory of `ExamplePage`. They are not in the address or the history, so they are gone after leaving or reloading it. The address of a result that someone opens names only that photo of the library.
@@ -371,7 +371,8 @@ How the page stays quick without mixing up answers:
 - JPEG is sent as it is, because every browser turns it upright. So are PNG and WebP without a stored rotation.
 - HEIC is sent as it is only to browsers that list `image/heic` in their `Accept` header, as Safari does. Others get a JPEG.
 - Everything else, such as a rotated PNG or print colours, becomes a JPEG too. This uses the same code as scanning, so the outlines of the faces fit.
-- Only one photo is converted at a time, and those who wait hold no thread. Converting a HEIC photo with 48 megapixels took 0.9 seconds and about 500 MB, and one with 108 megapixels 2 seconds and about 1 GB. Converted photos are not stored, but the browser may keep them as it keeps previews.
+- A process of its own converts the photo, see "Opening photos from users". The server itself only reads the details at the start of a JPEG, in Python alone, to see whether it can be sent as it is.
+- Only one photo is converted at a time, and those who wait hold no thread. Converted photos are not stored, but the browser may keep them as it keeps previews.
 
 **In the web interface**
 
@@ -380,6 +381,43 @@ How the page stays quick without mixing up answers:
 - `FaceLink` leads from a face to its person, and to similar faces. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
+
+## Opening photos from users
+
+Harmful image files are a known way to take over the program that decodes them. The server holds the password of the database, can read all photos and is the only part with access to the internet. So it never decodes a file from a user. `apart.py` sends the photo through a pipe to `photo_worker.py`, which checks an upload or converts a photo for full size, and ends after one photo. Photos to search with go to `example_worker.py`.
+
+**What such a process cannot do.** `confined.py` takes these rights away before any part of the photo is read:
+
+- It gets no settings, so there is no password in it.
+- It can open no file and no connection, not even to read. What it needs is loaded before, by `photos.warm_up`. A part of Pillow that loads later would make good photos look damaged, and a test compares the results.
+- It cannot write to files, start programs, or look into other processes and stop them. The last one uses Landlock, a part of Linux. On a system without Landlock, the server still hides its own memory and settings from it.
+- It can use 4 GB of memory. The largest photos that the app takes need less: 8 bytes for each pixel, and 15 for WebP, so 3 GB for 200 megapixels. Beyond the limit, the reason is "too large".
+- It lets others go first, and on Linux it is the first to be stopped when memory runs out.
+
+**The server** stops the process after 2 minutes, or when the person leaves. It checks the answer like any other input. A process that crashes, hangs or answers nonsense counts as a failed photo, and is logged without details.
+
+**Speed.** Starting a process takes about 0.1 seconds, longer than opening most photos. So while photos keep coming, two spare processes are started in advance, and end 30 seconds after the last photo. They have seen no photo, and each opens only one. Using a process again would be faster still, but then a harmful photo could change what happens to the photos after it.
+
+**Memory.** One upload is checked, one photo converted and one example looked at at a time. The three do not wait for each other, so uploading many photos does not hold up the viewer. Very large photos in all three at once can need more memory than a Pi has. Linux then stops one of these processes and not the website.
+
+Measured in the sandbox on a MacBook with 4 processor cores, with generated photos:
+
+| | Decoding in the server | In a process of its own |
+|---|---|---|
+| Uploads of 12-megapixel JPEGs | 25 a second | 12 a second |
+| Uploads of 12-megapixel HEIC photos | 4.4 a second | 4.3 a second |
+| Uploads of very small JPEGs | 183 a second | 17 a second |
+| JPEG with 12 megapixels in full size | 3 ms | 3 ms |
+| HEIC with 12 megapixels in full size | 0.25 seconds | 0.25 seconds |
+| HEIC with 48 megapixels in full size | 1.1 seconds | 1.1 seconds |
+| Most memory of the server, up to 48 megapixels | 845 MB | 123 MB, and 480 MB for the processes |
+
+The scanner needs longer for a photo than an upload does, so uploads stay ahead of it.
+
+**What still happens elsewhere**
+
+- **Pictures of faces** are cut in the server, from previews. Those are not files from users: the scanner made them from pixels, as new JPEGs, and only a JPEG decoder opens them. Cutting one takes 2 milliseconds, and a page shows 60. A process for each would take 40 times as much work.
+- **The scanner** decodes photos in its own process, which knows the password of the database but has no access to the internet. It can also write previews.
 
 ## Backup
 
@@ -429,6 +467,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - **Numbers from outside** use `Id` in `ids.py`, which refuses what the database cannot hold. `test_hostile_input.py` tries such numbers in all addresses.
 - Version 1 listens only on `127.0.0.1` on the Mac.
 - The database, update and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. So on version 1 nothing stops the server from reaching the internet, but `make check-app` fails if it tries. On k3s a network policy covers all of them.
+- The server never decodes a file from a user, see "Opening photos from users".
 - Logs never contain passwords, people's names, file names, searches or image data. The server writes one line for each request: the method, the form of the address, such as `/api/photos/{photo_id}`, and the status. Successful health checks are left out. Of an error, `logs.py` shows only its kind and its place in the code, because its text can contain anything. Uvicorn's own log of requests is off. Names are still never part of a web address, and `database.py` keeps values out of database errors.
 
 ## Testing
@@ -437,6 +476,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - Most tests use a fake face model that returns fixed vectors. This makes them fast and repeatable. `tests/fake_scanner.py` runs the whole scanner with it in its own process, so that tests can kill it.
 - A few tests run the real models, in `test_recognition.py`, `test_example_photo.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log. It does the same for a face that is recognised.
+- `test_apart.py` takes all decoders away from the server and uses it as always. It also puts harmful code into the processes that open photos, and lets others crash, hang or lie.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - `make check-app` also proves that the app works without the internet, and does not even try to reach it. From the first start to the last journey, every attempt makes the check fail and is named:

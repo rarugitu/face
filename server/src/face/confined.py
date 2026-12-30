@@ -1,0 +1,105 @@
+"""What a process gives up before it opens a photo from a user.
+
+Harmful image files are a known way to take over the program that opens them. These programs run
+in a process of their own, which `apart.py` or `example_photo.py` starts without any settings, so
+there is no password in it. Here it also gives up its rights, because it runs as the same user as
+the server and could otherwise ask the system for all that the server can reach.
+"""
+
+import ctypes
+import os
+import resource
+import struct
+import sys
+import warnings
+from contextlib import suppress
+from pathlib import Path
+
+# In bytes. A photo with 200 megapixels, the largest that the app takes, needs less.
+MOST_MEMORY = 4 * 1024**3
+
+PR_SET_DUMPABLE = 4
+PR_SET_NO_NEW_PRIVS = 38
+
+# Landlock, a part of Linux that lets a process give up rights. These are the same on every
+# processor. The Python library has no functions for it.
+CREATE_RULESET, RESTRICT_SELF = 444, 446
+ASK_FOR_VERSION = 1
+ALL_CHANGES_TO_FILES = {1: 0x1FF3, 2: 0x3FF3}  # everything except reading files and folders
+ALL_CHANGES_SINCE_VERSION_3 = 0x7FF3
+ALL_CONNECTIONS = 0b11  # both listening and connecting, over TCP
+ALL_PROCESSES = 0b11  # both signals and abstract sockets
+
+
+def let_others_go_first() -> None:
+    """The website stays responsive, and if memory runs out, this process is the one to go."""
+    os.nice(10)
+    with suppress(OSError):  # only exists on Linux
+        Path("/proc/self/oom_score_adj").write_text("1000")
+
+
+def hide_memory() -> None:
+    """Other processes of the same user can no longer read the memory or settings of this one."""
+    if sys.platform == "linux":
+        ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
+
+
+def leave_no_trace() -> None:
+    """From here on, this process cannot write to any file, not even when it crashes."""
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # Some systems hand the memory of a crashed process to a program, whatever the limits say.
+    hide_memory()
+
+
+def leave_others_alone() -> bool:
+    """Gives up connections, and any way to look into other processes or to stop them.
+
+    Has to happen before there are threads, because it only counts for those that start later.
+    Gives False on systems that cannot do this. The other limits still hold there.
+    """
+    if sys.platform != "linux":
+        return False
+    system = ctypes.CDLL(None)
+    version = system.syscall(CREATE_RULESET, None, ctypes.c_size_t(0), ASK_FOR_VERSION)
+    if version < 1:
+        return False
+    rules = struct.pack(
+        "QQQ",
+        ALL_CHANGES_TO_FILES.get(version, ALL_CHANGES_SINCE_VERSION_3),
+        ALL_CONNECTIONS if version >= 4 else 0,
+        ALL_PROCESSES if version >= 6 else 0,
+    )
+    ruleset = system.syscall(CREATE_RULESET, rules, ctypes.c_size_t(len(rules)), 0)
+    if ruleset < 0:
+        return False
+    try:
+        system.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+        return system.syscall(RESTRICT_SELF, ruleset, 0) == 0
+    finally:
+        os.close(ruleset)
+
+
+def limit_memory() -> None:
+    """Beyond this, opening a photo fails, instead of slowing down or stopping everything else."""
+    if sys.platform == "linux":
+        resource.setrlimit(resource.RLIMIT_DATA, (MOST_MEMORY, MOST_MEMORY))
+
+
+def used_much_memory() -> bool:
+    """Whether a photo that seems damaged probably needs more memory than there is.
+
+    Not every decoder says so when it runs out of memory.
+    """
+    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    return sys.platform == "linux" and used > MOST_MEMORY / 2
+
+
+def open_nothing_more() -> None:
+    """No file, no folder and no connection of any kind. What is open already stays open.
+
+    Everything that the process needs has to be loaded before, including parts of libraries.
+    `photos.warm_up` does that.
+    """
+    warnings.simplefilter("ignore")  # Python opens its own source code to print one
+    resource.setrlimit(resource.RLIMIT_NOFILE, (0, 0))

@@ -13,9 +13,10 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session, aliased
 
-from face import originals
+from face import originals, photo_worker
+from face.apart import PersonLeft, ask
 from face.originals import Original, OriginalProblem, StoredFile, Unavailable
-from face.photos import SkippedPhoto
+from face.photos import SkippedPhoto, SkipReason
 from face.search_routes import LARGEST_ID
 from face.settings import Settings
 from face.storage import Storage
@@ -255,23 +256,25 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             return Response(status_code=304, headers=headers)
         found = await run_in_threadpool(open_or_refuse, photo_id)
         try:
+            converted = b""
             shown = await run_in_threadpool(originals.quick_kind, found.file, shows_heic)
             if shown is None:
                 async with one_at_a_time:
-                    # Someone who has moved on to another photo no longer needs this one.
-                    if await request.is_disconnected():
-                        found.file.close()
-                        return Response(status_code=204)
-                    shown = await run_in_threadpool(originals.convert, found.file)
+                    shown, converted = await ask(request, photo_worker.CONVERT, found.file)
+                if shown is None:
+                    raise SkippedPhoto(SkipReason.FAILED)
+        except PersonLeft:  # someone who has moved on to another photo no longer needs this one
+            found.file.close()
+            return Response(status_code=204)
         except SkippedPhoto as skipped:
             found.file.close()
             raise problem(422, CANNOT_BE_SHOWN) from skipped
         except BaseException:
             found.file.close()
             raise
-        if isinstance(shown, bytes):
+        if converted:
             found.file.close()
-            return Response(shown, media_type="image/jpeg", headers=headers)
+            return Response(converted, media_type="image/jpeg", headers=headers)
         found.file.seek(0)
         headers["Content-Length"] = str(found.size)
         return StreamingResponse(originals.read_parts(found), media_type=shown, headers=headers)

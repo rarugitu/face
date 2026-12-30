@@ -6,7 +6,6 @@ file is opened step by step without following links, and compared with what the 
 
 import errno
 import hashlib
-import io
 import os
 import stat
 from collections.abc import Iterator, Sequence
@@ -19,11 +18,10 @@ from pathlib import Path, PurePosixPath
 from PIL import ExifTags, Image
 
 from face import photos
-from face.photos import FORMATS, TURNS
+from face.photos import TURNS
 from face.scan import is_off
 
 PART = 1024**2  # bytes to read and send at once
-QUALITY = 90  # of converted photos
 
 HEIC_KINDS = {b"heic", b"heix"}  # what a browser means when it says that it can show HEIC
 
@@ -145,7 +143,8 @@ def read_parts(original: Original) -> Iterator[bytes]:
 def quick_kind(file: BufferedReader, shows_heic: bool) -> str | None:
     """The media type if the browser shows this file just as the scanner saw it.
 
-    Empty when that is not so, or takes longer to find out. Never decodes a picture.
+    Empty when that is not so, or takes longer to find out. Reads only the start of a JPEG,
+    in Python alone, and never decodes a picture. The rest is for `photo_worker.py`.
     """
     start = file.read(12)
     file.seek(0)
@@ -154,7 +153,7 @@ def quick_kind(file: BufferedReader, shows_heic: bool) -> str | None:
     if not start.startswith(b"\xff\xd8"):
         return None
     try:
-        image = Image.open(file, formats=FORMATS)
+        image = Image.open(file, formats=("JPEG",))
         turned = photos.read_exif(image).get(ExifTags.Base.Orientation, 1)
         # Pillow also finds a rotation in XMP, where browsers do not look.
         exif = Image.Exif()
@@ -167,30 +166,3 @@ def quick_kind(file: BufferedReader, shows_heic: bool) -> str | None:
         return None  # converting it gives the reason
     finally:
         file.seek(0)
-
-
-def convert(file: BufferedReader) -> str | bytes:
-    """The media type if the file can be shown as it is, and otherwise an upright JPEG.
-
-    Can take much memory, so the caller makes sure that this happens once at a time. Raises
-    SkippedPhoto when the photo cannot be read.
-    """
-    data = file.read()
-    if kind := upright_kind(data):
-        return kind
-    # The same code as for scanning, so the outlines of the faces fit.
-    image = photos.read(data).image
-    del data
-    result = io.BytesIO()
-    image.save(result, "JPEG", quality=QUALITY, icc_profile=image.info.get("icc_profile"))
-    return result.getvalue()
-
-
-def upright_kind(data: bytes) -> str | None:
-    """The media type of a PNG or WebP without a rotation. Not every browser applies one there."""
-    try:
-        with Image.open(io.BytesIO(data), formats=("PNG", "WEBP")) as image:
-            rotation = photos.read_exif(image).get(ExifTags.Base.Orientation, 1)
-            return None if rotation in TURNS else f"image/{str(image.format).lower()}"
-    except Exception:
-        return None

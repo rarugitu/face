@@ -1,10 +1,10 @@
 """Uploading photos through the browser, and deleting them again."""
 
+import asyncio
 import contextlib
 import errno
 import hashlib
 import logging
-import threading
 import time
 import uuid
 from datetime import datetime
@@ -18,7 +18,8 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from face import photos
+from face import photo_worker, photos
+from face.apart import PersonLeft, ask
 from face.database import wait_for_other_changes
 from face.ids import Id
 from face.library import (
@@ -51,6 +52,7 @@ STATUS = {
     SkipReason.UNSUPPORTED: 415,
     SkipReason.DAMAGED: 422,
     SkipReason.NO_ACCESS: 500,
+    SkipReason.FAILED: 503,
 }
 
 
@@ -206,11 +208,13 @@ def clear_incoming(storage: Storage) -> None:
 
 def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api/uploads")
-    one_at_a_time = threading.Lock()  # opening a large photo takes hundreds of megabytes
+    # Opening a large photo takes hundreds of megabytes. Those who wait hold no thread.
+    one_at_a_time = asyncio.Lock()
 
-    def check(arrived: Path) -> None:
-        with one_at_a_time:
-            photos.read(photos.load(arrived))
+    async def check(request: Request, arrived: Path) -> None:
+        async with one_at_a_time:
+            with arrived.open("rb") as file:
+                await ask(request, photo_worker.CHECK, file)
 
     @router.get("")
     def list_uploads() -> Uploads:  # pyright: ignore[reportUnusedFunction]
@@ -256,10 +260,12 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         try:
             await run_in_threadpool(clear_incoming, storage)
             digest = await receive(request, arrived)
-            await run_in_threadpool(check, arrived)
+            await check(request, arrived)
             result = await run_in_threadpool(keep, engine, storage, arrived, name, digest)
         except SkippedPhoto as skipped:
             raise HTTPException(STATUS[skipped.reason], skipped.reason.value) from skipped
+        except PersonLeft as left:
+            raise HTTPException(400, "cut off") from left  # nobody is there to read it
         except OSError as error:
             if error.errno in {errno.ENOSPC, errno.EDQUOT}:
                 raise HTTPException(507, "no space left") from error

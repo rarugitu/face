@@ -414,6 +414,7 @@ def test_files_that_are_too_large_are_refused(keeps_nothing: Site, monkeypatch: 
         "import os; os._exit(1)",
         "print('{\"faces\": 1}')",
         "import sys; print(sys.stdin.buffer.read())",
+        "import sys; sys.stdin.buffer.read()\nwhile True: print('a' * 99999)",
     ],
 )
 def test_a_worker_that_fails_says_nothing_about_the_photo(

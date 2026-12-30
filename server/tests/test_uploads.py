@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,12 +31,13 @@ def storage(tmp_path: Path) -> Storage:
 
 
 @pytest.fixture
-def owner(engine: Engine, storage: Storage) -> TestClient:
+def owner(engine: Engine, storage: Storage) -> Iterator[TestClient]:
     settings = settings_for(engine.url.render_as_string(hide_password=False))
     app = create_app(settings.model_copy(update={"storage_dir": storage.uploads.parent}))
-    client = TestClient(app)
-    client.post("/api/setup", json={"name": "Owner", "password": "a long password"})
-    return client
+    # With one event loop for all requests, as in the real server.
+    with TestClient(app) as client:
+        client.post("/api/setup", json={"name": "Owner", "password": "a long password"})
+        yield client
 
 
 @pytest.fixture
@@ -178,9 +180,12 @@ def test_uploads_that_are_too_large_are_refused(
     assert stored_files(storage) == []
 
 
-def test_enormous_pictures_are_refused(owner: TestClient, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(photos, "MAX_PIXELS", 100)
-    assert upload(owner, picture()).status_code == 413
+def test_enormous_pictures_are_refused(owner: TestClient, storage: Storage):
+    enormous = io.BytesIO()
+    Image.new("1", (20_000, 15_000)).save(enormous, "PNG")
+    answer = upload(owner, enormous.getvalue())
+    assert (answer.status_code, answer.json()) == (413, {"detail": "too large"})
+    assert stored_files(storage) == []
 
 
 @pytest.mark.parametrize(

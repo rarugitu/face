@@ -19,6 +19,7 @@ from fastapi import Request
 from pydantic import Base64Bytes, BaseModel, ValidationError
 
 from face import photos
+from face.apart import PersonLeft, unless_left
 from face.photos import SkippedPhoto, SkipReason
 
 log = logging.getLogger("face.example")
@@ -26,6 +27,7 @@ log = logging.getLogger("face.example")
 WORKER = (sys.executable, "-I", "-m", "face.example_worker")
 LONGEST_PAUSE = 30  # seconds without a part of the photo, such as from a laptop that fell asleep
 LONGEST_LOOK = 120  # seconds, once the photo is there
+LARGEST_ANSWER = 50 * 1024**2  # much more than a preview and a crowd of faces need
 
 
 class ExampleFace(BaseModel):
@@ -53,10 +55,6 @@ class Problem(BaseModel):
     problem: SkipReason
 
 
-class PersonLeft(Exception):  # noqa: N818  # not an error
-    """Nobody waits for the answer any more."""
-
-
 async def find_faces(request: Request, models: Path) -> ExamplePhoto:
     """Raises SkippedPhoto when the photo cannot be used, and PersonLeft."""
     worker = await asyncio.create_subprocess_exec(
@@ -69,7 +67,7 @@ async def find_faces(request: Request, models: Path) -> ExamplePhoto:
     assert worker.stdin and worker.stdout  # noqa: S101  # because both are pipes
     try:
         await send(request, worker.stdin)
-        output = await read_unless_left(request, worker.stdout)
+        output = await unless_left(request, read(worker.stdout), LONGEST_LOOK)
     finally:
         with suppress(ProcessLookupError):
             worker.kill()
@@ -100,24 +98,12 @@ async def next_part(parts: AsyncIterator[bytes]) -> bytes:
         raise PersonLeft from error
 
 
-async def read_unless_left(request: Request, worker: asyncio.StreamReader) -> bytes:
-    async def leaving() -> None:
-        while (await request.receive())["type"] != "http.disconnect":
-            pass
-
-    answer, left = asyncio.ensure_future(worker.read()), asyncio.ensure_future(leaving())
-    try:
-        await asyncio.wait(
-            (answer, left), timeout=LONGEST_LOOK, return_when=asyncio.FIRST_COMPLETED
-        )
-        if answer.done():
-            return answer.result()
-        if left.done():
-            raise PersonLeft
-        raise SkippedPhoto(SkipReason.FAILED)
-    finally:
-        answer.cancel()
-        left.cancel()
+async def read(worker: asyncio.StreamReader) -> bytes:
+    """The answer, or the start of one that would fill the memory. `understand` refuses that."""
+    answer = bytearray()
+    while len(answer) <= LARGEST_ANSWER and (part := await worker.read(1024**2)):
+        answer += part
+    return bytes(answer)
 
 
 def understand(output: bytes) -> ExamplePhoto:
