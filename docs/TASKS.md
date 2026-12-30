@@ -74,7 +74,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
 
 ### People
 
-- [ ] **T13 Grouping and matching**: `P4` `P5` `P6` `S5`
+- [x] **T13 Grouping and matching**: `P4` `P5` `P6` `S5`
   - Needs: T12
   - Build: group unnamed faces, match new faces to people, and queue doubtful ones.
   - Done when: tests prove that no rescan or regrouping changes a person's answer, and the accuracy targets are met with the prototype's tool.
