@@ -1,5 +1,5 @@
-# One image for the server and the scanner. ARM64 only (rule 5 in AGENTS.md).
-FROM --platform=linux/arm64 node:24-trixie-slim AS web
+# One image for the server and the scanner. ARM64 only (rule 5 in AGENTS.md): compose.yaml sets that.
+FROM node:24-trixie-slim AS web
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN npm install --global "$(node --print 'require("./package.json").packageManager')" \
@@ -11,7 +11,7 @@ RUN pnpm build
 # GPL, which does not fit this project, and Face only needs to read HEIC. Keep these two libraries
 # on the newest version: they often get security fixes. More than 4 compilers at once can run out
 # of memory.
-FROM --platform=linux/arm64 python:3.14-slim-trixie AS heic
+FROM python:3.14-slim-trixie AS heic
 RUN apt-get update && apt-get install --yes --no-install-recommends \
     ca-certificates cmake g++ git make pkg-config
 WORKDIR /build
@@ -43,7 +43,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY server/src ./src
 RUN uv sync --locked --no-dev --no-editable
 
-FROM --platform=linux/arm64 python:3.14-slim-trixie
+FROM python:3.14-slim-trixie
 RUN useradd --system --uid 10001 face
 COPY --from=heic /usr/local/lib/libde265.so.0 /usr/local/lib/libheif.so.1 /usr/local/lib/
 RUN ldconfig
