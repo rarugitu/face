@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Account, ScanProgress, Upload } from "../api";
 import { Messages } from "../parts/Messages";
@@ -38,6 +39,7 @@ beforeEach(() => {
 function open(
   refuse: Record<string, number> = {},
   role: Account["role"] = "owner",
+  address = "/",
 ) {
   let uploads: Upload[] = [];
   let nextId = 1;
@@ -64,6 +66,19 @@ function open(
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/api/scan") return Response.json(library.progress);
+    const [, id, part] = /^\/api\/photos\/(\d+)(.*)$/.exec(url.pathname) ?? [];
+    if (id && part === "/neighbours")
+      return Response.json({
+        newer: library.photos.findLast((other) => other > Number(id)) ?? null,
+        older: library.photos.find((other) => other < Number(id)) ?? null,
+      });
+    if (id && part === "/original/state")
+      return Response.json({ problem: null });
+    if (id)
+      return Response.json({
+        ...{ id: Number(id), width: 4, height: 3, taken_at: null },
+        ...{ has_location: false, place: null, files: [], faces: [] },
+      });
     if (url.pathname === "/api/photos") {
       const before = Number(url.searchParams.get("before") ?? Infinity);
       const older = library.photos.filter((id) => id < before);
@@ -82,9 +97,14 @@ function open(
   );
   vi.stubGlobal("fetch", server);
   render(
-    <Messages>
-      <PhotosPage account={{ name: "Anna", role }} onLoggedOut={onLoggedOut} />
-    </Messages>,
+    <MemoryRouter initialEntries={[address]}>
+      <Messages>
+        <PhotosPage
+          account={{ name: "Anna", role }}
+          onLoggedOut={onLoggedOut}
+        />
+      </Messages>
+    </MemoryRouter>,
   );
   return server;
 }
@@ -242,4 +262,66 @@ test("shows the photos in pages", async () => {
   await vi.waitFor(() => {
     expect(shown()[0]).toBe("/api/photos/70/preview");
   });
+});
+
+/** Which photo the viewer shows. */
+async function expectOpen(id: number) {
+  await vi.waitFor(() => {
+    const picture = within(screen.getByRole("dialog")).getByRole("img");
+    expect(picture).toHaveAttribute("src", `/api/photos/${String(id)}/preview`);
+  });
+}
+
+const linkTo = (id: number) =>
+  document.querySelector(`a[href="/photos/${String(id)}"]`);
+
+/** Presses it again until it works, because the neighbours have to be known first. */
+async function press(key: string, opens: number) {
+  await vi.waitFor(() => {
+    expect(
+      screen.getByRole("button", {
+        name: key === "ArrowRight" ? text.nextPhoto : text.previousPhoto,
+      }),
+    ).toHaveAttribute("aria-disabled", "false");
+  });
+  fireEvent.keyDown(document.body, { key });
+  await expectOpen(opens);
+}
+
+test("opens a photo, moves across pages, and returns to the last one", async () => {
+  library.photos = Array.from({ length: 130 }, (_, index) => 130 - index);
+  library.progress = { ...quiet, total: 130, done: 130, photos: 130 };
+  open();
+  await screen.findByText(text.photoPage(1, 3));
+  const lastOnPage = linkTo(71);
+  if (!lastOnPage) throw new Error("The photo has no link");
+  fireEvent.click(lastOnPage);
+  await expectOpen(71);
+  await press("ArrowRight", 70);
+  await screen.findByText(text.photoPage(2, 3));
+  await press("ArrowLeft", 71);
+  await screen.findByText(text.photoPage(1, 3));
+  await press("ArrowRight", 70);
+  await vi.waitFor(() => {
+    expect(linkTo(70)).toBeInTheDocument();
+  });
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await vi.waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  expect(linkTo(70)).toHaveFocus();
+});
+
+test("a photo opened by its address has neighbours too", async () => {
+  library.photos = Array.from({ length: 130 }, (_, index) => 130 - index);
+  library.progress = { ...quiet, total: 130, done: 130, photos: 130 };
+  open({}, "owner", "/photos/12");
+  await expectOpen(12);
+  await press("ArrowRight", 11);
+  fireEvent.click(screen.getByRole("button", { name: text.close }));
+  await vi.waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  // It is not on the first page, so the keyboard starts at the title.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });

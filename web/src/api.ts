@@ -77,6 +77,35 @@ export interface Questions {
   questions: Question[];
 }
 
+export interface FaceDetails {
+  id: number;
+  /** Fractions of the upright photo, from 0 to 1. */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  /** Without a name, this is a group of similar faces. */
+  person: { id: number; name: string | null } | null;
+}
+
+export interface PhotoDetails {
+  id: number;
+  /** Of the upright photo, in full size. */
+  width: number;
+  height: number;
+  taken_at: string | null;
+  /** Can be true without a place, such as at sea. */
+  has_location: boolean;
+  /** The nearest town, and its city when it is only a district. */
+  place: { town: string; city: string | null; country: string } | null;
+  /** All hold the same photo. The folder is null for uploads, and empty at the top. */
+  files: { name: string; folder: string | null; missing: boolean }[];
+  /** From left to right. */
+  faces: FaceDetails[];
+}
+
+export type OriginalProblem = "folder_off" | "no_access" | "changed" | "gone";
+
 export class RequestFailed extends Error {
   constructor(
     /** The HTTP status, or 0 when there was no answer. */
@@ -167,6 +196,39 @@ export async function getPhotos(before?: number): Promise<PhotoPage> {
 
 export function previewAddress(id: number): string {
   return `/api/photos/${String(id)}/preview`;
+}
+
+export function fullSizeAddress(id: number): string {
+  return `/api/photos/${String(id)}/full`;
+}
+
+export function originalAddress(id: number): string {
+  return `/api/photos/${String(id)}/original`;
+}
+
+export async function getPhoto(id: number): Promise<PhotoDetails> {
+  const response = await request(`/api/photos/${String(id)}`);
+  return (await response.json()) as PhotoDetails;
+}
+
+/** The photos next to this one in the list of all photos. */
+export async function getNeighbours(
+  id: number,
+): Promise<{ newer: number | null; older: number | null }> {
+  const response = await request(`/api/photos/${String(id)}/neighbours`);
+  return (await response.json()) as {
+    newer: number | null;
+    older: number | null;
+  };
+}
+
+/** Why the original cannot be opened now, or null when it can. */
+export async function getOriginalProblem(
+  id: number,
+): Promise<OriginalProblem | null> {
+  const response = await request(`/api/photos/${String(id)}/original/state`);
+  return ((await response.json()) as { problem: OriginalProblem | null })
+    .problem;
 }
 
 /** Says whether the photo is new. False means that it was uploaded before. */

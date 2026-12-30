@@ -1,0 +1,77 @@
+import type { ReactNode } from "react";
+import type { FaceDetails, PhotoDetails } from "../api";
+import { text } from "../text/en";
+
+function describeDate(takenAt: string | null): string {
+  if (!takenAt) return text.noDate;
+  return new Date(takenAt).toLocaleString("en", {
+    dateStyle: "long",
+    timeStyle: "short",
+  });
+}
+
+function describePlace(photo: PhotoDetails): string {
+  if (!photo.place)
+    return photo.has_location ? text.noTownNearby : text.noLocation;
+  const { town, city, country } = photo.place;
+  const countries = new Intl.DisplayNames("en", { type: "region" });
+  return text.near([
+    town,
+    ...(city ? [city] : []),
+    countries.of(country) ?? country,
+  ]);
+}
+
+function describeFolder(folder: string | null): string {
+  if (folder === null) return text.inUploads;
+  return folder ? text.inFolder(folder) : text.inTopFolder;
+}
+
+/** Where and when a photo was taken, its files, and who is in it. */
+export function PhotoFacts(props: {
+  photo: PhotoDetails;
+  faceActions?: (face: FaceDetails) => ReactNode;
+}) {
+  const { photo, faceActions } = props;
+  return (
+    <div className="facts">
+      <h3>{text.photoDetails}</h3>
+      <dl>
+        <dt>{text.dateTaken}</dt>
+        <dd>{describeDate(photo.taken_at)}</dd>
+        <dt>{text.place}</dt>
+        <dd>{describePlace(photo)}</dd>
+        <dt>{photo.files.length > 1 ? text.files : text.file}</dt>
+        {photo.files.length === 0 && <dd>{text.noFile}</dd>}
+        {photo.files.map((file, index) => (
+          // Files never change places while a photo is open, and two can have the same name.
+          <dd key={index}>
+            <span className="path">{file.name}</span>
+            <small className="path">{describeFolder(file.folder)}</small>
+            {file.missing && (
+              <small className="problem">{text.fileMissing}</small>
+            )}
+          </dd>
+        ))}
+        <dt>{text.photoSize}</dt>
+        <dd>{text.pixels(photo.width, photo.height)}</dd>
+      </dl>
+      <h3>{text.faces(photo.faces.length)}</h3>
+      {photo.faces.length === 0 ? (
+        <p>{text.noFaces}</p>
+      ) : (
+        <ul>
+          {photo.faces.map((face, index) => (
+            <li key={face.id}>
+              <span className="path">
+                {/* The same number as on its outline. */}
+                {face.person?.name ?? text.unnamedFace(index + 1)}
+              </span>
+              {faceActions?.(face)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

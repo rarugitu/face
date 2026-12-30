@@ -98,6 +98,61 @@ export const text = {
   photoFrom: (date: string) => `Photo from ${date}`,
   photoWithoutDate: "Photo without a date",
 
+  previousPhoto: "Previous photo",
+  nextPhoto: "Next photo",
+  outlineFaces: "Outline faces",
+  fullSize: "Full size",
+  download: "Download",
+  viewerKeys: "Keys: ← and → for other photos, Esc to close.",
+  fullSizeKeys:
+    "Look around with the arrow keys or by dragging. Esc shows the whole photo again.",
+  photoArea: "Photo in full size",
+  loadingFullSize: "Loading the full size…",
+  photoAndFaces: (photo: string, names: string[], unnamed: number) => {
+    const others =
+      unnamed > 0
+        ? [
+            unnamed === 1
+              ? "1 face without a name"
+              : `${String(unnamed)} faces without a name`,
+          ]
+        : [];
+    const all = new Intl.ListFormat("en").format([...names, ...others]);
+    return all ? `${photo}, with ${all}` : photo;
+  },
+  photoDetails: "Details",
+  dateTaken: "Date",
+  noDate: "No date",
+  place: "Place",
+  near: (places: string[]) => `Near ${places.join(", ")}`,
+  noTownNearby: "No town nearby",
+  noLocation: "No location",
+  file: "File",
+  files: "Files",
+  inFolder: (folder: string) => `Folder: ${folder}`,
+  inTopFolder: "Directly in the photo folder",
+  inUploads: "Uploaded",
+  fileMissing: "Missing from the folder",
+  noFile: "No file holds this photo any more.",
+  photoSize: "Size",
+  pixels: (width: number, height: number) =>
+    `${String(width)} × ${String(height)} pixels`,
+  faces: (count: number) => `Faces (${String(count)})`,
+  noFaces: "No faces were found in this photo.",
+  unnamedFace: (number: number) => `Face ${String(number)}, without a name`,
+  unknownPhoto: "This photo is not in your library. It may have been removed.",
+  originalProblems: {
+    folder_off:
+      "The original is not available, because the photo folder cannot be reached. Check that its disk is connected and turned on. You can still see the smaller preview.",
+    no_access:
+      "The original is not available, because Face is not allowed to open it. You can still see the smaller preview.",
+    changed:
+      "The original is not available, because its file was changed. Look for new photos in the photo folder. You can still see the smaller preview.",
+    gone: "The original is not available, because its file was moved or deleted. You can still see the smaller preview.",
+  },
+  cannotBeShown:
+    "The full size cannot be shown. You can still download the original.",
+
   folder: "Photo folder",
   folderNotConnected:
     "No photo folder is connected. Set FACE_PHOTO_FOLDER in the file deploy/.env to the full path of a folder, then start the app again.",

@@ -57,12 +57,15 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route element={layout}>
+            {/* One page for both, so that the list and uploads go on behind an open photo. */}
             <Route
-              index
               element={
                 <PhotosPage account={session.account} onLoggedOut={logOut} />
               }
-            />
+            >
+              <Route index element={null} />
+              <Route path="photos/:photoId" element={null} />
+            </Route>
             <Route
               path="folder"
               element={<FolderPage onLoggedOut={logOut} />}

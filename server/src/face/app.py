@@ -20,6 +20,7 @@ from face.search_routes import search_routes
 from face.settings import Settings
 from face.storage import Storage
 from face.uploads import upload_routes
+from face.viewer_routes import viewer_routes
 
 
 class Health(BaseModel):
@@ -68,6 +69,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(search_routes(engine))
     app.include_router(people_routes(engine, storage))
     app.include_router(question_routes(engine))
+    app.include_router(viewer_routes(engine, settings, storage))
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))

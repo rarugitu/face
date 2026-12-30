@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Account,
   deleteUpload,
+  getNeighbours,
   getPhotos,
   getProgress,
   getUploads,
@@ -18,9 +19,11 @@ import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { PhotoGrid } from "../parts/PhotoGrid";
 import { photoName } from "../parts/photoName";
+import { PhotoViewer } from "../parts/PhotoViewer";
 import { ScanStatus } from "../parts/ScanStatus";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
+import { useViewer } from "../parts/useViewer";
 import { text } from "../text/en";
 
 const PHOTO_KINDS =
@@ -146,7 +149,6 @@ function ScannedPhotos(props: {
     <section>
       <h2>{text.scannedPhotos}</h2>
       <PhotoGrid
-        linked={false}
         photos={page.photos.map((photo) => ({
           id: photo.id,
           preview: previewAddress(photo.id),
@@ -181,6 +183,32 @@ function ScannedPhotos(props: {
   );
 }
 
+/** The photos next to the open one. Works for every photo, also when it is on another page. */
+function useNeighbours(id: number | undefined, onLoggedOut: () => void) {
+  const [found, setFound] = useState<{
+    id: number;
+    newer: number | null;
+    older: number | null;
+  }>();
+  useEffect(() => {
+    if (id === undefined) return;
+    let current = true;
+    getNeighbours(id).then(
+      (neighbours) => {
+        if (current) setFound({ id, ...neighbours });
+      },
+      (error: unknown) => {
+        if (error instanceof RequestFailed && error.status === 401)
+          onLoggedOut();
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, onLoggedOut]);
+  return found && found.id === id ? found : undefined;
+}
+
 export function PhotosPage(props: {
   account: Account;
   onLoggedOut: () => void;
@@ -195,6 +223,8 @@ export function PhotosPage(props: {
   const [failed, setFailed] = useState(false);
   const [deleting, setDeleting] = useState<Upload>();
   const showMessage = useMessage();
+  const viewer = useViewer("/", "/photos");
+  const neighbours = useNeighbours(viewer.id, onLoggedOut);
 
   const look = useCallback(async () => {
     const number = ++newestLook.current;
@@ -238,6 +268,28 @@ export function PhotosPage(props: {
   useRepeat(look, scanning || uploading.total > 0);
   const addFiles = useCallback((files: File[]) => void add(files), [add]);
   const hovering = useDroppedFiles(addFiles);
+
+  function showNewer() {
+    setPagesBefore(pagesBefore.slice(0, -1));
+  }
+
+  function showOlder() {
+    const last = photos?.photos.at(-1);
+    // Not twice, when someone clicks again before the page has changed.
+    if (last && last.id !== pagesBefore.at(-1))
+      setPagesBefore([...pagesBefore, last.id]);
+  }
+
+  /** The list behind the viewer follows, so that closing it returns to the right place. */
+  function moveTo(id: number) {
+    const shown = photos?.photos ?? [];
+    if (id < (viewer.id ?? 0)) {
+      if (viewer.id === shown.at(-1)?.id && photos?.has_older) showOlder();
+    } else if (viewer.id === shown[0]?.id && pagesBefore.length > 0) {
+      showNewer();
+    }
+    viewer.move(id);
+  }
 
   return (
     <Page title={text.photos}>
@@ -285,15 +337,8 @@ export function PhotosPage(props: {
           page={photos}
           number={pagesBefore.length + 1}
           total={progress.photos}
-          onNewer={() => {
-            setPagesBefore(pagesBefore.slice(0, -1));
-          }}
-          onOlder={() => {
-            const last = photos.photos.at(-1);
-            // Not twice, when someone clicks again before the page has changed.
-            if (last && last.id !== pagesBefore.at(-1))
-              setPagesBefore([...pagesBefore, last.id]);
-          }}
+          onNewer={showNewer}
+          onOlder={showOlder}
         />
       )}
       {uploads && uploads.count > 0 && (
@@ -322,6 +367,16 @@ export function PhotosPage(props: {
             ))}
           </ul>
         </section>
+      )}
+      {viewer.id !== undefined && (
+        <PhotoViewer
+          id={viewer.id}
+          previous={neighbours?.newer}
+          next={neighbours?.older}
+          onMove={moveTo}
+          onClose={viewer.close}
+          onLoggedOut={onLoggedOut}
+        />
       )}
       {deleting && (
         <Dialog

@@ -111,7 +111,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: choose people, dates and places, and show the results.
   - Done when: a search can be reopened from its web address, and empty results explain what to change.
 
-- [ ] **T20 Photo viewer**: `D1` `D2` `D3` `D4`
+- [x] **T20 Photo viewer**: `D1` `D2` `D3` `D4`
   - Needs: T07, T17
   - Build: large view with outlined faces, photo details, full size, download and keyboard control.
   - Done when: outlines sit correctly on rotated photos, and HEIC opens in both Chrome and Safari.

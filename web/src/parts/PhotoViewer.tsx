@@ -1,0 +1,304 @@
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type FaceDetails,
+  getOriginalProblem,
+  getPhoto,
+  type OriginalProblem,
+  originalAddress,
+  type PhotoDetails,
+  RequestFailed,
+} from "../api";
+import { text } from "../text/en";
+import { describePhoto, describeWithFaces } from "./describePhoto";
+import { PhotoFacts } from "./PhotoFacts";
+import { PhotoPicture } from "./PhotoPicture";
+import { focusPhoto } from "./useViewer";
+import "./viewer.css";
+
+const STEP = 120; // pixels for each press of an arrow key in full size
+
+const DIRECTIONS: Partial<Record<string, [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/** What the server said about one photo. */
+interface Answer {
+  id: number;
+  photo?: PhotoDetails;
+  problem?: string;
+}
+
+const isLoggedOut = (error: unknown) =>
+  error instanceof RequestFailed && error.status === 401;
+
+function explain(error: unknown): string {
+  // 422 is what the server says to an address that makes no sense.
+  const isUnknown =
+    error instanceof RequestFailed && [404, 422].includes(error.status);
+  return isUnknown ? text.unknownPhoto : text.serverProblem;
+}
+
+/** Keys work everywhere in the viewer, except while typing and in a dialog on top of it. */
+function useKeys(
+  dialog: { current: HTMLDialogElement | null },
+  onKey: (event: KeyboardEvent) => void,
+) {
+  useEffect(() => {
+    function listen(event: KeyboardEvent) {
+      const { target } = event;
+      if (event.defaultPrevented || !(target instanceof Element)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      const inside = target.closest("dialog") === dialog.current;
+      if (!inside && target !== document.body) return;
+      if (target.closest("input, textarea, select")) return;
+      onKey(event);
+    }
+    document.addEventListener("keydown", listen);
+    return () => {
+      document.removeEventListener("keydown", listen);
+    };
+  });
+}
+
+/**
+ * One photo on top of the page that lists it, which stays as it is. That page decides what comes
+ * before and after: null is nothing, and undefined is not known yet. `useViewer` keeps the photo in
+ * the address.
+ */
+export function PhotoViewer(props: {
+  id: number;
+  previous: number | null | undefined;
+  next: number | null | undefined;
+  onMove: (id: number) => void;
+  onClose: () => void;
+  onLoggedOut: () => void;
+  /** What people can do with a face, shown next to its name. */
+  faceActions?: (face: FaceDetails) => ReactNode;
+}) {
+  const { id, previous, next, onMove, onClose, onLoggedOut } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const title = useId();
+  const [answer, setAnswer] = useState<Answer>();
+  const [original, setOriginal] = useState<{
+    id: number;
+    problem: OriginalProblem | "cannotBeShown" | null;
+  }>();
+  const [attempt, setAttempt] = useState(0);
+  const [outlines, setOutlines] = useState(true);
+  // These hold the photo they belong to, so that the next photo starts fresh.
+  const [fullId, setFullId] = useState<number>();
+  const [loadedId, setLoadedId] = useState<number>();
+
+  const { photo, problem } = answer?.id === id ? answer : {};
+  const originalProblem = original?.id === id ? original.problem : null;
+  const unavailable =
+    originalProblem !== null && originalProblem !== "cannotBeShown";
+  const full = fullId === id;
+
+  const lastId = useRef(id);
+  useEffect(() => {
+    lastId.current = id;
+  }, [id]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    const titleBefore = document.title;
+    element?.showModal();
+    return () => {
+      element?.close();
+      document.title = titleBefore;
+      focusPhoto(lastId.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    getPhoto(id).then(
+      (found) => {
+        if (!current) return;
+        setAnswer({ id, photo: found });
+        document.title = text.pageTitle(describePhoto(found.taken_at));
+      },
+      (error: unknown) => {
+        if (!current) return;
+        if (isLoggedOut(error)) onLoggedOut();
+        else setAnswer({ id, problem: explain(error) });
+      },
+    );
+    // Apart, because a disk that is off can answer slowly. Without an answer, trying shows it.
+    getOriginalProblem(id).then(
+      (found) => {
+        if (current) setOriginal({ id, problem: found });
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, attempt, onLoggedOut]);
+
+  function toggleFull() {
+    if (!photo || unavailable) return;
+    setFullId(full ? undefined : id);
+    setLoadedId(undefined);
+    setOriginal({ id, problem: null });
+  }
+
+  /** An image cannot say why it failed, so this asks. */
+  async function fullFailed() {
+    let reason: OriginalProblem | "cannotBeShown" = "cannotBeShown";
+    try {
+      reason = (await getOriginalProblem(id)) ?? reason;
+    } catch (error) {
+      if (isLoggedOut(error)) {
+        onLoggedOut();
+        return;
+      }
+    }
+    setFullId((shown) => (shown === id ? undefined : shown));
+    // Unless another photo is open by now.
+    setOriginal((shown) =>
+      shown && shown.id !== id ? shown : { id, problem: reason },
+    );
+  }
+
+  function move(to: number | null | undefined) {
+    if (typeof to === "number") onMove(to);
+  }
+
+  useKeys(dialog, (event) => {
+    const direction = DIRECTIONS[event.key];
+    if (event.key === "Escape") {
+      event.preventDefault(); // otherwise the browser closes the dialog, also from full size
+      if (event.repeat) return;
+      if (full) toggleFull();
+      else onClose();
+    } else if (full && direction) {
+      event.preventDefault();
+      const [right, down] = direction;
+      if (!area.current) return;
+      area.current.scrollLeft += right * STEP;
+      area.current.scrollTop += down * STEP;
+    } else if (event.key === "ArrowLeft") {
+      move(previous);
+    } else if (event.key === "ArrowRight") {
+      move(next);
+    }
+  });
+
+  return (
+    <dialog
+      ref={dialog}
+      className="viewer"
+      aria-labelledby={title}
+      onClose={() => {
+        if (!dialog.current?.open) onClose();
+      }}
+    >
+      <div className="tools">
+        <button type="button" onClick={onClose}>
+          {text.close}
+        </button>
+        {/* Never disabled for real, because that would take the keyboard away from them. */}
+        <button
+          type="button"
+          aria-disabled={typeof previous !== "number"}
+          onClick={() => {
+            move(previous);
+          }}
+        >
+          {text.previousPhoto}
+        </button>
+        <button
+          type="button"
+          aria-disabled={typeof next !== "number"}
+          onClick={() => {
+            move(next);
+          }}
+        >
+          {text.nextPhoto}
+        </button>
+        <button
+          type="button"
+          aria-pressed={outlines}
+          onClick={() => {
+            setOutlines(!outlines);
+          }}
+        >
+          {text.outlineFaces}
+        </button>
+        <button
+          type="button"
+          aria-pressed={full}
+          aria-disabled={!photo || unavailable}
+          onClick={toggleFull}
+        >
+          {text.fullSize}
+        </button>
+        <a
+          className="button"
+          href={originalAddress(id)}
+          download
+          aria-disabled={!photo || unavailable}
+          onClick={(event) => {
+            if (!photo || unavailable) event.preventDefault();
+          }}
+        >
+          {text.download}
+        </a>
+      </div>
+      {photo ? (
+        <PhotoPicture
+          key={id}
+          photo={photo}
+          outlines={outlines}
+          full={full}
+          area={area}
+          onFullLoaded={() => {
+            setLoadedId(id);
+          }}
+          onFullFailed={() => void fullFailed()}
+        />
+      ) : (
+        <div className="stage">
+          {problem && (
+            <div>
+              <p role="alert">{problem}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttempt(attempt + 1);
+                }}
+              >
+                {text.tryAgain}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* Browsers need the tabIndex to scroll it with the keyboard. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <section className="side" aria-labelledby={title} tabIndex={0}>
+        <h2 id={title}>
+          {photo ? describePhoto(photo.taken_at) : text.photos}
+        </h2>
+        {/* Read aloud after moving to another photo. */}
+        <p role="status" className="only-read">
+          {photo && describeWithFaces(photo)}
+        </p>
+        <p role="status">
+          {full && loadedId !== id && text.loadingFullSize}
+          {originalProblem === "cannotBeShown" && text.cannotBeShown}
+          {unavailable && text.originalProblems[originalProblem]}
+        </p>
+        <p className="hint">{full ? text.fullSizeKeys : text.viewerKeys}</p>
+        {photo && <PhotoFacts photo={photo} faceActions={props.faceActions} />}
+      </section>
+    </dialog>
+  );
+}

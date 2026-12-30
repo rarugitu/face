@@ -247,6 +247,39 @@ How the page stays quick without mixing up answers:
 - The keys are in `text/en.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
 - The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
 
+## Viewing
+
+`viewer_routes.py` answers the photo viewer, and `originals.py` opens the original files.
+
+| Address below `/api/photos/<id>` | Gives |
+|---|---|
+| (nothing more) | Size, date, place, files and faces. From the database alone, so it works when the folder is off. |
+| `/neighbours` | The photos next to it in the list of all photos |
+| `/full` | The photo in full size, in a form that the browser shows upright |
+| `/original` | The original file, unchanged and with its own name, to be saved |
+| `/original/state` | Why there is no original now, or nothing. An image or a download cannot say why it failed. |
+
+**Opening originals**
+
+- A path comes from the database, and is opened folder by folder without following links, so it cannot lead out of the folder.
+- The size and time have to be those of the scan. If only the time is different, the content hash decides. A changed file is never sent.
+- If several files hold the photo, the first that can be opened is used. Otherwise the answer says why: `folder_off`, `no_access`, `changed` or `gone`. The preview still works (`D6`).
+- Files are sent in parts, and never held in memory as a whole. Downloads are never opened by the browser, and their name is encoded, because it can contain anything.
+
+**Full size**
+
+- JPEG is sent as it is, because every browser turns it upright. So are PNG and WebP without a stored rotation.
+- HEIC is sent as it is only to browsers that list `image/heic` in their `Accept` header, as Safari does. Others get a JPEG.
+- Everything else, such as a rotated PNG or print colours, becomes a JPEG too. This uses the same code as scanning, so the outlines of the faces fit.
+- Only one photo is converted at a time, and those who wait hold no thread. Converting a HEIC photo with 48 megapixels took 0.9 seconds and about 500 MB, and one with 108 megapixels 2 seconds and about 1 GB. Converted photos are not stored, but the browser may keep them as it keeps previews.
+
+**In the web interface**
+
+- `PhotoViewer` lies on top of the page that lists the photos. That page stays as it is, and tells the viewer which photo comes before and after.
+- `useViewer` keeps the open photo in the web address, such as `/photos/12`, together with the search behind it. The page and the photo need routes that share one element, as in `App.tsx`.
+- Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
+- The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
+
 ## Security
 
 - Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.
