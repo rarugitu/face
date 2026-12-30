@@ -1,4 +1,4 @@
-"""Listing people and groups, and changing them: naming, merging, moving faces, hiding, deleting.
+"""Listing people and groups, and changing them: names, faces, pictures, merging, hiding, deleting.
 
 `matching.py` keeps the software's guesses up to date. This module only stores what a user said, as
 answers, so that every action outlives a new scan, a rebuild and a change of limits. Three rules:
@@ -47,7 +47,8 @@ class Summary(NamedTuple):
     hidden: bool
     faces: int
     photos: int
-    face_id: int | None  # one to show
+    face_id: int | None  # the main picture
+    face_chosen: bool  # by a user, and not by the software
 
 
 class FaceOfPerson(NamedTuple):
@@ -97,14 +98,16 @@ def list_people(session: Session, show: Show, offset: int, limit: int) -> tuple[
 def summaries(session: Session, people: Sequence[int]) -> list[Summary]:
     """In the same order, without those that no longer exist.
 
-    The face to show is the one with the most pixels, if possible one that a user has confirmed.
+    The main picture is the face that a user chose, while it belongs to this person. Otherwise it is
+    the one with the most pixels, if possible one that a user has confirmed.
     """
     rows = session.execute(
         text("""
             SELECT p.id, p.name, p.hidden, count(f.id), count(DISTINCT f.photo_id), (array_agg(
-                f.id ORDER BY fp.decided_by = 'user' DESC,
+                f.id ORDER BY f.id IS NOT DISTINCT FROM p.main_face_id DESC,
+                fp.decided_by = 'user' DESC,
                 (f."right" - f."left") * ph.width * (f.bottom - f.top) * ph.height DESC, f.id
-            ))[1]
+            ))[1], coalesce(bool_or(f.id = p.main_face_id), false)
             FROM people p
             LEFT JOIN face_people fp ON fp.person_id = p.id
             LEFT JOIN faces f ON f.id = fp.face_id
@@ -227,6 +230,32 @@ def take_faces_away(
     record_answers(session, answers, user_id)
 
 
+def choose_picture(session: Session, person_id: int, face_id: int, user_id: int | None) -> None:
+    """Makes one of their faces the main picture, and confirms that it is this person.
+
+    Someone who picks a face to stand for Anna says that it is Anna. Without that "yes", a later
+    guess could take the face away, and the choice with it.
+    """
+    wait_for_other_changes(session)
+    find(session, [person_id])
+    if face_id not in faces_of(session, [person_id]):
+        raise Gone  # to someone else a moment ago, and choosing a picture must not undo that
+    session.execute(
+        text("UPDATE people SET main_face_id = :face WHERE id = :person"),
+        {"face": face_id, "person": person_id},
+    )
+    move_faces(session, [face_id], person_id, user_id)
+
+
+def forget_picture(session: Session, person_id: int) -> None:
+    """Lets the software pick the main picture again. The face stays confirmed."""
+    wait_for_other_changes(session)
+    find(session, [person_id])
+    session.execute(
+        text("UPDATE people SET main_face_id = NULL WHERE id = :person"), {"person": person_id}
+    )
+
+
 def hide(session: Session, people: Collection[int], hidden: bool, user_id: int | None) -> None:
     """Hides people and groups, or shows them again. Hidden ones still collect their new faces."""
     wait_for_other_changes(session)
@@ -244,7 +273,8 @@ def merge(session: Session, person_id: int, others: Iterable[int], user_id: int 
     """Says that all of these are one person, who keeps the number `person_id`.
 
     A name is never lost to a group: when `person_id` has none, the first other one with a name
-    gives its name, and decides whether the result is hidden.
+    gives its name, and decides whether the result is hidden. The main picture that was chosen for
+    whoever gives the name wins too, then the one of `person_id`, and then those of the others.
 
     The others disappear, so their answers have to move. A copy becomes the newest answer, so only
     those are copied that should win:
@@ -261,6 +291,9 @@ def merge(session: Session, person_id: int, others: Iterable[int], user_id: int 
     stays = people[person_id]
     if stays.name is None:
         stays = next((people[other] for other in goes if people[other].name is not None), stays)
+
+    pictures = chosen_pictures(session, people)
+    picture = next((pictures[one] for one in (stays.id, person_id, *goes) if one in pictures), None)
 
     confirm = {yes.face_id for yes in yes_for_groups(session, people)}
     confirmed = {
@@ -311,8 +344,11 @@ def merge(session: Session, person_id: int, others: Iterable[int], user_id: int 
     )
     session.execute(text("DELETE FROM people WHERE id = ANY(:goes)"), values)
     session.execute(
-        text("UPDATE people SET name = :name, hidden = :hidden WHERE id = :person"),
-        {"name": stays.name, "hidden": stays.hidden, "person": person_id},
+        text("""
+            UPDATE people SET name = :name, hidden = :hidden,
+            main_face_id = coalesce(:picture, main_face_id) WHERE id = :person
+        """),
+        {"name": stays.name, "hidden": stays.hidden, "picture": picture, "person": person_id},
     )
     answers_changed(session, faces)
 
@@ -373,6 +409,19 @@ def faces_of(session: Session, people: Iterable[int]) -> set[int]:
             {"people": list(people)},
         )
     )
+
+
+def chosen_pictures(session: Session, people: Iterable[int]) -> dict[int, int]:
+    """The face that a user chose for each person, leaving out those that belong to others now."""
+    rows = session.execute(
+        text("""
+            SELECT p.id, p.main_face_id FROM people p
+            JOIN face_people fp ON fp.face_id = p.main_face_id AND fp.person_id = p.id
+            WHERE p.id = ANY(:people)
+        """),
+        {"people": list(people)},
+    )
+    return {row.id: row.main_face_id for row in rows}
 
 
 def faces_with_answers(session: Session, people: Iterable[int]) -> set[int]:

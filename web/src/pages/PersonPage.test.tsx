@@ -106,6 +106,81 @@ test("P3: moves faces to someone new, or to another person with that name", asyn
   expect(server.facesOf(2)).toHaveLength(3);
 });
 
+const mainPicture = () => screen.getByRole("img", { name: text.mainPicture });
+
+test("P9: a face becomes the main picture, everywhere", async () => {
+  await open(1, "Anna");
+  screen.getByText(text.mainPictureAutomatic);
+  expect(mainPicture()).toHaveAttribute("src", "/api/faces/100/picture");
+  expect(face(3)).toHaveAccessibleName(
+    `${text.faceNumber(3)} ${text.isMainPicture}`,
+  );
+  fireEvent.click(face(1));
+  button(text.useAsMainPicture).focus();
+  fireEvent.click(button(text.useAsMainPicture));
+  await screen.findByText(text.mainPictureChanged);
+  expect(server.changes).toEqual([
+    { method: "PUT", address: "/api/people/1/picture", body: { face: 102 } },
+  ]);
+  await screen.findByText(text.mainPictureChosen);
+  expect(mainPicture()).toHaveAttribute("src", "/api/faces/102/picture");
+  expect(face(1)).toHaveAccessibleName(
+    `${text.faceNumber(1)} ${text.confirmed} ${text.isMainPicture}`,
+  );
+  expect(face(3)).toHaveAccessibleName(text.faceNumber(3));
+  expect(face(1)).not.toBeChecked();
+  expect(button(text.useAsMainPicture)).toHaveFocus();
+
+  fireEvent.click(screen.getByRole("link", { name: text.people }));
+  const anna = await screen.findByRole("link", { name: /^Anna/ });
+  expect(anna.querySelector("img")).toHaveAttribute(
+    "src",
+    "/api/faces/102/picture",
+  );
+});
+
+test("P9: goes back to the automatic main picture, and keeps the focus", async () => {
+  server.pictures.set(1, 101);
+  Object.assign(server.find(1) ?? {}, { face_id: 101, face_chosen: true });
+  await open(1, "Anna");
+  screen.getByText(text.mainPictureChosen);
+  const back = button(text.pickAutomatically);
+  back.focus();
+  fireEvent.click(back);
+  await screen.findByText(text.mainPictureAutomatic);
+  expect(mainPicture()).toHaveAttribute("src", "/api/faces/100/picture");
+  expect(button(text.pickAutomatically)).toHaveFocus();
+  await vi.waitFor(() => {
+    expect(back).toHaveAttribute("aria-disabled", "true");
+  });
+  fireEvent.click(back);
+  expect(server.changes).toEqual([
+    { method: "DELETE", address: "/api/people/1/picture", body: {} },
+  ]);
+});
+
+test("P9: only one face can be the main picture", async () => {
+  await open(1, "Anna");
+  const use = button(text.useAsMainPicture);
+  expect(use).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(use);
+  fireEvent.click(face(1));
+  expect(use).toHaveAttribute("aria-disabled", "false");
+  fireEvent.click(face(2));
+  expect(use).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(use);
+  expect(server.changes).toEqual([]);
+});
+
+test("P9: says so when the face has gone to someone else", async () => {
+  await open(1, "Anna");
+  fireEvent.click(face(1));
+  server.refuse = 404;
+  fireEvent.click(button(text.useAsMainPicture));
+  await screen.findByText(text.changedMeanwhile);
+  screen.getByText(text.mainPictureAutomatic);
+});
+
 test("P7: renames a person, and offers to merge when the name is taken", async () => {
   await open(1, "Anna");
   fireEvent.click(button(text.rename));

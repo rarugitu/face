@@ -249,6 +249,10 @@ class Person(Table):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str | None]
     hidden: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The main picture that a user chose. It counts only while that face belongs to this person.
+    main_face_id: Mapped[int | None] = mapped_column(
+        ForeignKey(Face.id, ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

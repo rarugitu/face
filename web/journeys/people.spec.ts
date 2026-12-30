@@ -101,6 +101,27 @@ test("naming, merging and correcting people with only the keyboard", async ({
   await expect(page.getByRole("checkbox")).toHaveCount(5);
   expect(await countFaces(page, "Tom")).toBe(3);
 
+  // Another face stands for Anna from now on.
+  const automatic = button(page, text.pickAutomatically);
+  await expect(automatic).toHaveAttribute("aria-disabled", "true");
+  await press(face(page, 3), "Space");
+  await press(button(page, text.useAsMainPicture));
+  await expect(page.getByText(text.mainPictureChosen)).toBeVisible();
+  await expect(button(page, text.useAsMainPicture)).toBeFocused();
+  await expect(face(page, 3)).toHaveAccessibleName(
+    new RegExp(text.isMainPicture),
+  );
+  const chosen = await page
+    .locator("label", { has: face(page, 3) })
+    .getByRole("img")
+    .getAttribute("src");
+  expect(chosen).toBeTruthy();
+  const mainPicture = page.getByRole("img", {
+    name: text.mainPicture,
+    exact: true,
+  });
+  await expect(mainPicture).toHaveAttribute("src", chosen ?? "");
+
   // A name that is taken is not used without asking.
   await press(button(page, text.rename));
   await expect(page.getByLabel(text.name, { exact: true })).toBeFocused();
@@ -116,6 +137,16 @@ test("naming, merging and correcting people with only the keyboard", async ({
   await page.keyboard.type("Ania");
   await page.keyboard.press("Enter");
   await expect(title(page)).toHaveText("Ania");
+
+  // The chosen picture is in the list too, until the app may pick one again.
+  await press(page.getByRole("link", { name: text.people, exact: true }));
+  const ania = page.getByRole("link", { name: /^Ania/ });
+  await expect(ania.locator("img")).toHaveAttribute("src", chosen ?? "");
+  await press(ania);
+  await expect(page.getByText(text.mainPictureChosen)).toBeVisible();
+  await press(automatic);
+  await expect(page.getByText(text.mainPictureAutomatic)).toBeVisible();
+  await expect(automatic).toBeFocused();
 
   // Deleting a person keeps the photos, also after opening the page again.
   await press(page.getByRole("link", { name: text.people, exact: true }));
@@ -178,6 +209,9 @@ test("hiding strangers, and pages that everyone can use in both colours", async 
   await expect(page.getByText(text.hiddenPeople(1))).toBeVisible();
   await press(page.getByRole("link", { name: /^Anna/ }));
   await expect(title(page)).toHaveText("Anna");
+  await press(face(page, 1), "Space");
+  await press(button(page, text.useAsMainPicture));
+  await expect(page.getByText(text.mainPictureChosen)).toBeVisible();
   await press(face(page, 1), "Space");
   await expect(page.getByText(text.confirmed).first()).toBeVisible();
   await expectAccessible(page);

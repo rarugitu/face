@@ -450,7 +450,7 @@ export const text = {
   personDeleted: (name: string) =>
     `${name} was deleted. All photos are still there.`,
   facesHint:
-    "Choose the faces that are wrong, or confirm the ones that are right.",
+    "Choose the faces that are wrong, or confirm the ones that are right. To change the main picture, choose one face.",
   noFacesOfPerson: "No faces belong to this person at the moment.",
   faceNumber: (number: number) => `Face ${String(number)}`,
   photoOfFace: (number: number) => `Photo of face ${String(number)}`,
@@ -461,6 +461,14 @@ export const text = {
   chosenFaces: (count: number) => `Chosen: ${String(count)}`,
   chooseAllFaces: "Choose all on this page",
   confirmFaces: "Confirm",
+  mainPicture: "Main picture",
+  isMainPicture: "★ Main picture",
+  mainPictureChosen: "This main picture was chosen by a person.",
+  mainPictureAutomatic: "This main picture was picked automatically.",
+  useAsMainPicture: "Use as main picture",
+  mainPictureChanged: "This is the main picture now. The face is confirmed.",
+  pickAutomatically: "Pick one automatically",
+  mainPicturePicked: "The main picture is picked automatically again.",
   moveFaces: "Move to someone else",
   takeFacesAway: (name: string) => `Not ${name}`,
   takeOutOfGroup: "Take out of this group",

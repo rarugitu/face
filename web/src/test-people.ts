@@ -11,6 +11,8 @@ export class FakePeople {
   people: Person[] = [];
   /** The person and whether it is confirmed, for each face. */
   faces = new Map<number, { person: number; confirmed: boolean }>();
+  /** The main picture that was chosen for a person. */
+  pictures = new Map<number, number>();
   changes: { method: string; address: string; body: Body }[] = [];
   /** Refuses the next change with this status. 0 means that there is no connection. */
   refuse: number | null = null;
@@ -31,7 +33,10 @@ export class FakePeople {
   /** Adds someone with faces that have the numbers `id * 100`, `id * 100 + 1` and so on. */
   add(id: number, name: string | null, faces = 2, hidden = false): Person {
     const face_id = faces > 0 ? id * 100 : null;
-    const person = { id, name, hidden, faces, photos: faces, face_id };
+    const person = {
+      ...{ id, name, hidden, faces, photos: faces },
+      ...{ face_id, face_chosen: false },
+    };
     this.people.push(person);
     for (let face = 0; face < faces; face++)
       this.faces.set(id * 100 + face, { person: id, confirmed: false });
@@ -50,7 +55,11 @@ export class FakePeople {
     for (const person of this.people) {
       const faces = this.facesOf(person.id);
       person.faces = person.photos = faces.length;
-      person.face_id = faces[0]?.[0] ?? null;
+      const chosen = this.pictures.get(person.id);
+      person.face_chosen = faces.some(([face]) => face === chosen);
+      person.face_id = person.face_chosen
+        ? (chosen ?? null)
+        : (faces[0]?.[0] ?? null);
     }
   }
 
@@ -139,7 +148,7 @@ export class FakePeople {
     }
     const person = this.find(Number(id));
     if (!person) return new Response(null, { status: 404 });
-    if (method === "DELETE") {
+    if (method === "DELETE" && !action) {
       this.remove(person);
       return new Response(null, { status: 204 });
     }
@@ -147,6 +156,15 @@ export class FakePeople {
       const refused = this.taken(body, person.id);
       if (refused) return refused;
       person.name = body.name as string;
+    }
+    if (action === "picture") {
+      if (method === "DELETE") this.pictures.delete(person.id);
+      else {
+        this.pictures.set(person.id, body.face as number);
+        return this.move([body.face as number], person);
+      }
+      this.count();
+      return Response.json(person);
     }
     if (action === "merge") {
       for (const other of body.others as number[]) {

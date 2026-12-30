@@ -123,6 +123,24 @@ def test_an_empty_installation_gets_everything_back(
     assert client.get("/api/photos/1/original").content == picture("red")
 
 
+def test_the_chosen_main_picture_is_in_a_backup(
+    owner: TestClient, engine: Engine, storage: Storage, empty_database: Engine
+):
+    [anna] = owner.get("/api/people").json()["people"]
+    address = f"/api/people/{anna['id']}"
+    owner.post(f"{address}/faces", json={"faces": [1]})
+    chosen = owner.put(f"{address}/picture", json={"face": 1}).json()
+    assert chosen["face_chosen"]
+    data = create(engine, storage)
+    owner.delete(f"{address}/picture")
+    restore(engine, storage, data, replace=True)
+    owner.post("/api/login", json={"name": "Owner", "password": PASSWORD})
+    assert owner.get(address).json() == chosen
+
+    restore(empty_database, storage, data, replace=True)
+    assert kept(empty_database)["people"] == kept(engine)["people"]
+
+
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_backup_from_any_version_is_updated(
     databases: Databases, empty_database: Engine, storage: Storage, version: str

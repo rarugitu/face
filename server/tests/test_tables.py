@@ -48,6 +48,7 @@ def test_deleting_a_photo_on_purpose_removes_its_face_data(library: Connection):
     for table in ("faces", "face_vectors", "face_people"):
         assert count(library, table) == 0
     assert count(library, "people") == 2
+    assert count(library, "people WHERE main_face_id IS NOT NULL") == 0
 
 
 def test_deleting_a_person_keeps_the_photos_and_faces(library: Connection):

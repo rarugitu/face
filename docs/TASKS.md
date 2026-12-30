@@ -94,6 +94,11 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: one question at a time with yes, no, not sure and undo.
   - Done when: answers can be given with single keys, and later matches take them into account.
 
+- [x] **T24 Main picture of a person**: `P9` `P5`
+  - Needs: T15, T21
+  - Build: choose the face that represents a person, on the server and on the page of that person, and go back to the automatic choice.
+  - Done when: the choice is kept after a rescan, a rebuild and a restore, tests cover moved faces, deleted photos and merged people, and it works with only the keyboard.
+
 ### Search
 
 - [x] **T17 Search on the server**: `F1` `F2` `F4` `F5` `F6`

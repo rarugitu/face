@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  choosePicture,
   deletePerson,
   type FacePage,
+  forgetPicture,
   getFaces,
   getPeople,
   getPerson,
@@ -155,6 +157,8 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
   const isGroup = person.name === null;
   const chosenFaces = [...chosen];
   const nobodyChosen = chosenFaces.length === 0 || busy;
+  const onlyFace =
+    chosenFaces.length === 1 && !busy ? chosenFaces[0] : undefined;
 
   function closeDialog() {
     setDialog(undefined);
@@ -274,6 +278,15 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
     });
   }
 
+  function pickAutomatically() {
+    if (!person?.face_chosen) return;
+    void change(async () => {
+      await forgetPicture(id);
+      showMessage(text.mainPicturePicked);
+      return undefined;
+    });
+  }
+
   return (
     <Page title={name}>
       {state === "problem" && (
@@ -285,6 +298,26 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
         {text.photoCount(person.photos)}
         {person.hidden && ` · ${text.personHidden}`}
       </p>
+      {person.face_id !== null && (
+        <div className="main-picture">
+          <FacePicture face={person.face_id} alt={text.mainPicture} />
+          <div>
+            <p>
+              {person.face_chosen
+                ? text.mainPictureChosen
+                : text.mainPictureAutomatic}
+            </p>
+            {/* Always here, so that the focus is not lost after using it. */}
+            <button
+              type="button"
+              aria-disabled={!person.face_chosen || busy}
+              onClick={pickAutomatically}
+            >
+              {text.pickAutomatically}
+            </button>
+          </div>
+        </div>
+      )}
       {isGroup && (
         <div className="narrow-form">
           <NameForm
@@ -392,6 +425,19 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
               </button>
               <button
                 type="button"
+                aria-disabled={onlyFace === undefined}
+                onClick={() => {
+                  if (onlyFace === undefined) return;
+                  changeFaces(async () => {
+                    await choosePicture(id, onlyFace);
+                    return text.mainPictureChanged;
+                  });
+                }}
+              >
+                {text.useAsMainPicture}
+              </button>
+              <button
+                type="button"
                 aria-disabled={nobodyChosen}
                 onClick={() => {
                   if (!nobodyChosen) setDialog("move");
@@ -434,7 +480,10 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
                     pagesBefore.length * FACES_ON_A_PAGE + index + 1,
                   )}
                 />{" "}
-                {face.confirmed && <small>{text.confirmed}</small>}
+                {face.confirmed && <small>{text.confirmed}</small>}{" "}
+                {face.id === person.face_id && (
+                  <small>{text.isMainPicture}</small>
+                )}
               </label>
               <Link
                 to={`/photos/${String(face.photo_id)}`}

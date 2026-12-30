@@ -369,6 +369,22 @@ progress {
   outline-offset: -4px;
 }
 
+.main-picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.main-picture .face {
+  width: 9rem;
+}
+
+.main-picture p {
+  margin-top: 0;
+}
+
 .narrow-form {
   max-width: 26rem;
 }

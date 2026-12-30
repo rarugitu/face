@@ -34,7 +34,8 @@ class PersonSummary(BaseModel):
     hidden: bool
     faces: int
     photos: int
-    face_id: int | None  # one to show, empty when there are no faces
+    face_id: int | None  # the main picture, empty when there are no faces
+    face_chosen: bool  # whether a user chose the main picture
 
     @classmethod
     def of(cls, summary: Summary) -> Self:
@@ -64,6 +65,10 @@ class NewName(BaseModel):
 
 class ChosenFaces(BaseModel):
     faces: Faces
+
+
+class ChosenPicture(BaseModel):
+    face: Number
 
 
 class NewPerson(BaseModel):
@@ -184,6 +189,22 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     ) -> PersonSummary:
         with changing(engine) as session:
             people.take_faces_away(session, chosen.faces, person_id, login.user_id)
+            return describe(session, person_id)
+
+    @router.put("/people/{person_id}/picture")
+    def choose_picture(  # pyright: ignore[reportUnusedFunction]
+        person_id: Id, chosen: ChosenPicture, login: CurrentLogin
+    ) -> PersonSummary:
+        """Makes one of their faces the main picture, and confirms it."""
+        with changing(engine) as session:
+            people.choose_picture(session, person_id, chosen.face, login.user_id)
+            return describe(session, person_id)
+
+    @router.delete("/people/{person_id}/picture")
+    def forget_picture(person_id: Id) -> PersonSummary:  # pyright: ignore[reportUnusedFunction]
+        """Goes back to the main picture that the software picks."""
+        with changing(engine) as session:
+            people.forget_picture(session, person_id)
             return describe(session, person_id)
 
     @router.delete("/people/{person_id}", status_code=204)

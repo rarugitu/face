@@ -6,7 +6,7 @@ import { text } from "../text/en";
 
 const person = (id: number, name: string | null): Person => ({
   ...{ id, name, hidden: false },
-  ...{ faces: 3, photos: 2, face_id: id * 10 },
+  ...{ faces: 3, photos: 2, face_id: id * 10, face_chosen: false },
 });
 
 const KRAKOW = 3094802;

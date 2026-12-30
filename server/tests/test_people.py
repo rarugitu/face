@@ -1,4 +1,4 @@
-"""P1, P2, P3, P7 and P8: what users do with people, and that it lasts. Uses made-up vectors."""
+"""P1, P2, P3, P7, P8 and P9: what users do with people, and that it lasts. Uses made-up vectors."""
 
 import io
 import random
@@ -126,6 +126,7 @@ def test_people_are_listed_by_name_and_groups_by_size(family: Family):
         "faces": 0,
         "photos": 0,
         "face_id": None,
+        "face_chosen": False,
     }
     unnamed = family.get("", show="unnamed")
     assert [(one["id"], one["faces"]) for one in unnamed["people"]] == [(large, 3), (small, 2)]
@@ -166,6 +167,176 @@ def test_the_face_to_show_is_confirmed_and_then_the_largest(family: Family):
     family.send(f"/{anna}/faces", faces=[other, largest])
     family.run('UPDATE faces SET "right" = 0.5 WHERE id = :f', f=other)
     assert family.get(f"/{anna}")["face_id"] == largest
+
+
+# P9: the main picture
+
+
+def picture(family: Family, person: int) -> tuple[int | None, bool]:
+    """The face that stands for a person, and whether a user chose it. The same in every list."""
+    one = family.get(f"/{person}")
+    show = "hidden" if one["hidden"] else "named" if one["name"] else "unnamed"
+    assert one in family.get("", show=show)["people"]
+    return one["face_id"], one["face_chosen"]
+
+
+def choose(family: Family, person: int, face: int, expected: int = 200) -> Any:
+    return family.send(f"/{person}/picture", expected, "PUT", face=face)
+
+
+def face_of(family: Family, person: int) -> int:
+    return family.ask("SELECT min(face_id) FROM face_people WHERE person_id = :p", p=person)[0][0]
+
+
+def test_a_chosen_picture_lasts_until_the_software_may_pick_again(family: Family):
+    anna = family.person("Anna", only(0), like(0.9))
+    first = face_of(family, anna)
+    assert picture(family, anna) == (first, False)
+    answers = family.ask("SELECT * FROM answers")
+    answer = choose(family, anna, first + 1)
+    assert (answer["face_id"], answer["face_chosen"]) == (first + 1, True)
+    assert family.ask("SELECT * FROM answers") == answers, "it was confirmed already"
+    family.after_everything()
+    family.name(anna, "Ania")
+    family.send("/hide", 204, people=[anna], hidden=True)
+    assert picture(family, anna) == (first + 1, True)
+
+    answer = family.send(f"/{anna}/picture", 200, "DELETE")
+    assert (answer["face_id"], answer["face_chosen"]) == (first, False)
+    family.send(f"/{anna}/picture", 200, "DELETE")  # twice does no harm
+    assert picture(family, anna) == (first, False)
+
+
+def test_choosing_a_guess_confirms_it(family: Family):
+    """Other limits could otherwise take the face away from Anna, and her picture with it."""
+    anna = family.person("Anna", only(0))
+    [guess] = family.scan(like(0.75))
+    choose(family, anna, guess)
+    assert family.lasting()[guess] == (anna, "Anna", False)
+    given = family.ask("SELECT answer, user_id FROM answers WHERE face_id = :f", f=guess)
+    assert given == [("yes", 1)]
+    family.after_everything()
+    family.rules = Rules("test", 0.95, 0.9, 0.95)
+    family.rebuild()
+    family.match()
+    assert picture(family, anna) == (guess, True)
+    family.send(f"/{anna}/picture", 200, "DELETE")
+    assert family.who(guess) == anna, "still confirmed"
+
+
+def test_choosing_a_picture_for_a_group_makes_the_group_last(family: Family):
+    group, faces = family.group(only(0), only(0), only(0))
+    choose(family, group, faces[2])
+    assert family.lasting() == {face: (group, None, False) for face in faces}
+    family.after_everything()
+    family.name(group, "Anna")
+    assert picture(family, group) == (faces[2], True)
+
+
+def test_the_software_picks_again_when_the_chosen_photo_is_deleted(family: Family):
+    anna = family.person("Anna", only(0), like(0.9))
+    first = face_of(family, anna)
+    choose(family, anna, first)
+    photo = family.ask("SELECT photo_id FROM faces WHERE id = :f", f=first)[0][0]
+    with Session(family.engine) as session, session.begin():
+        remove_gone_photos(session, [photo])
+    assert picture(family, anna) == (first + 1, False)
+    family.after_everything()
+
+
+@pytest.mark.parametrize("rejected", [True, False])
+def test_a_choice_counts_only_while_the_face_is_this_person(family: Family, rejected: bool):
+    anna, tom = family.person("Anna", only(0), only(0)), family.person("Tom", only(5))
+    first, toms = face_of(family, anna), face_of(family, tom)
+    choose(family, anna, first)
+    if rejected:
+        family.send(f"/{anna}/faces/remove", faces=[first])
+    else:
+        family.send(f"/{tom}/faces", faces=[first])
+        family.run('UPDATE faces SET "right" = 0.5 WHERE id = :f', f=first)
+        assert picture(family, tom) == (toms, False), "nobody chose it for Tom"
+    assert picture(family, anna) == (first + 1, False)
+    family.after_everything()
+    # It was a mistake. Correcting it brings everything back.
+    family.send(f"/{anna}/faces", faces=[first])
+    assert picture(family, anna) == (first, True)
+
+
+def test_undoing_an_answer_never_leaves_someone_else_as_the_picture(family: Family):
+    anna = family.person("Anna", only(0))
+    [doubtful] = family.scan(like(0.6))
+    [answer] = family.answer((doubtful, anna, YES))
+    choose(family, anna, doubtful)
+    family.undo(answer)
+    assert picture(family, anna) == (face_of(family, anna), False)
+    assert family.question(doubtful) == anna
+    family.answer((doubtful, anna, YES))
+    assert picture(family, anna) == (doubtful, True)
+
+
+@pytest.mark.parametrize(
+    ("chosen_for", "wins"),
+    [("both", "Anna"), ("Anna", "Anna"), ("Ann", "Ann"), ("neither", None)],
+)
+def test_after_merging_the_chosen_picture_of_who_stays_wins(
+    family: Family, chosen_for: str, wins: str | None
+):
+    last: dict[str, int] = {}
+    ids = {name: family.person(name, only(n), only(n)) for n, name in enumerate(("Anna", "Ann"))}
+    for name, person in ids.items():
+        last[name] = face_of(family, person) + 1  # the software would pick the one before it
+        if chosen_for in (name, "both"):
+            choose(family, person, last[name])
+    family.send(f"/{ids['Anna']}/merge", others=[ids["Ann"]])
+    if wins:
+        assert picture(family, ids["Anna"]) == (last[wins], True)
+    else:
+        assert picture(family, ids["Anna"]) == (last["Anna"] - 1, False)
+    family.after_everything()
+
+
+def test_merging_ignores_a_choice_that_no_longer_counts(family: Family):
+    anna, ann = family.person("Anna", only(0), only(0)), family.person("Ann", only(3), only(3))
+    tom = family.person("Tom", only(6))
+    lost, chosen = face_of(family, anna), face_of(family, ann) + 1
+    choose(family, anna, lost)
+    choose(family, ann, chosen)
+    family.send(f"/{tom}/faces", faces=[lost])
+    family.send(f"/{anna}/merge", others=[ann])
+    assert picture(family, anna) == (chosen, True)
+
+
+def test_merging_into_a_group_keeps_the_picture_of_the_one_with_the_name(family: Family):
+    anna = family.person("Anna", only(5), only(5))
+    group, faces = family.group(only(0), only(0))
+    chosen = face_of(family, anna) + 1
+    choose(family, group, faces[1])
+    choose(family, anna, chosen)
+    family.send(f"/{group}/merge", others=[anna])
+    assert picture(family, group) == (chosen, True)
+
+
+def test_a_deleted_person_takes_the_choice_along(family: Family):
+    anna = family.person("Anna", only(0), only(0))
+    first = face_of(family, anna)
+    choose(family, anna, first + 1)
+    family.send(f"/{anna}", 204, "DELETE")
+    family.match()
+    group = family.who(first)
+    assert group
+    assert group != anna
+    assert picture(family, group) == (first, False)
+
+
+def test_only_a_face_of_this_person_can_be_the_picture(family: Family):
+    anna, tom = family.person("Anna", only(0)), family.person("Tom", only(5))
+    before = family.ask("SELECT * FROM answers"), family.ask("SELECT * FROM people")
+    choose(family, anna, face_of(family, tom), expected=404)
+    choose(family, anna, 999, expected=404)
+    choose(family, 99, face_of(family, anna), expected=404)
+    choose(family, anna, 2**63, expected=422)
+    family.send("/99/picture", 404, "DELETE")
+    assert (family.ask("SELECT * FROM answers"), family.ask("SELECT * FROM people")) == before
 
 
 # P1 and P7: names
@@ -603,6 +774,7 @@ class Model:
         self.person: dict[int, int] = {}  # of the faces that a user has decided about
         self.ruled_out: set[tuple[int, int]] = set()
         self.known: dict[int, tuple[str | None, bool]] = {}  # name, and hidden or not
+        self.picture: dict[int, int] = {}  # the chosen face, also while it is someone else
 
     def confirm(self, faces: set[int], person: int) -> None:
         for face in faces:
@@ -666,6 +838,18 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
                     model.confirm(now[person], person)
                 model.known[person] = (old, hidden)
 
+    def choose_picture() -> None:
+        now = members()
+        person = chance.choice(sorted(now))
+        if not now[person] or chance.random() < 0.2:
+            do(people.forget_picture, person)
+            model.picture.pop(person, None)
+            return
+        face = chance.choice(sorted(now[person]))
+        do(people.choose_picture, person, face, None)
+        model.confirm(now[person] if is_group(person) else {face}, person)
+        model.picture[person] = face
+
     def move() -> None:
         now, faces = members(), some_faces()
         target = chance.choice([None, *sorted(now)])
@@ -710,6 +894,12 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
         do(people.merge, stays, goes, None)
         named = [person for person in (stays, *goes) if not is_group(person)]
         identity = model.known.get(named[0] if named else stays, (None, False))
+        order = [*named[:1], stays, *goes]
+        counts = [one for one in order if model.picture.get(one) in now[one]]
+        if counts:
+            model.picture[stays] = model.picture[counts[0]]
+        for person in goes:
+            model.picture.pop(person, None)
         sure = {face for face, person in model.person.items() if person in (stays, *goes)}
         for person in (stays, *goes):
             if is_group(person):
@@ -733,6 +923,7 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
         model.person = {face: one for face, one in model.person.items() if one != person}
         model.ruled_out = {pair for pair in model.ruled_out if pair[1] != person}
         del model.known[person]
+        model.picture.pop(person, None)
 
     def delete_photo() -> None:
         photo = chance.choice(family.ask("SELECT id FROM photos"))[0]
@@ -740,6 +931,7 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
         do(remove_gone_photos, [photo])
         model.person = {face: one for face, one in model.person.items() if face not in faces}
         model.ruled_out = {pair for pair in model.ruled_out if pair[0] not in faces}
+        model.picture = {one: face for one, face in model.picture.items() if face not in faces}
 
     def new_limits() -> None:
         upper = chance.choice([0.6, 0.7, 0.8])
@@ -762,6 +954,11 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
             if state != (None, False) or person in model.person.values():
                 assert stored.pop(person) == state
         assert all(state == (None, False) for state in stored.values())
+        with Session(family.engine) as session:
+            for one in people.summaries(session, [row[0] for row in rows]):
+                chosen = model.picture.get(one.id)
+                assert one.face_chosen == (chosen is not None and now.get(chosen) == one.id)
+                assert not one.face_chosen or one.face_id == chosen
         assert not {photo for (photo,) in photos} - {
             row[0] for row in family.ask("SELECT id FROM photos")
         }
@@ -769,7 +966,19 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
     for _ in range(12):
         new_photo()
     family.match()
-    actions = [name, hide, move, move, take_away, take_away, merge, merge, delete]
+    actions = [
+        name,
+        hide,
+        choose_picture,
+        choose_picture,
+        move,
+        move,
+        take_away,
+        take_away,
+        merge,
+        merge,
+        delete,
+    ]
     actions += [new_photo, family.match, new_limits, family.rebuild, delete_photo]
     for step in range(50):
         action = chance.choice(actions)

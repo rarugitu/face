@@ -79,7 +79,7 @@ The details are in `server/src/face/tables.py`.
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
-| `people` | Name, hidden or not | An unnamed group is a person without a name. |
+| `people` | Name, hidden or not, the chosen main picture | An unnamed group is a person without a name. The main picture is a user's choice, so it cannot be rebuilt. |
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
 | `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
 | `undone_answers` | An answer that no longer counts, user, time | Only added to. Disappears together with its answer. |
@@ -279,11 +279,19 @@ The server itself used 120 MB before and after. Finding the similar faces took l
 | Move faces to a group, or take some away from it | The same, and "yes" for the faces that were in the group and stay there |
 | Take faces away from a person | "No" |
 | Merge | Copies of the answers that should win, with their user and time, and "yes" for each face of a group. See below. |
+| Choose the main picture | The face in `main_face_id` of the person, and "yes" for it. For a group, "yes" for all its faces. |
+| Go back to the automatic picture | Empties `main_face_id`. The face stays confirmed. |
 | Delete a person | Deletes the answers about them. Photos and faces stay. Similar people get the faces, and the scanner groups the rest. |
 
 - **Moving away from a group** that only the software knows records no "no". It would keep an empty group forever, and the "yes" is enough.
 - **Moving pulls others along.** Faces that look like a moved one can follow it at once, because it is now confirmed. Faces with an answer never do.
 - **Merging.** Faces that are one of these people now stay with the merged person, even after a "no" about one of the others. For all other faces, a "no" about one of them counts for the merged person, and so does "not sure" if there is no other answer. A "yes" that a later answer overruled is not copied, because it would become the newest. A name is never lost to a group.
+- **The main picture** (`P9`) stands for a person wherever they appear. `summaries` in `people.py` decides which one it is: the chosen face, or else the largest confirmed one, or else the largest.
+  - **Choosing confirms.** Someone who picks a face to stand for Anna says that it is Anna. A guess could otherwise go to someone else after a new scan or other limits, and the choice with it (`P5`).
+  - **It counts only while the face is this person.** After moving the face or taking it away, the app picks one again. The choice is not deleted, so it is back when the face comes back, for example after correcting a mistake. The person who gets the face does not get the choice.
+  - **When its photo is deleted,** the choice is gone, and the app picks one again.
+  - **After merging,** the choice for the person whose name stays wins, and then the one for the person whose number stays. If neither has one, the choice for the others is used.
+  - A face that belongs to someone else by now is refused, because choosing a picture must not move it.
 - **Names.** Spaces at the ends and double spaces are removed. A name that exists already, whatever its capitals, is refused with the people who have it. The user can then merge them, or say that there really are two.
 - **What is refused:** taking all faces away from a group, and deleting a group. The scanner would only make it again. Hiding is the way to get rid of it.
 - **Several users.** Actions take turns, and the newest wins. If a person or face is gone, for example because the software has just joined two groups, nothing at all is stored.
@@ -300,6 +308,7 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 
 **The page of a person** (`PersonPage.tsx`, `/people/<id>`) shows all faces in pages. Confirmed ones say so in words. A group has the same page without renaming, merging and deleting.
 
+- The main picture is at the top, with whether a person chose it, and has a star in the list of faces. "Use as main picture" needs exactly one chosen face. The button that goes back to the automatic picture never disappears, so the focus is not lost.
 - `SamePerson` asks before every merge, because it cannot be undone. It also shows the people from a "name taken" answer, and offers to use the name for someone else.
 - Moving, confirming, taking away and hiding never ask, because a person can correct them. Moving asks only when the typed name is taken.
 - `useChange` runs one change at a time and loads everything again afterwards, because moving a face can pull others along. If a person or face is gone, it says that nothing was saved.
@@ -370,7 +379,7 @@ How the page stays quick without mixing up answers:
 | `contents.json` | Size and SHA-256 of everything before it. It comes last, so half a file never has it. |
 
 - **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
-- **New tables** are included without any change here. `LEFT_OUT` names the exceptions: logins and failed logins. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
+- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins and failed logins. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
 - **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
 - **The connected folder is not included,** and neither is `deploy/.env`.
 - **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.

@@ -369,8 +369,10 @@ export interface Person {
   hidden: boolean;
   faces: number;
   photos: number;
-  /** A face to show. Empty when there are no faces. */
+  /** The main picture. Empty when there are no faces. */
   face_id: number | null;
+  /** Whether a person chose the main picture. */
+  face_chosen: boolean;
 }
 
 export type PeopleKind = "named" | "unnamed" | "hidden";
@@ -459,6 +461,24 @@ export function moveFaces(id: number, faces: number[]): Promise<Person> {
 
 export function takeFacesAway(id: number, faces: number[]): Promise<Person> {
   return readPerson(post(`${personAddress(id)}/faces/remove`, { faces }));
+}
+
+/** Makes one of their faces the main picture. This also confirms it. */
+export function choosePicture(id: number, face: number): Promise<Person> {
+  return readPerson(
+    request(`${personAddress(id)}/picture`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ face }),
+    }),
+  );
+}
+
+/** Goes back to the main picture that is picked automatically. */
+export function forgetPicture(id: number): Promise<Person> {
+  return readPerson(
+    request(`${personAddress(id)}/picture`, { method: "DELETE" }),
+  );
 }
 
 export async function hidePeople(
