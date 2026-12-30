@@ -14,10 +14,13 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path, PurePath
 
-from PIL import ExifTags, Image, UnidentifiedImageError
+from PIL import ExifTags, Image, MpoImagePlugin, UnidentifiedImageError, WebPImagePlugin
 from pillow_heif import register_heif_opener  # pyright: ignore[reportUnknownVariableType]
 
 register_heif_opener()
+# Pillow would load these when a photo first needs them. For WebP and HEIC, it would then load all
+# of its many other decoders too.
+assert MpoImagePlugin and WebPImagePlugin  # noqa: S101
 
 PHOTO_ENDINGS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 # Files that come with photos but were never meant to be looked at.
@@ -31,6 +34,7 @@ MAX_BYTES = 300 * 1024**2
 MAX_PIXELS = 200_000_000  # the largest phone cameras
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
+STRIP = 1_000_000  # pixels to put on a white background at once
 PREVIEW_SIZE = 1280
 FACE_SIZE = 256  # the largest picture of one face, enough for lists on sharp screens
 FACE_MARGIN = 0.3  # of the face, on each side
@@ -109,7 +113,10 @@ def read(data: bytes) -> Photo:
                 raise SkippedPhoto(SkipReason.TOO_LARGE)
             image.load()
             exif = read_exif(image)
-            upright = turn_upright(to_rgb(image), exif)
+            rgb = to_rgb(image)
+        # Otherwise there are three copies of the picture while it is turned.
+        del image
+        upright = turn_upright(rgb, exif)
     except SkippedPhoto, MemoryError:
         raise
     except Image.DecompressionBombError as error:
@@ -175,13 +182,22 @@ def to_rgb(image: Image.Image) -> Image.Image:
     if image.mode.startswith("I;16"):
         brightness = image.point(lambda value: value / 256)  # pyright: ignore[reportUnknownMemberType]
         image = brightness.convert("L")
-    if image.has_transparency_data:
-        image = image.convert("RGBA")
-        white = Image.new("RGBA", image.size, "white")
-        image = Image.alpha_composite(white, image)
-    converted = image.convert("RGB")
+    has_transparency = image.has_transparency_data
+    converted = put_on_white(image) if has_transparency else image.convert("RGB")
     converted.info = {"icc_profile": profile} if profile else {}
     return converted
+
+
+def put_on_white(image: Image.Image) -> Image.Image:
+    """In strips, because doing all at once takes three more copies of the whole picture."""
+    result = Image.new("RGB", image.size)
+    rows = max(1, STRIP // image.width)
+    for top in range(0, image.height, rows):
+        box = (0, top, image.width, min(top + rows, image.height))
+        strip = image.crop(box).convert("RGBA")
+        white = Image.new("RGBA", strip.size, "white")
+        result.paste(Image.alpha_composite(white, strip).convert("RGB"), box)
+    return result
 
 
 def read_exif(image: Image.Image) -> Image.Exif:

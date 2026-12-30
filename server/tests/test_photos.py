@@ -2,6 +2,8 @@ import contextlib
 import hashlib
 import io
 import random
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -84,6 +86,55 @@ def test_reads_jpegs_that_hold_a_second_picture():
 def test_transparent_parts_become_white():
     picture = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
     assert read(save(picture, "PNG")).image.getpixel((0, 0)) == (255, 255, 255)
+
+
+def all_at_once(picture: Image.Image) -> Image.Image:
+    """What `put_on_white` does in strips."""
+    white = Image.new("RGBA", picture.size, "white")
+    return Image.alpha_composite(white, picture.convert("RGBA")).convert("RGB")
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "PA", "P", "P with one color", "RGB", "L", "1"])
+def test_removing_transparency_in_strips_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+):
+    # Every color meets every transparency somewhere.
+    colors = [Image.linear_gradient("L").rotate(90 * turn) for turn in range(3)]
+    picture = Image.merge("RGBA", (*colors, Image.radial_gradient("L")))
+    if mode == "P":
+        picture = picture.quantize(200)
+    elif mode == "P with one color":
+        picture = picture.convert("RGB").quantize(200)
+        picture.info["transparency"] = 3
+    elif mode != "RGBA":
+        picture = picture.convert(mode)
+        if mode in {"RGB", "L", "1"}:  # one color that stands for transparent
+            picture.info["transparency"] = picture.getpixel((100, 100))
+    expected = all_at_once(picture).tobytes()
+    for strip in (1, 256 * 7, 256 * 1000):
+        monkeypatch.setattr(photos, "STRIP", strip)
+        assert photos.put_on_white(picture).tobytes() == expected
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Docker runs Linux")
+def test_removing_transparency_takes_little_memory():
+    """The picture and its result, with 4 bytes for a pixel each. It once took 5 of these."""
+    code = (
+        "import io\n"
+        "from pathlib import Path\n"
+        "from PIL import Image\n"
+        "from face import photos\n"
+        "file = io.BytesIO()\n"
+        "Image.new('LA', (5000, 4000)).save(file, 'PNG', compress_level=1)\n"
+        "def most():\n"
+        "    lines = Path('/proc/self/status').read_text().splitlines()\n"
+        "    return next(int(line.split()[1]) * 1024 for line in lines if 'VmHWM' in line)\n"
+        "before = most()\n"
+        "photos.read(file.getvalue())\n"
+        "print((most() - before) / 20_000_000)\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, check=True)
+    assert 3 < float(result.stdout) < 10
 
 
 def test_photos_with_16_bits_per_color_keep_their_brightness():
