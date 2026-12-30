@@ -24,7 +24,7 @@ face-scanner = "face.scanner:main"
 face-update-database = "face.update_database:main"
 
 [dependency-groups]
-dev = ["httpx2", "pyright[nodejs]", "pytest", "ruff"]
+dev = ["httpx2", "pyright[nodejs]", "pytest", "pytest-xdist", "ruff"]
 
 [build-system]
 requires = ["uv_build"]

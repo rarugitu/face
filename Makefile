@@ -19,7 +19,7 @@ check: check-server check-web check-prototype check-app ## Run all checks (faste
 
 check-server: face-models ## Check the server and scanner (needs Docker)
 	cd server && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
-		&& uv run pyright && uv run pytest --quiet
+		&& uv run pyright && uv run pytest --quiet --numprocesses 4
 
 face-models: ## Download the face models for the tests, unless they are there already
 	cd server && uv sync --locked --quiet && uv run python tools/get_face_models.py .models
