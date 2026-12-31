@@ -7,6 +7,8 @@ A backup is one tar file, written to the standard output and read from the stand
     uploads/, previews/  as in the storage folder
     contents.json        the size and SHA-256 of all of them. Last, so half a file never has it.
 
+The nightly backups of `nightly.py` are the same, but with the database only.
+
 "Backup" in docs/ARCHITECTURE.md explains the choices.
 """
 
@@ -26,7 +28,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -43,15 +45,16 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from face import database
+from face import database, reach
 from face.database import wait_for_other_changes
+from face.library import Found
 from face.photos import PHOTO_ENDINGS
 from face.settings import Settings
 from face.storage import OLD_FOLDER, Storage, find_storage, holds, remove_empty_folders
-from face.tables import UnfinishedDeletion
+from face.tables import NightlyBackup, UnfinishedDeletion
 from face.update_database import alembic_config, apply
 from face.upload_names import key, numbered
-from face.uploads import finish_deletions
+from face.uploads import add_file, finish_deletions
 
 log = logging.getLogger("face.backup")
 
@@ -87,8 +90,11 @@ NAMES = re.compile(
     r"|previews/[0-9a-f]{2}/[0-9a-f]{64}\.jpg"
 )
 
+FILES = ("uploads/", "previews/")
+
 FOREIGN = "This file is not a backup of Face."
 DAMAGED = "This backup is damaged or incomplete."
+UPLOADS_OFF = "The disk for uploads cannot be reached. Turn it on and try again."
 NEWER = "This backup is from a newer version of Face. Update Face first."
 
 
@@ -121,6 +127,9 @@ class About(BaseModel):
     made_at: datetime
     database: str  # the last database change it contains
     holds: Holdings
+    # A nightly backup has no uploads and previews in it. Versions of Face that do not know this
+    # refuse such a file anyway, because its database is newer.
+    only_database: bool = False
 
 
 class PackedFile(BaseModel):
@@ -160,15 +169,22 @@ def list_tables(connection: Connection) -> dict[str, list[str]]:
     }
 
 
-def holdings(connection: Connection, storage: Storage) -> Holdings:
+def uploads_on_disk(storage: Storage) -> Iterator[Path]:
+    """The photos there, relative to the uploads. Also those that the database does not know."""
+    for file in storage.uploads.rglob("*"):
+        path = file.relative_to(storage.uploads)
+        # Not the folders that a NAS keeps for itself.
+        hidden = any(part[0] in ".@#" for part in path.parts)
+        if file.suffix.lower() in PHOTO_ENDINGS and not hidden:
+            yield path
+
+
+def holdings(connection: Connection, storage: Storage | None) -> Holdings:
+    """Without a storage, only what the database knows."""
     held = Holdings()
     # Counted on the disk, because uploads can outlive a lost database.
-    held.uploads = sum(
-        1
-        for file in storage.uploads.rglob("*")
-        if file.suffix.lower() in PHOTO_ENDINGS
-        # Not the folders that a NAS keeps for itself.
-        and not any(part[0] in ".@#" for part in file.relative_to(storage.uploads).parts)
+    held.uploads = (
+        sum(1 for _ in uploads_on_disk(storage)) if storage else len(known_uploads(connection))
     )
     if inspect(connection).has_table("answers"):
         for name, question in {
@@ -333,8 +349,9 @@ class Packer:
             self.add(name, file)
 
 
-def link_files(connection: Connection, storage: Storage, work: Workspace) -> tuple[list[str], int]:
+def link_files(connection: Connection, work: Workspace) -> tuple[list[str], int]:
     """A second name for each file takes no time and no space, and outlives a deletion."""
+    storage = work.storage
     names: list[str] = []
     missing = 0
     for name in names_in_use(connection):
@@ -347,7 +364,7 @@ def link_files(connection: Connection, storage: Storage, work: Workspace) -> tup
         else:
             names.append(name)
     if missing and storage.uploads_are_off():
-        raise Refused("The disk for uploads cannot be reached. Turn it on and try again.")
+        raise Refused(UPLOADS_OFF)
     return names, missing
 
 
@@ -374,11 +391,13 @@ def pack_table(
 
 def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
     """Writes a backup of one moment, while the app goes on working."""
-    with (
-        only_one(engine),
-        Workspace(storage, BACKUP) as work,
-        engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection,
-    ):
+    with only_one(engine), Workspace(storage, BACKUP) as work:
+        pack(engine, output, work.folder, work)
+
+
+def pack(engine: Engine, output: BinaryIO, folder: Path, work: Workspace | None) -> About:
+    """`folder` is for temporary files. Without `work`, only the database is packed."""
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
         with Session(engine) as others, others.begin():
             tables = list_tables(others.connection())
             if not tables or not others.scalar(text("SELECT count(*) FROM users")):
@@ -395,9 +414,11 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
                 layout=LAYOUT,
                 made_at=datetime.now(UTC),
                 database=version.scalar_one(),
-                holds=holdings(connection, storage),
+                holds=holdings(connection, work.storage if work else None),
+                only_database=work is None,
             )
-            names, missing = link_files(connection, storage, work)
+            names, missing = link_files(connection, work) if work else ([], 0)
+            linked = [(name, work.file(name)) for name in names] if work else []
             hashes = {
                 f"uploads/{upload.path}": upload.content_hash.hex()
                 for upload in known_uploads(connection)
@@ -405,14 +426,14 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
 
         with tarfile.open(fileobj=output, mode="w|", bufsize=BLOCK) as tar:
             packer = Packer(tar)
-            packer.add_json("about.json", about, work.folder)
+            packer.add_json("about.json", about, folder)
             packed = [
-                pack_table(packer, connection, name, columns, work.folder)
+                pack_table(packer, connection, name, columns, folder)
                 for name, columns in list_tables(connection).items()
             ]
             damaged = 0
-            for name in names:
-                with work.file(name).open("rb") as file:
+            for name, link in linked:
+                with link.open("rb") as file:
                     digest = packer.add(name, file)
                 damaged += digest != hashes.get(name, digest)
             sequences = connection.execute(
@@ -428,8 +449,9 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
                 missing=missing,
                 damaged=damaged,
             )
-            packer.add_json("contents.json", contents, work.folder)
+            packer.add_json("contents.json", contents, folder)
         output.flush()
+    return about
 
 
 # Reading a backup
@@ -489,6 +511,8 @@ def read_files(tar: tarfile.TarFile, work: Workspace | None) -> tuple[About, Con
             expected = {name: (one.size, one.sha256) for name, one in contents.files.items()}
             packed = {name for name in found if name.startswith("database/")}
             if found != expected or packed != {f"database/{t.name}.gz" for t in contents.tables}:
+                raise Refused(DAMAGED)
+            if about.only_database and any(name.startswith(FILES) for name in found):
                 raise Refused(DAMAGED)
             return about, contents
         elif not NAMES.fullmatch(entry.name):
@@ -563,7 +587,7 @@ def place_files(
     """
     in_use = {key(name) for name in contents.files}
     for name, details in contents.files.items():
-        if not name.startswith(("uploads/", "previews/")):
+        if not name.startswith(FILES):
             continue
         source, target = work.file(name), storage.file(name)
         # Exactly, because the app compares it to notice changed files.
@@ -666,21 +690,40 @@ def remove_unused(engine: Engine, storage: Storage, files: list[Path]) -> None:
 def restore(
     engine: Engine, storage: Storage, stream: BinaryIO, replace: bool = False
 ) -> tuple[About, Contents]:
-    """Replaces the library with a backup, or changes nothing. The app has to be stopped."""
-    with only_one(engine), Workspace(storage, RESTORING) as work:
+    """Replaces the library with a backup, or changes nothing. The app has to be stopped.
+
+    A backup of only the database leaves all uploads where they are, and the library gets those
+    that it does not know. The scanner makes the previews that are missing.
+    """
+
+    disk = storage.uploads_disk
+    if storage.apart and not (reach.answers(disk) and os.access(disk, os.W_OK)):
+        raise Refused(UPLOADS_OFF)
+
+    def expect_nothing(where: Storage | None) -> None:
         with engine.connect() as connection:
-            if not replace and not holdings(connection, storage).is_empty():
+            if not replace and not holdings(connection, where).is_empty():
                 raise Refused("There is a library already. It is only replaced when you say so.")
+
+    with only_one(engine), Workspace(storage, RESTORING) as work:
+        expect_nothing(None)
         about, contents = read(stream, work)
+        if not about.only_database:
+            expect_nothing(storage)
         placed: list[Path] = []
         try:
             # The old library stays until the end of this transaction, which changes everything
             # at once. Until then the new files lie unused next to the old ones.
             with engine.begin() as connection:
-                old = known_uploads(connection) + leftover_uploads(connection)
+                old = leftover_uploads(connection)
+                names = original_names(connection)
+                if not about.only_database:
+                    old += known_uploads(connection) + old_folders(storage)
                 fill_database(connection, about, contents, work)
                 place_files(connection, storage, contents, work, placed)
-                note_old_uploads(connection, old + old_folders(storage))
+                note_old_uploads(connection, old)
+                if about.only_database:
+                    note_restored(connection, about)
         except BaseException:
             # The database says which library it holds, even if the connection broke at the end.
             # If it does not answer, unused files stay. That is better than deleting too much.
@@ -694,7 +737,81 @@ def restore(
                 shutil.rmtree(folder, ignore_errors=True)
         except (SQLAlchemyError, OSError) as error:
             log.warning("Old photos are still in the storage: %s", type(error).__name__)
+        if about.only_database:
+            add_unknown_uploads(engine, storage, names)
     return about, contents
+
+
+def original_names(connection: Connection) -> dict[str, str]:
+    """What the uploads were called when they came, for `add_unknown_uploads`."""
+    if not inspect(connection).has_table("uploads"):
+        return {}
+    question = "SELECT f.path, u.name FROM uploads u JOIN photo_files f ON f.id = u.photo_file_id"
+    return {row.path: row.name for row in connection.execute(text(question))}
+
+
+def note_restored(connection: Connection, about: About) -> None:
+    """The restored file is the last good backup of this library, until the next night."""
+    note = {"tried_at": about.made_at, "good_at": about.made_at}
+    connection.execute(insert(NightlyBackup).values(id=1, **note))
+
+
+def add_unknown_uploads(engine: Engine, storage: Storage, names: dict[str, str]) -> None:
+    """Uploads from after the backup belong to the library too. They are scanned as if new."""
+    added = failed = 0
+    try:
+        with engine.connect() as connection:
+            known = {key(upload.path): upload for upload in known_uploads(connection)}
+            leaving = {key(upload.path) for upload in leftover_uploads(connection)}
+        for path in map(str, uploads_on_disk(storage)):
+            if key(path) in leaving or not NAMES.fullmatch(f"uploads/{path}"):
+                continue
+            try:
+                added += add_unknown(engine, storage, path, known.get(key(path)), names.get(path))
+            except OSError:
+                failed += 1
+    except (SQLAlchemyError, OSError) as error:
+        log.warning("Not all uploads were looked at: %s", type(error).__name__)
+    if added:
+        log.warning("Uploads that came after the backup, and are in the library again: %d", added)
+    if failed:
+        log.warning("Uploads that cannot be read, and are not in the library: %d", failed)
+
+
+def add_unknown(
+    engine: Engine, storage: Storage, path: str, known: KnownUpload | None, name: str | None
+) -> bool:
+    file = storage.upload(path)
+    details = file.lstat()
+    if not stat.S_ISREG(details.st_mode) or not details.st_size:
+        return False
+    if known and (details.st_size, details.st_mtime_ns) == (known.size, known.modified_ns):
+        return False
+    with file.open("rb") as opened:
+        digest = hashlib.file_digest(opened, "sha256").digest()
+    if known:
+        if digest == known.content_hash:
+            return False
+        # The upload with this name was deleted after the backup, and another one got the name.
+        path = another_place(engine, storage, path)
+    with Session(engine) as session, session.begin():
+        found = Found(details.st_size, details.st_mtime_ns, supported=True)
+        return add_file(session, path, name or file.name, digest, found) is not None
+
+
+def another_place(engine: Engine, storage: Storage, path: str) -> str:
+    with engine.connect() as connection:
+        used = {key(upload.path) for upload in known_uploads(connection)}
+        used |= {key(upload.path) for upload in leftover_uploads(connection)}
+    for candidate in numbered(path):
+        if key(candidate) not in used:
+            try:
+                storage.place(storage.upload(path), candidate)
+            except FileExistsError:
+                continue
+            storage.upload(path).unlink(missing_ok=True)
+            return candidate
+    raise AssertionError  # there is always a next number
 
 
 def is_in_use(engine: Engine, patience: float = 5) -> bool:
@@ -718,6 +835,8 @@ def is_in_use(engine: Engine, patience: float = 5) -> bool:
 
 def describe(about: About, contents: Contents) -> str:
     lines = [f"Backup of {about.made_at:%Y-%m-%d %H:%M} UTC. {about.holds}"]
+    if about.only_database:
+        lines.append("It holds only the database, without uploads and previews.")
     if contents.missing or contents.damaged:
         lines.append(
             "Warning: the library had already lost some of its own files."
@@ -731,6 +850,12 @@ def run(arguments: argparse.Namespace) -> None:
         print(describe(*read(sys.stdin.buffer)))
         return
     settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
+    if arguments.action == "library" and arguments.only_database:
+        with database.connect(settings).connect() as connection:
+            held = holdings(connection, None)
+        if not held.is_empty():
+            print(held)
+        return
     storage = find_storage(settings)
     if storage is None:
         raise Refused("FACE_STORAGE_DIR is not set.")
@@ -764,7 +889,12 @@ def main() -> None:
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("create", help="write a backup to the standard output")
     actions.add_parser("check", help="check the backup on the standard input")
-    actions.add_parser("library", help="say what the library holds, or nothing if it is empty")
+    library = actions.add_parser(
+        "library", help="say what the library holds, or nothing if it is empty"
+    )
+    library.add_argument(
+        "--only-database", action="store_true", help="do not count uploads that it does not know"
+    )
     restoring = actions.add_parser("restore", help="restore the backup on the standard input")
     restoring.add_argument("--replace", action="store_true", help="give up the library here")
     arguments = parser.parse_args()

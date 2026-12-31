@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     photos_dir: Path | None = None  # the connected folder, which is only ever read
     storage_dir: Path | None = None  # for uploads and previews, which the app may change
     uploads_dir: Path | None = None  # for uploads, when they are on another disk, such as a NAS
+    # Where nightly backups go. Only the program that makes them gets this, never the website.
+    backups_dir: Path | None = None
+    # Whether there should be nightly backups. The website then warns when there is no good one.
+    nightly_backups: bool = False
     # How often to look for new photos in the connected folder without being asked. 0 means never.
     check_folder_minutes: float = Field(default=15, ge=0)
     models_dir: Path | None = None  # the face models, which are part of the image

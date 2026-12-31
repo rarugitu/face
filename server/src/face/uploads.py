@@ -254,18 +254,28 @@ def add_to_library(
         )
         if reserved is None:
             raise TimeoutError("The disk took too long, and the scanner has tidied up")
-        source_id = find_source(session)
-        wait_for_other_changes(session)
-        if earlier := already_there(session, digest, user_id):
+        file_id = add_file(session, path, name, digest, found)
+        if file_id is None:
+            earlier = already_there(session, digest, user_id)
+            assert earlier  # noqa: S101  # nobody can delete it before this transaction ends
             return earlier
-        photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == digest))
-        file_id = save_file(session, source_id, path, found, photo_id)
-        session.execute(
-            insert(UploadedFile).values(photo_file_id=file_id, content_hash=digest, name=name)
-        )
         note_uploader(session, file_id, user_id)
         session.execute(delete(UnfinishedDeletion).where(UnfinishedDeletion.path == path))
     return Uploaded(id=file_id, already_there=False)
+
+
+def add_file(session: Session, path: str, name: str, digest: bytes, found: Found) -> int | None:
+    """None when the library holds the same upload already."""
+    source_id = find_source(session)
+    wait_for_other_changes(session)
+    if find_upload(session, digest) is not None:
+        return None
+    photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == digest))
+    file_id = save_file(session, source_id, path, found, photo_id)
+    session.execute(
+        insert(UploadedFile).values(photo_file_id=file_id, content_hash=digest, name=name)
+    )
+    return file_id
 
 
 def note_uploader(session: Session, file_id: int, user_id: int) -> None:
