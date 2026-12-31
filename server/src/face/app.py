@@ -17,6 +17,7 @@ from face.gate import protect
 from face.history_routes import history_routes
 from face.login import Passwords, login_routes, make_guard, refuse_removed_accounts
 from face.logs import RequestLog
+from face.map_routes import map_routes
 from face.people_routes import people_routes
 from face.photo_routes import photo_routes
 from face.question_routes import question_routes
@@ -75,6 +76,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(upload_routes(engine, storage))
     app.include_router(photo_routes(engine, settings, storage))
     app.include_router(search_routes(engine))
+    app.include_router(map_routes(engine))
     app.include_router(similar_routes(engine, settings.models_dir))
     app.include_router(people_routes(engine, storage))
     app.include_router(question_routes(engine))

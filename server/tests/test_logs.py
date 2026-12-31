@@ -78,6 +78,9 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
     assert server.client.post("/api/setup", json=owner).status_code == 200
     assert server.client.get("/api/search?with=4711&from=1987-06-05").status_code == 404
     assert server.client.get("/api/people/4711").status_code == 404
+    part = "zoom=9&left=0.5512&top=0.32&right=0.56&bottom=0.33"
+    assert server.client.get(f"/api/map?{part}").status_code == 200
+    assert server.client.get("/api/map/photos?zoom=9&column=2275&row=1331").status_code == 200
     assert server.client.get(f"/{SECRET}").status_code == 404
     family = {"name": f"{SECRET} the second", "password": "a long password"}
     account = server.client.post("/api/accounts", json=family).json()["id"]
@@ -90,12 +93,13 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
     assert answer.status_code == 500
 
     log = server.log()
-    for private in (SECRET, "4711", "1987", "long password", "photo\n"):
+    for private in (SECRET, "4711", "1987", "long password", "photo\n", "0.5512", "2275"):
         assert private not in log
     for useful in (
         "POST /api/setup: 200",
         "GET /api/search: 404",
         "GET /api/people/{person_id}: 404",
+        "GET /api/map: 200",
         "GET (no API address): 404",
         "POST /api/accounts: 409",
         "DELETE /api/accounts/{account_id}: 204",

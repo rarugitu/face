@@ -52,6 +52,10 @@ RIGHTS = {
     "GET /api/search/similar": Who.FAMILY,
     "POST /api/search/similar": Who.FAMILY,
     "POST /api/search/example": Who.FAMILY,
+    # The map. Everyone sees all photos (U5), and so also where they were taken.
+    "GET /api/map": Who.FAMILY,
+    "GET /api/map/photos": Who.FAMILY,
+    "GET /api/map/places": Who.FAMILY,
     # Naming and correcting people. Families do that together (U6).
     "GET /api/people": Who.FAMILY,
     "POST /api/people": Who.FAMILY,
