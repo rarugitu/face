@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AnswerKind, Question } from "../api";
 import { App } from "../App";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const anna = { id: 1, name: "Anna" };
 const tom = { id: 2, name: "Tom" };

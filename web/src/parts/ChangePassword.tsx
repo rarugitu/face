@@ -1,5 +1,5 @@
 import { changePassword, RequestFailed } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { Dialog } from "./Dialog";
 import { Field, Form } from "./Form";
 import { useMessage } from "./useMessage";

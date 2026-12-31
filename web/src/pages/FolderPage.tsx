@@ -14,13 +14,13 @@ import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
-import { text } from "../text/en";
+import { language, text } from "../text";
 
 function describeState(folder: FolderState): string {
   if (folder.checking)
     return folder.several ? text.foldersChecking : text.folderChecking;
   if (!folder.checked_at) return text.folderNeverChecked;
-  const time = new Date(folder.checked_at).toLocaleString("en", {
+  const time = new Date(folder.checked_at).toLocaleString(language, {
     dateStyle: "medium",
     timeStyle: "short",
   });

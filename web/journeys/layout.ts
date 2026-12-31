@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 const PHONES = [
   { width: 320, height: 568 },
   { width: 360, height: 640 },
+  { width: 375, height: 667 },
   { width: 390, height: 844 },
   { width: 430, height: 932 },
 ];
@@ -23,7 +24,9 @@ function findProblems(page: Page, largeTargets: boolean) {
     const NO_ZOOM = 16; // Safari on iPhone zooms in on fields with smaller text
     const problems: string[] = [];
     const root = document.documentElement;
-    const top = document.querySelector("dialog[open]") ?? document.body;
+    // A dialog can be on top of another one, which is then out of reach.
+    const top =
+      [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
     const describe = (element: Element) => {
       const name = element.getAttribute("aria-label") ?? element.textContent;
       const kind = `${element.tagName.toLowerCase()}.${element.className}`;

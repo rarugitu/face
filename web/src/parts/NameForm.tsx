@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import type { Person } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FacePicture } from "./FacePicture";
 import { suggestPeople } from "./suggestPeople";
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MapPart } from "../api";
 import type { Size } from "../parts/gestures";
 import { countryName } from "../parts/searchAddress";
+import { useLanguage } from "../parts/useLanguage";
 import { drawMap } from "./draw";
 import { useOutlines } from "./useOutlines";
 import type { View } from "./view";
@@ -16,6 +17,7 @@ export function MapCanvas(props: {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { outlines, names } = useOutlines(view.zoom);
   const [isDark, setIsDark] = useState(false);
+  const language = useLanguage(); // of the names
 
   useEffect(() => {
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -57,7 +59,7 @@ export function MapCanvas(props: {
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [view, size, part, outlines, names, isDark]);
+  }, [view, size, part, outlines, names, isDark, language]);
 
   return <canvas ref={canvas} aria-hidden="true" />;
 }

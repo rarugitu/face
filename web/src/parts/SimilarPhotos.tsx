@@ -1,7 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router";
 import { previewAddress, type SimilarPage, type SimilarPhoto } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FaceLink } from "./FaceLink";
 import { PhotoGrid } from "./PhotoGrid";
 import { PhotoViewer } from "./PhotoViewer";

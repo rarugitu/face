@@ -181,4 +181,5 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [x] **T45 The owner's name from iam:** `U9`. The owner sees both names, such as `anna (Owner)`. Family members have only their name from iam.
 - [x] **T49 From a photo to the map:** `F7` `D2`. The place next to an open photo opens the map there.
 - [x] **T47 Smooth swiping:** `D5`. The next photo comes in beside the open one and follows the finger, as in the gallery of a phone. Not yet tried on real phones. T37 does that.
+- [x] **T48 Polish:** the language row of the PRD. The website is in Polish and English. It follows the browser, and everyone can change it at the bottom of each page.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

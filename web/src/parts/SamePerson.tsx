@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import type { Person } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { Dialog } from "./Dialog";
 import { FacePicture } from "./FacePicture";
 

@@ -6,7 +6,7 @@ import {
   useRef,
 } from "react";
 import { fullSizeAddress, type PhotoDetails, previewAddress } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { describeWithFaces } from "./describePhoto";
 import {
   type Neighbours,

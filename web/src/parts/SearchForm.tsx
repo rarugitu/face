@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { Person, SearchChoices } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { PeopleChoice } from "./PeopleChoice";
 import {
   type Choice,

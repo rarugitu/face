@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ListedAccount } from "../api";
 import { Messages } from "../parts/Messages";
-import { text } from "../text/en";
+import { text } from "../text";
 import { AccountsPage } from "./AccountsPage";
 
 const onLoggedOut = vi.fn();

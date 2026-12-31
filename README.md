@@ -16,6 +16,8 @@ Then open http://127.0.0.1:8080. `make stop` stops it and keeps its data, and `m
 
 The first start creates `deploy/.env` with the database password. Keep that file: without it, the app cannot open its database.
 
+The website speaks English and Polish. It follows the language of the browser, and "Polski" and "English" at the bottom of each page change it.
+
 ## Connect your photos
 
 Add a line with the full path of your photo folder to `deploy/.env`, then run `make up` again:

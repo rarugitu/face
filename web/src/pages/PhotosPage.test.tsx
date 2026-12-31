@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ScanProgress, Upload } from "../api";
 import { Messages } from "../parts/Messages";
-import { text } from "../text/en";
+import { text } from "../text";
 import { PhotosPage } from "./PhotosPage";
 
 const onLoggedOut = vi.fn();

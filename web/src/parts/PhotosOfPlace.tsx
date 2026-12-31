@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
 import { previewAddress, type ResultPage } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FaceLink } from "./FaceLink";
 import { PhotoGrid } from "./PhotoGrid";
 import { PhotoViewer } from "./PhotoViewer";

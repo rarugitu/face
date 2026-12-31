@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { type Account, countQuestions, logOut, RequestFailed } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { BackupWarning } from "./BackupWarning";
 import { ChangePassword } from "./ChangePassword";
+import { LanguageChoice } from "./LanguageChoice";
 import { useMessage, useUndone } from "./useMessage";
 
 /** What surrounds every page, except for the login. */
@@ -109,6 +110,7 @@ export function Layout(props: {
         <Outlet context={setOpenQuestions} />
       </main>
       <footer>
+        <LanguageChoice />
         {text.placeNamesFrom}{" "}
         <a href="https://www.geonames.org/" rel="noreferrer">
           {text.geoNames}

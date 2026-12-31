@@ -6,7 +6,7 @@ import {
   peopleWithThatName,
   type Person,
 } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { SamePerson, type SamePersonQuestion } from "./SamePerson";
 import type { useChange } from "./useChange";
 

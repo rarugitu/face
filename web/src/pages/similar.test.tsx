@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { ExamplePhoto, FaceDetails, SimilarPage } from "../api";
 import { App } from "../App";
 import { LARGEST } from "../parts/photoFiles";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const page = (ids: number[], more: Partial<SimilarPage> = {}): SimilarPage => ({
   photos: ids.map((id) => ({

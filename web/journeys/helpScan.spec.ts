@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 import { expectAccessible, removeEverything } from "./faces";
 import { comesNext, logInThroughIam } from "./iam";
 import { test } from "./offline";

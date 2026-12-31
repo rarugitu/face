@@ -8,12 +8,12 @@ import {
   RequestFailed,
   undoDifferent,
 } from "../api";
-import { text } from "../text/en";
+import { language, text } from "../text";
 import { describeFolder, formatOf } from "./describePhoto";
 import { useMayChange } from "./mayChange";
 
 const timeOf = (at: string) =>
-  new Date(at).toLocaleString("en", {
+  new Date(at).toLocaleString(language, {
     dateStyle: "medium",
     timeStyle: "short",
   });

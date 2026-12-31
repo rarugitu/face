@@ -7,7 +7,7 @@ import {
   type Person,
   RequestFailed,
 } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FacePicture } from "./FacePicture";
 import { useMayChange } from "./mayChange";
 import { NameForm } from "./NameForm";

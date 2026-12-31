@@ -16,7 +16,7 @@ import {
   type PhotoDetails,
   RequestFailed,
 } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { describePhoto, describeWithFaces } from "./describePhoto";
 import type { Side } from "./gestures";
 import { PhotoFacts } from "./PhotoFacts";

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { HelperList } from "../api";
 import { Messages } from "../parts/Messages";
-import { text } from "../text/en";
+import { text } from "../text";
 import { HelpScanPage } from "./HelpScanPage";
 
 const onLoggedOut = vi.fn();

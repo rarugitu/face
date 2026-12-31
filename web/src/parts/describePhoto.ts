@@ -1,11 +1,13 @@
 import type { PhotoDetails } from "../api";
-import { text } from "../text/en";
+import { language, text } from "../text";
 
 /** Tells photos apart in words, such as "Photo from July 1, 2023". */
 export function describePhoto(takenAt: string | null): string {
   if (!takenAt) return text.photoWithoutDate;
   const date = new Date(takenAt);
-  return text.photoFrom(date.toLocaleDateString("en", { dateStyle: "long" }));
+  return text.photoFrom(
+    date.toLocaleDateString(language, { dateStyle: "long" }),
+  );
 }
 
 export function describeFolder(folder: string | null): string {

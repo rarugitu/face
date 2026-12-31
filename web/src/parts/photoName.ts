@@ -1,4 +1,4 @@
-import { text } from "../text/en";
+import { language, text } from "../text";
 
 const MEANINGLESS = [
   // From apps such as Photos on a Mac: A0180600-BAA2-435C-8CD9-1891BCE1FEF8_1.jpeg
@@ -11,7 +11,7 @@ const MEANINGLESS = [
 /** The file name, or the date and time when the name says nothing and the date is known. */
 export function photoName(name: string, takenAt: string | null): string {
   if (!takenAt || !MEANINGLESS.some((kind) => kind.test(name))) return name;
-  const time = new Date(takenAt).toLocaleString("en", {
+  const time = new Date(takenAt).toLocaleString(language, {
     dateStyle: "long",
     timeStyle: "short",
   });

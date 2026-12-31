@@ -47,7 +47,7 @@ server/          Python project: API, scanner, shared code
   tests/
     samples/     made-up data for each database version
 web/             TypeScript web interface
-  src/text/      all text people see
+  src/text/      all text people see, with one file for each language
   src/map/       the map, with the outlines of the world and their licence
   src/pages/     one file per page
   src/parts/     shared parts, such as forms, dialogs, messages and the photo grid
@@ -551,7 +551,7 @@ How the page stays quick without mixing up answers:
 - It accepts an answer only when the picture of the face has been on the screen for a third of a second. A double click or a second key press therefore never answers the next question.
 - If an answer cannot be saved, the page says so and asks that question again.
 - Undo goes back through the answers given since the page was opened.
-- The keys are in `text/en.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
+- The keys are in `text/en.ts` and `text/pl.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
 - The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
 
 ## Family accounts
@@ -807,7 +807,7 @@ With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbo
 - `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log. It does the same for a face that is recognised.
 - `test_apart.py` takes all decoders away from the server and uses it as always. It also puts harmful code into the processes that open photos, and lets others crash, hang or lie.
 - `test_helper.py` runs the real command against a real server, with logins through the stand-in for iam. It also kills helpers, restarts the server, and sends wrong results. The journey `helpScan.spec.ts` starts `help-scan.sh` with its container.
-- All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
+- All interface text comes from one file per language, `src/text/en.ts` and `src/text/pl.ts`. A check fails if text is written directly in a component. TypeScript fails if a text is missing in Polish, or takes other parameters than in English. `text.test.ts` calls every text in both languages.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - `make check-app` also proves that the app works without the internet, and does not even try to reach it. From the first start to the last journey, every attempt makes the check fail and is named:
   - **iam.** `server/tests/fake_iam.py` takes its place, in the tests of the server too. It shares the network of the server, so talking to it never leaves that container.

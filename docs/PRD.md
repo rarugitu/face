@@ -56,7 +56,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | Browsers | Chromium browsers (Chrome, Edge and similar) and Safari |
 | Container images | Native ARM64 only, no amd64 |
 | Licence | MIT, using only models that allow commercial use |
-| Language | English, with text ready for translation |
+| Language | English and Polish, with text ready for more languages. It follows the browser, and anyone can change it |
 
 ## 4. Main user journeys
 
@@ -363,7 +363,7 @@ Immich is useful for comparing ideas and results. Its code must not be copied in
 
 ## 14. Ideas for later
 
-Naming people on phones, private albums, ZIP download, streets on the map, more languages, larger libraries, direct cloud imports, RAW and video.
+Naming people on phones, private albums, ZIP download, streets on the map, languages other than English and Polish, larger libraries, direct cloud imports, RAW and video.
 
 ## References
 

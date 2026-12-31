@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect } from "@playwright/test";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 import { test } from "./offline";
 import { logIn } from "./owner";
 

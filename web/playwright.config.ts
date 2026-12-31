@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const ON_PHONES = "phone.spec.ts";
+const ONLY_PHONES = "phone.spec.ts";
+const ON_PHONES = [ONLY_PHONES, "polish.spec.ts"];
 
 /** Whole journeys in real browsers. deploy/smoke-test.sh starts an empty app for them. */
 export default defineConfig({
@@ -14,19 +15,20 @@ export default defineConfig({
   use: {
     baseURL: process.env.FACE_ADDRESS ?? "http://127.0.0.1:18080",
     trace: "retain-on-failure",
+    locale: "en-US", // the journeys look for the English texts, except for the one in Polish
   },
   projects: [
     { name: "setup", testMatch: "setup.ts", use: devices["Desktop Safari"] },
     {
       name: "chromium",
       dependencies: ["setup"],
-      testIgnore: ON_PHONES,
+      testIgnore: ONLY_PHONES,
       use: devices["Desktop Chrome"],
     },
     {
       name: "safari",
       dependencies: ["setup"],
-      testIgnore: ON_PHONES,
+      testIgnore: ONLY_PHONES,
       use: devices["Desktop Safari"],
     },
     // With the screen, the touches and the browser name of a phone.

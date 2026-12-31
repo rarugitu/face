@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 
 /** The stand-in for iam that smoke-test.sh starts, see server/tests/fake_iam.py. */
 export const IAM = process.env.FACE_IAM_ADDRESS ?? "http://127.0.0.1:18081";

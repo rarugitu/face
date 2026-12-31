@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { MapPlaces, NoTown } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { countryName } from "./searchAddress";
 
 /** The same photos as on the map, by country and town. For everyone, and without a mouse. */

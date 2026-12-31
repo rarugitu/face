@@ -1,6 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+
+// The tests look for the English texts, whatever language this computer has.
+if ("window" in globalThis) {
+  const { showIn } = await import("./text");
+  beforeEach(() => {
+    showIn("en");
+  });
+}
 
 afterEach(() => {
   cleanup();

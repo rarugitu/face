@@ -9,7 +9,7 @@ import {
   undoAnswer,
   undoAnswers,
 } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { useMessage, useUndone } from "./useMessage";
 
 interface View extends Questions {

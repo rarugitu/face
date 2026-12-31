@@ -22,7 +22,7 @@ import { useChange } from "../parts/useChange";
 import { useKeepInPlace } from "../parts/useKeepInPlace";
 import { useMessage, useUndone } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const GROUPS_AT_ONCE = 60;
 /** The scanner puts faces into groups a moment after a scan or a change. */

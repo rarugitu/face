@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { PhotoCopy, PhotoDetails } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { MayChange } from "./mayChange";
 import { PhotoCopies } from "./PhotoCopies";
 

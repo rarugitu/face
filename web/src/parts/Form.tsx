@@ -1,6 +1,6 @@
 import { type ReactNode, type SyntheticEvent, useId, useState } from "react";
 import { RequestFailed } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 
 export function Field(props: {
   label: string;
@@ -51,7 +51,9 @@ export function Form(props: {
   extraButton?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  // Not its text, because the language can change.
+  const [problem, setProblem] =
+    useState<(reasons: Record<number, string>) => string>();
 
   async function send(form: HTMLFormElement) {
     const fields = new FormData(form);
@@ -63,7 +65,10 @@ export function Form(props: {
         return typeof value === "string" ? value : "";
       });
     } catch (error) {
-      setProblem(explain(error, props.reasons));
+      explain(error, props.reasons); // throws what nobody expects
+      setProblem(
+        () => (reasons: Record<number, string>) => explain(error, reasons),
+      );
     } finally {
       setBusy(false);
     }
@@ -79,7 +84,7 @@ export function Form(props: {
       {props.children}
       {problem && (
         <p className="problem" role="alert">
-          {problem}
+          {problem(props.reasons)}
         </p>
       )}
       <div className="buttons">

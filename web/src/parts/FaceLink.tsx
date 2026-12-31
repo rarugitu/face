@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import type { FaceDetails } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FaceHistory } from "./FaceHistory";
 import { useMayChange } from "./mayChange";
 

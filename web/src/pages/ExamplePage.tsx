@@ -22,7 +22,7 @@ import { PhotoViewer } from "../parts/PhotoViewer";
 import { type PagePlace, SimilarPhotos } from "../parts/SimilarPhotos";
 import { useDroppedFiles } from "../parts/useDroppedFiles";
 import { useViewer } from "../parts/useViewer";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const ADDRESS = "/search/example";
 const FIRST_PAGE: PagePlace = { query: "", before: [] };

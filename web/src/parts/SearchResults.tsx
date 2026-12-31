@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link, type To } from "react-router";
 import { previewAddress, type SearchChoices, type SearchPage } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { PhotoGrid } from "./PhotoGrid";
 import { PHOTOS_ON_A_PAGE, ResultPages } from "./ResultPages";
 import {

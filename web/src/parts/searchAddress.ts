@@ -1,4 +1,5 @@
 import type { NoTown, SearchChoices } from "../api";
+import { language } from "../text";
 
 /** What someone has chosen in the search form. */
 export interface Choice {
@@ -108,10 +109,19 @@ export function searchAddress(params: URLSearchParams): string {
   return query ? `/search?${query}` : "/search";
 }
 
-const countryNames = new Intl.DisplayNames("en", { type: "region" });
+const namesIn = (language: string) =>
+  new Intl.DisplayNames(language, { type: "region" });
+// The map asks for all names each time it is drawn.
+let countryNames = { language: "", names: namesIn("en") };
 
 /** The browser knows the names, so nothing has to be asked elsewhere. */
-export const countryName = (code: string) => countryNames.of(code) ?? code;
+export function countryName(code: string): string {
+  if (countryNames.language !== language)
+    countryNames = { language, names: namesIn(language) };
+  return countryNames.names.of(code) ?? code;
+}
 
 export const dayName = (day: string) =>
-  new Date(`${day}T00:00:00`).toLocaleDateString("en", { dateStyle: "long" });
+  new Date(`${day}T00:00:00`).toLocaleDateString(language, {
+    dateStyle: "long",
+  });
