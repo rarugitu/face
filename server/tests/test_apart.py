@@ -86,7 +86,8 @@ def stored_files(library: Library) -> list[Path]:
 def ask_worker(task: str, data: bytes) -> tuple[str | None, bytes]:
     worker = apart.start()
     try:
-        return apart.understand(apart.talk(worker, task, io.BytesIO(data)))
+        answer, converted = apart.understand(apart.talk(worker, task, io.BytesIO(data)))
+        return answer.kind, converted
     finally:
         apart.stop(worker)
 

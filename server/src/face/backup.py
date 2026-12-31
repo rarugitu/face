@@ -21,12 +21,14 @@ import os
 import re
 import shutil
 import signal
+import stat
 import sys
 import tarfile
 import tempfile
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
@@ -36,21 +38,27 @@ import psycopg
 from alembic.script import ScriptDirectory
 from psycopg import sql
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import Connection, Engine, insert, inspect, text
+from sqlalchemy import Connection, Engine, inspect, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from face import database
 from face.database import wait_for_other_changes
+from face.photos import PHOTO_ENDINGS
 from face.settings import Settings
-from face.storage import Storage, find_storage
+from face.storage import OLD_FOLDER, Storage, find_storage, holds, remove_empty_folders
 from face.tables import UnfinishedDeletion
 from face.update_database import alembic_config, apply
+from face.upload_names import key, numbered
+from face.uploads import finish_deletions
 
 log = logging.getLogger("face.backup")
 
 FORMAT = "face-backup"
-LAYOUT = 1  # raise it when older versions of this file can no longer read a backup
+# Raise it when older versions of this file can no longer read a backup, unless they refuse it
+# anyway because of the version of its database. That is why new names of uploads left it at 1.
+LAYOUT = 1
 BLOCK = 1024 * 1024
 MAX_JSON = 200 * BLOCK
 BACKUP_LOCK = 7_302  # any fixed number that differs from folder.CHECK_LOCK
@@ -72,7 +80,7 @@ LEFT_OUT = {
 
 NAMES = re.compile(
     r"database/[a-z0-9_]+\.gz"
-    r"|uploads/[0-9a-f]{64}/(?!\.{1,2}$)[^/\x00]+"
+    r"|uploads/([0-9a-f]{64}|[0-9]{4}/[0-9]{2})/(?!\.{1,2}$)[^/\x00]+"
     r"|previews/[0-9a-f]{2}/[0-9a-f]{64}\.jpg"
 )
 
@@ -152,8 +160,13 @@ def list_tables(connection: Connection) -> dict[str, list[str]]:
 def holdings(connection: Connection, storage: Storage) -> Holdings:
     held = Holdings()
     # Counted on the disk, because uploads can outlive a lost database.
-    if storage.uploads.is_dir():
-        held.uploads = sum(1 for _ in storage.uploads.iterdir())
+    held.uploads = sum(
+        1
+        for file in storage.uploads.rglob("*")
+        if file.suffix.lower() in PHOTO_ENDINGS
+        # Not the folders that a NAS keeps for itself.
+        and not any(part[0] in ".@#" for part in file.relative_to(storage.uploads).parts)
+    )
     if inspect(connection).has_table("answers"):
         for name, question in {
             "accounts": "SELECT count(*) FROM users",
@@ -165,22 +178,49 @@ def holdings(connection: Connection, storage: Storage) -> Holdings:
     return held
 
 
-def names_in_use(connection: Connection) -> list[str]:
-    """The uploads and previews the database knows, as they are called in a backup.
+@dataclass(frozen=True)
+class KnownUpload:
+    path: str
+    content_hash: bytes
+    size: int | None
+    modified_ns: int | None
 
-    In plain SQL, to work with older versions.
-    """
+
+def known_uploads(connection: Connection) -> list[KnownUpload]:
+    """In plain SQL, to work with older versions. There, the folder says what the content is."""
+    inspector = inspect(connection)
+    if not inspector.has_table("photo_files"):
+        return []
+    if inspector.has_table("uploads"):
+        content_hash, join = "u.content_hash", "JOIN uploads u ON u.photo_file_id = f.id"
+    else:
+        content_hash, join = "decode(substring(f.path from '^[0-9a-f]{64}'), 'hex')", ""
+    question = f"""
+        SELECT f.path, coalesce({content_hash}, '') AS content_hash, f.size, f.modified_ns
+        FROM photo_files f JOIN sources s ON s.id = f.source_id {join}
+        WHERE s.kind = 'uploads' ORDER BY f.id
+    """  # noqa: S608  # nothing in it comes from outside
+    return [KnownUpload(**row) for row in connection.execute(text(question)).mappings()]
+
+
+def leftover_uploads(connection: Connection) -> list[KnownUpload]:
+    """What still had to be deleted. Older versions knew only folders: see `old_folders`."""
+    inspector = inspect(connection)
+    if not inspector.has_table("uploads"):
+        return []
+    rows = connection.execute(
+        text("SELECT path, content_hash, size, modified_ns FROM unfinished_deletions")
+    )
+    return [KnownUpload(**row) for row in rows.mappings()]
+
+
+def names_in_use(connection: Connection) -> list[str]:
+    """The uploads and previews the database knows, as they are called in a backup."""
     if not inspect(connection).has_table("photo_files"):
         return []
-    uploads = connection.scalars(
-        text(
-            "SELECT path FROM photo_files JOIN sources ON sources.id = source_id"
-            " WHERE kind = 'uploads' ORDER BY photo_files.id"
-        )
-    )
     previews = connection.scalars(text("SELECT content_hash FROM photos ORDER BY id"))
     return [
-        *(f"uploads/{path}" for path in uploads),
+        *(f"uploads/{upload.path}" for upload in known_uploads(connection)),
         *(f"previews/{digest[:2]}/{digest}.jpg" for digest in map(bytes.hex, previews)),
     ]
 
@@ -340,7 +380,8 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
             tables = list_tables(others.connection())
             if not tables or not others.scalar(text("SELECT count(*) FROM users")):
                 raise Refused("There is no library to back up yet.")
-            # Files change only under this lock. It ends with this block, after a moment.
+            # While this lock is there, no file that the database knows can go: that happens only
+            # after the end of another transaction. The lock ends with this block, after a moment.
             wait_for_other_changes(others)
             # Nobody can change the form of a table until the backup is done.
             connection.execute(text(f"LOCK TABLE {', '.join(tables)} IN ACCESS SHARE MODE"))
@@ -354,6 +395,10 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
                 holds=holdings(connection, storage),
             )
             names, missing = link_files(connection, storage, work)
+            hashes = {
+                f"uploads/{upload.path}": upload.content_hash.hex()
+                for upload in known_uploads(connection)
+            }
 
         with tarfile.open(fileobj=output, mode="w|", bufsize=BLOCK) as tar:
             packer = Packer(tar)
@@ -366,8 +411,7 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
             for name in names:
                 with work.file(name).open("rb") as file:
                     digest = packer.add(name, file)
-                # The folder of an upload is named after its content.
-                damaged += name.startswith("uploads/") and digest != name.split("/")[1]
+                damaged += digest != hashes.get(name, digest)
             sequences = connection.execute(
                 text(
                     "SELECT sequencename, last_value FROM pg_sequences"
@@ -503,17 +547,27 @@ def fill_database(
     connection.execute(text("ANALYZE"))
 
 
-def place_files(storage: Storage, contents: Contents, work: Workspace, placed: list[Path]) -> None:
-    """Puts the files next to those of the old library.
+def place_files(
+    connection: Connection,
+    storage: Storage,
+    contents: Contents,
+    work: Workspace,
+    placed: list[Path],
+) -> None:
+    """Puts the files next to those of the old library, which stay as they are.
 
-    A name contains the hash of the photo, so a file can only replace the same picture.
+    The name of a preview contains the hash of the photo, so it can only replace the same picture.
     """
+    in_use = {key(name) for name in contents.files}
     for name, details in contents.files.items():
         if not name.startswith(("uploads/", "previews/")):
             continue
         source, target = work.file(name), storage.file(name)
         # Exactly, because the app compares it to notice changed files.
         os.utime(source, ns=(details.modified_ns, details.modified_ns))
+        if name.startswith("uploads/"):
+            place_upload(connection, storage, source, name, details, in_use, placed)
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             placed.append(target)
@@ -521,16 +575,78 @@ def place_files(storage: Storage, contents: Contents, work: Workspace, placed: l
     os.sync()
 
 
-def note_old_uploads(connection: Connection, storage: Storage) -> None:
-    """Together with the old library, its uploads have to go, even if a crash comes next."""
-    needed = {file.parent for file in files_in_use(connection, storage)}
-    old = [
-        {"content_hash": bytes.fromhex(folder.name)}
+def place_upload(
+    connection: Connection,
+    storage: Storage,
+    source: Path,
+    name: str,
+    details: PackedFile,
+    in_use: set[str],
+    placed: list[Path],
+) -> None:
+    """Under its own name, or under the next free one if another photo has that.
+
+    Nobody could give both libraries what they need under one name. The new name is part of the
+    transaction that brings the new library, like everything else.
+    """
+    for candidate in numbered(name):
+        if candidate != name and key(candidate) in in_use:
+            continue
+        target = storage.file(candidate)
+        if is_same(target, details):
+            source.replace(target)  # which also gives it the right time
+        else:
+            if os.path.lexists(target):
+                continue
+            placed.append(target)  # before it is there, in case something stops this right after
+            try:
+                storage.place(source, candidate.removeprefix("uploads/"))
+            except FileExistsError:
+                placed.remove(target)
+                continue
+        if candidate != name:
+            in_use.add(key(candidate))
+            connection.execute(
+                text(
+                    "UPDATE photo_files SET path = :new WHERE path = :old"
+                    " AND source_id IN (SELECT id FROM sources WHERE kind = 'uploads')"
+                ),
+                {"old": name.removeprefix("uploads/"), "new": candidate.removeprefix("uploads/")},
+            )
+        return
+
+
+def is_same(file: Path, details: PackedFile) -> bool:
+    try:
+        found = file.lstat()
+        if not stat.S_ISREG(found.st_mode) or found.st_size != details.size:
+            return False
+        return holds(file, bytes.fromhex(details.sha256))
+    except FileNotFoundError, NotADirectoryError:
+        return False
+
+
+def old_folders(storage: Storage) -> list[KnownUpload]:
+    """Folders from before version 0012, also those that no database knows."""
+    return [
+        KnownUpload(folder.name, bytes.fromhex(folder.name), None, None)
         for folder in storage.uploads.glob("*")
-        if folder not in needed and re.fullmatch("[0-9a-f]{64}", folder.name)
+        if OLD_FOLDER.fullmatch(folder.name)
     ]
-    if old:
-        connection.execute(insert(UnfinishedDeletion), old)
+
+
+def note_old_uploads(connection: Connection, old: list[KnownUpload]) -> None:
+    """Together with the old library, its uploads have to go, even if a crash comes next.
+
+    Only those. Other files can belong to somebody who has put them there.
+    """
+    needed = {key(upload.path) for upload in known_uploads(connection)}
+    needed |= {path.split("/")[0] for path in needed}  # the folders of version 1
+    unneeded = [
+        asdict(upload) for upload in old if upload.content_hash and key(upload.path) not in needed
+    ]
+    if unneeded:
+        connection.execute(insert(UnfinishedDeletion).on_conflict_do_nothing(), unneeded)
 
 
 def remove_unused(engine: Engine, storage: Storage, files: list[Path]) -> None:
@@ -540,8 +656,8 @@ def remove_unused(engine: Engine, storage: Storage, files: list[Path]) -> None:
     for file in files:
         if file not in needed:
             file.unlink(missing_ok=True)
-            with contextlib.suppress(OSError):  # not empty
-                file.parent.rmdir()
+            top = storage.uploads if file.is_relative_to(storage.uploads) else storage.previews
+            remove_empty_folders(file, top)
 
 
 def restore(
@@ -558,9 +674,10 @@ def restore(
             # The old library stays until the end of this transaction, which changes everything
             # at once. Until then the new files lie unused next to the old ones.
             with engine.begin() as connection:
+                old = known_uploads(connection) + leftover_uploads(connection)
                 fill_database(connection, about, contents, work)
-                place_files(storage, contents, work, placed)
-                note_old_uploads(connection, storage)
+                place_files(connection, storage, contents, work, placed)
+                note_old_uploads(connection, old + old_folders(storage))
         except BaseException:
             # The database says which library it holds, even if the connection broke at the end.
             # If it does not answer, unused files stay. That is better than deleting too much.
@@ -568,11 +685,8 @@ def restore(
                 remove_unused(engine, storage, placed)
             raise
         try:
-            old = [
-                *storage.uploads.glob("*/*"),
-                *storage.previews.glob("*/*"),
-            ]
-            remove_unused(engine, storage, old)
+            remove_unused(engine, storage, list(storage.previews.glob("*/*")))
+            finish_deletions(engine, storage)
             for folder in {storage.new_previews, storage.incoming}:
                 shutil.rmtree(folder, ignore_errors=True)
         except (SQLAlchemyError, OSError) as error:

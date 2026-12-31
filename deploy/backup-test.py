@@ -86,8 +86,10 @@ def look() -> None:
     print("photos", len(photos))
     for file in sorted(Path("/storage/uploads").rglob("*.*")):
         digest = hashlib.sha256(file.read_bytes()).hexdigest()
-        assert digest == file.parent.name
-        print("upload", digest, file.name, file.stat().st_mtime_ns)
+        place = file.relative_to("/storage/uploads")
+        print("upload", digest, place, file.stat().st_mtime_ns)
+    for upload in json.loads(ask("/uploads"))["uploads"]:
+        print("name", upload["name"], upload["size"])
 
 
 {"fill": fill, "add-more": add_more, "look": look}[sys.argv[1]]()

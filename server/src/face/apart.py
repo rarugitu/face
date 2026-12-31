@@ -17,7 +17,7 @@ from typing import BinaryIO, Literal
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, NaiveDatetime, ValidationError
 
 from face import photos
 from face.photos import SkippedPhoto, SkipReason
@@ -40,6 +40,7 @@ class Answer(BaseModel):
 
     problem: SkipReason | None = None
     kind: Literal["image/jpeg", "image/png", "image/webp"] | None = None
+    taken_at: NaiveDatetime | None = None  # what the camera's clock showed
 
 
 async def unless_left[T](request: Request, work: Awaitable[T], longest: float) -> T:
@@ -133,8 +134,8 @@ def talk(worker: subprocess.Popen[bytes], task: str, file: BinaryIO) -> bytes:
     return worker.stdout.read(photos.MAX_BYTES + 1)
 
 
-async def ask(request: Request, task: str, file: BinaryIO) -> tuple[str | None, bytes]:
-    """Gives the media type and the converted photo, if the task has these.
+async def ask(request: Request, task: str, file: BinaryIO) -> tuple[Answer, bytes]:
+    """Gives the answer, and the converted photo if the task has one.
 
     Raises SkippedPhoto when the photo cannot be used, and PersonLeft. The caller decides how many
     photos are opened at once.
@@ -155,7 +156,7 @@ async def ask(request: Request, task: str, file: BinaryIO) -> tuple[str | None, 
         await run_in_threadpool(stop, worker)
 
 
-def understand(output: bytes) -> tuple[str | None, bytes]:
+def understand(output: bytes) -> tuple[Answer, bytes]:
     first, _, converted = output.partition(b"\n")
     try:
         answer = Answer.model_validate_json(first)
@@ -165,4 +166,4 @@ def understand(output: bytes) -> tuple[str | None, bytes]:
         answer = Answer(problem=SkipReason.FAILED)
     if answer.problem:
         raise SkippedPhoto(answer.problem)
-    return answer.kind, converted
+    return answer, converted

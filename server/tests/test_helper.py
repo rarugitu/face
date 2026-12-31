@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
@@ -720,6 +721,7 @@ def test_the_whole_journey_gives_the_same_as_the_scanner(
     library.run("TRUNCATE photos, photo_files, uploaders, scan_jobs CASCADE")
     for file in [*library.storage.previews.rglob("*.jpg"), *library.root.iterdir()]:
         file.unlink()
+    shutil.rmtree(library.storage.uploads)
     add_all()
     program = subprocess.Popen(
         [sys.executable, "-m", "face.scan_helper", website.address, "--models", MODELS],

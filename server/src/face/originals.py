@@ -51,6 +51,7 @@ class StoredFile:
     root: Path | None  # empty when no folder is connected
     can_be_off: bool  # because it is on a disk or NAS of its own
     path: str
+    name: str  # what people see. The file of an upload is called something else.
     size: int
     modified_ns: int
 
@@ -119,7 +120,7 @@ def open_one(stored: StoredFile, content_hash: bytes) -> Original:
     if not same:
         file.close()
         raise Unavailable(OriginalProblem.CHANGED)
-    return Original(file, PurePosixPath(stored.path).name, stored.size)
+    return Original(file, stored.name, stored.size)
 
 
 def open_original(files: Sequence[StoredFile], content_hash: bytes) -> Original:

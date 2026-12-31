@@ -7,6 +7,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 from face import backup, folder, reach, scanner
 from face.app import create_app
 from face.backup import Refused
+from face.database import wait_for_other_changes
 from face.folder import list_files
 from face.scan import PhotoScanner
 from face.settings import Settings
@@ -162,12 +164,13 @@ def test_new_photos_are_noticed_without_being_asked(
 def test_uploads_are_ordinary_files_on_the_nas(owner: TestClient, nas: Nas):
     answer = upload(owner, picture())
     assert answer.status_code == 201
-    name = f"uploads/{hashlib.sha256(picture()).hexdigest()}/beach.png"
+    name = f"uploads/{datetime.now():%Y/%m}/beach.png"
     assert nas.files(nas.nas) == [name]
     assert (nas.nas / name).read_bytes() == picture()
     assert nas.files(nas.ssd) == []
     assert owner.delete(f"/api/uploads/{answer.json()['id']}").status_code == 204
     assert nas.files(nas.nas) == []
+    assert list(nas.storage.uploads.iterdir()) == [], "nor empty folders"
 
 
 def test_nothing_is_uploaded_while_the_nas_is_off(owner: TestClient, nas: Nas):
@@ -190,6 +193,52 @@ def test_what_was_deleted_while_the_nas_was_off_is_deleted_later(owner: TestClie
     finish_deletions(nas.engine, nas.storage)
     assert nas.files(nas.nas) == []
     assert nas.ask("SELECT count(*) FROM unfinished_deletions") == 0
+
+
+def test_a_nas_that_hangs_while_saving_holds_up_nobody_else(
+    owner: TestClient, nas: Nas, monkeypatch: pytest.MonkeyPatch
+):
+    """Nor one that hangs while deleting. Everything that changes the library goes on."""
+    number = upload(owner, picture("blue"), "blue.png").json()["id"]
+    hanging, back = threading.Event(), threading.Event()
+
+    def hang(real: Callable[..., None]) -> Callable[..., None]:
+        def wait(path: object, *arguments: object, **options: object) -> None:
+            if f"{nas.nas}/" in str(path):
+                hanging.set()
+                back.wait(30)
+            real(path, *arguments, **options)
+
+        return wait
+
+    def change_something() -> None:
+        with Session(nas.engine) as session, session.begin():
+            session.execute(text("SET LOCAL lock_timeout = '2s'"))
+            wait_for_other_changes(session)
+
+    answers: list[int] = []
+
+    def save() -> None:
+        answers.append(upload(owner, picture()).status_code)
+
+    def remove() -> None:
+        answers.append(owner.delete(f"/api/uploads/{number}").status_code)
+
+    for name, ask in {"link": save, "unlink": remove}.items():
+        with monkeypatch.context() as patch:
+            patch.setattr(os, name, hang(getattr(os, name)))
+            hanging.clear()
+            back.clear()
+            someone = threading.Thread(target=ask)
+            someone.start()
+            try:
+                assert hanging.wait(20)
+                change_something()
+                assert owner.get("/api/uploads").status_code == 200
+            finally:
+                back.set()
+                someone.join()
+    assert answers == [201, 204]
 
 
 def add_photo(nas: Nas) -> int:
