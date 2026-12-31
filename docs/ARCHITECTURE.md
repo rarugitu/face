@@ -166,7 +166,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - The scanner looks for new photos every 15 minutes without being asked. `FACE_CHECK_FOLDER_MINUTES` changes that, and 0 turns it off. A NAS may not put its disks to sleep while someone looks that often.
 - It skips the folders that a Synology NAS keeps for itself, such as `@eaDir` and `#recycle`.
 - A NAS that is off does not fail, but keeps everyone waiting. So the server asks `reach.py` first, which gives up after 3 seconds. Only one thread waits for each folder, however many people ask. Search and previews need nothing from the NAS.
-- **Times.** SMB counts in steps of 100 nanoseconds. So `times.py` compares them only that exactly. An upload gets the time of the server in full seconds, because a NAS would otherwise put its own there a moment later.
+- **Times.** SMB counts in steps of 100 nanoseconds. So `times.py` compares them only that exactly. An upload gets the time of the server in full seconds, after it is closed. Otherwise the time that SMB shows first is not the one that the NAS keeps.
 
 **Uploads**
 

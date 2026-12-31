@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
+from io import BufferedWriter
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ from face.scan import PhotoScanner
 from face.settings import Settings
 from face.storage import Storage
 from face.times import same_time
-from face.uploads import finish_deletions
+from face.uploads import finish_deletions, save_for_good, set_time
 
 
 def picture(color: str = "red") -> bytes:
@@ -198,6 +199,27 @@ def test_the_time_of_an_upload_is_one_that_a_nas_does_not_round(owner: TestClien
     changed = (nas.nas / name).stat().st_mtime_ns
     assert changed % 10**9 == 0
     assert nas.ask("SELECT modified_ns FROM photo_files") == changed
+
+
+def test_the_time_of_an_upload_is_set_after_closing_it(
+    owner: TestClient, nas: Nas, monkeypatch: pytest.MonkeyPatch
+):
+    """A NAS puts its own time there when a file is closed."""
+    files: list[BufferedWriter] = []
+    closed: list[bool] = []
+
+    def save(file: BufferedWriter) -> None:
+        files.append(file)
+        save_for_good(file)
+
+    def look(file: Path) -> None:
+        closed.append(files[0].closed)
+        set_time(file)
+
+    monkeypatch.setattr("face.uploads.save_for_good", save)
+    monkeypatch.setattr("face.uploads.set_time", look)
+    assert upload(owner, picture()).status_code == 201
+    assert closed == [True]
 
 
 def test_times_that_a_nas_rounds_are_no_change():

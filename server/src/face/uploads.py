@@ -107,19 +107,24 @@ async def receive(request: Request, target: Path) -> bytes:
         await run_in_threadpool(save_for_good, file)
     finally:
         await run_in_threadpool(file.close)
+    await run_in_threadpool(set_time, target)
     return content_hash.digest()
 
 
 def save_for_good(file: BufferedWriter) -> None:
-    """A NAS says only now whether it really has everything.
-
-    The time is set to a full second of this computer. Otherwise a NAS would replace it with its
-    own a moment later, or round it, and the file would look as if somebody had changed it.
-    """
+    """A NAS says only now whether it really has everything."""
     file.flush()
     os.fsync(file.fileno())
+
+
+def set_time(file: Path) -> None:
+    """Sets the time to a full second of this computer, once the file is closed.
+
+    A NAS puts its own time there when the file is closed, and SMB can still show another one for
+    a moment. Then the file would look as if somebody had changed it.
+    """
     now = int(time.time())
-    os.utime(file.fileno(), (now, now))
+    os.utime(file, (now, now))
 
 
 def find_source(session: Session) -> int:
