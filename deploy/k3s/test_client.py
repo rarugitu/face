@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import ExifTags, Image
 
 FACE = "https://face.example.com"
 PASSWORD = "a long password for tests"  # noqa: S105
@@ -82,10 +82,13 @@ def uploaded(browser: Browser) -> dict[str, dict[str, Any]]:
     return {upload["name"]: upload for upload in browser.get("/api/uploads")["uploads"]}
 
 
-def picture(megapixels: int) -> bytes:
+def picture(megapixels: int, mode: str = "L") -> bytes:
+    """As phones save it: lying on its side, with a note about that."""
     width = int((megapixels * 1_000_000 * 3 / 4) ** 0.5)
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6
     file = io.BytesIO()
-    Image.new("L", (width, width * 4 // 3), 200).save(file, "JPEG", quality=50)
+    Image.new(mode, (width, width * 4 // 3)).save(file, "JPEG", quality=50, exif=exif.tobytes())
     return file.getvalue()
 
 
@@ -144,7 +147,7 @@ def look(nas_is_on: bool) -> None:
 def memory() -> None:
     """Three processes open large photos at once. None of them may take the server down."""
     browser = owner()
-    large, too_large = picture(48), picture(190)
+    large, too_large = picture(48, "RGB"), picture(190)
     asked = [
         ("/api/uploads?name=large.jpg", large, 201),
         ("/api/search/example", large, 200),
