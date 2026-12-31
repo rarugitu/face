@@ -10,7 +10,7 @@ Face connects over SMB, the way Macs and Windows computers do, as a user of its 
 | `face-uploads` | Read/Write | Photos that someone adds on Face's website |
 | `face-backups` | Read/Write | The daily backup of names, answers and accounts |
 
-`192.0.2.10` is an example. Use the address of your NAS. Some words in DSM may differ a little from this guide.
+`192.0.2.10` is an example. Use the address of your NAS. Some words in DSM may differ a little from this guide, above all the Polish ones in brackets.
 
 ## 1. Give the NAS a fixed address
 
@@ -45,32 +45,96 @@ Open **Control Panel > Shared Folder > Create**, and do this twice:
 - **Snapshots** of these folders also keep deleted files, until the snapshots are deleted.
 - When DSM asks for user permissions, give nobody new access yet. That comes in the next steps.
 
-## 4. Make the user
+## 4. Make the user `face`
 
-Open **Control Panel > User & Group > User > Create**:
+Open **Control Panel > User & Group > User > Create** (Panel sterowania > Użytkownik i grupa > Użytkownik > Utwórz). DSM then shows seven screens. The Polish names are in brackets.
 
-1. **Name:** `face`. **Password:** a new one with 20 or more letters and digits, which you use nowhere else. Leave out spaces, commas and quotation marks. Save it in your password manager. You type it in on the Pi later.
-2. **Groups:** only `users`, which DSM chooses by itself. **Never `administrators`.**
-3. **Shared folders:**
-   - `face-uploads` and `face-backups`: **Read/Write**
-   - each shared folder with photos that Face may read completely: **Read only**
-   - all others: **No access**
-   - For only a part of a shared folder, such as `homes`, see step 5. Do not choose "No access" for that one, because it beats everything else.
-4. **Quota:** none.
-5. **Applications:** **SMB: Allow**. All others: **Deny**, also DSM, File Station, FTP, rsync and Synology Photos.
-6. **Speed limit:** none.
+### Screen 1: Enter user information (informacje o użytkowniku)
 
-If passwords expire on your NAS, turn that off for this user. Otherwise Face loses the NAS on that day.
+| Field | What to enter |
+|---|---|
+| Name (Nazwa) | `face` |
+| Description (Opis) | `Only for the Face app on the Pi` |
+| Email | Leave it empty |
+| Password (Hasło) | A new one with 20 or more letters and digits, which you use nowhere else. Leave out spaces, commas and quotation marks. |
+| Send a notification mail to the new user | Off |
+| Disallow the user to change account password | **On** |
 
-### Look at the "Preview" column
+Save the password in your password manager. You type it in on the Pi later. If passwords expire on your NAS, turn that off for this user. Otherwise Face loses the NAS on that day.
 
-It shows what really counts. **When a user and a group have different rights, DSM takes "No access" first, then "Read/Write", and "Read only" last.** So if the group `users` may write to your photos, `face` may too, although you chose "Read only".
+### Screen 2: Join groups (Dołącz do grup)
 
-If the preview for a photo folder says "Read/Write":
+| Group | Choose |
+|---|---|
+| `users` | On. DSM chooses it by itself, and it cannot be turned off. |
+| `administrators` | **Off, always.** It could change everything on the NAS. |
+| `http`, and groups of your own | Off |
 
-1. Open **Control Panel > User & Group > Group > users > Edit > Permissions**.
+`face` also gets the rights of its groups. Screen 3 shows what that means.
+
+### Screen 3: Assign shared folder permissions (Uprawnienia do folderów współdzielonych)
+
+There is one line for each shared folder. Choose exactly one of the three rights:
+
+| Shared folder | Right for `face` |
+|---|---|
+| `face-uploads` | **Read/Write** (Odczyt/Zapis) |
+| `face-backups` | **Read/Write** (Odczyt/Zapis) |
+| One with photos that Face may read completely, such as `photo` | **Read only** (Tylko do odczytu) |
+| One of which Face may read only a part, such as `homes` | **Choose nothing.** Step 5 gives access to that part. |
+| All others | **No access** (Brak dostępu) |
+
+Do not choose "Custom" (Niestandardowe).
+
+**Then look at the column "Preview"** (Podgląd). It shows what really counts, together with the rights of the groups. When they differ, DSM takes the first of these: **No access, then Read/Write, then Read only.**
+
+| Right of the group `users` | Your choice for `face` | What counts |
+|---|---|---|
+| none | Read only | Read only. This is right. |
+| Read/Write | Read only | **Read/Write.** The group wins, see "If the preview says Read/Write" below. |
+| Read/Write | No access | No access |
+| **No access** | Read only | **No access.** Face cannot see the photos. Take "No access" away from the group. |
+
+### Screen 4: Assign user quota (Limit miejsca)
+
+**No limit** on any volume. With a limit, uploads and backups would fail one day. Photos that Face only reads take no space of this user.
+
+### Screen 5: Assign application permissions (Uprawnienia aplikacji)
+
+| Application | Choose |
+|---|---|
+| **SMB** | **Allow** (Zezwalaj) |
+| All others, such as DSM, File Station, FTP, SFTP, rsync, WebDAV, AFP, Synology Photos and Synology Drive | **Deny** (Odmów) |
+
+- Without SMB, the Pi cannot log in.
+- "Deny" for DSM means that nobody can open the website of the NAS as `face`, even with the password.
+- "Deny" of a user or a group beats "Allow". So if SMB is still refused in the preview, look at **User & Group > Group > users > Edit > Applications**.
+- "Allow" can also be limited to some addresses ("By IP"). You can enter the address of the Pi there, but then step 8 does not work from your Mac. So do that at the very end.
+
+### Screen 6: Set user speed limit (Limit prędkości)
+
+**No limit.** These limits count for File Station, FTP and rsync, and not for SMB.
+
+### Screen 7: Confirm settings (Potwierdź ustawienia)
+
+Compare the list with this one, and choose **Done**:
+
+- Name `face`, group `users` only
+- Read/Write: `face-uploads` and `face-backups`, and nothing else
+- Read only: your folders with photos
+- No quota and no speed limit
+- Applications: only SMB
+
+To change something later, choose the user `face` and then **Edit** (Edytuj). The same screens are tabs there.
+
+### If the preview says "Read/Write" for photos
+
+Then everyone in the group `users` may change these photos, and `face` too.
+
+1. Open **Control Panel > User & Group > Group > users > Edit > Permissions** (Grupa > users > Edytuj > Uprawnienia).
 2. Before you take the right away from the group, give "Read/Write" to each person in your family who needs it, under their own user. **Otherwise they can no longer change these photos.**
-3. Then remove the group's right for that folder, and look at the preview for `face` again.
+3. Then remove the check mark of the group for that folder. **Do not choose "No access" there,** because that would lock out everyone.
+4. Look at the preview for `face` again. It should say "Read only".
 
 The Pi connects the photos read-only in any case. This is a second lock on the same door, so you can also leave it as it is if changing the group is too much trouble.
 
@@ -124,7 +188,7 @@ This shows mistakes now, before the Pi is part of it.
 
 Eject the NAS again afterwards.
 
-If you could make a folder among the photos, delete it and look at the "Preview" column in step 4 again.
+If you could make a folder among the photos, delete it and look at the "Preview" column in step 4, screen 3, again.
 
 ## 9. Write this down for the Pi
 
@@ -136,9 +200,9 @@ If you could make a folder among the photos, delete it and look at the "Preview"
 
 | Problem | Look at |
 |---|---|
-| The login is refused | Is SMB allowed for `face` in step 4? Is the password right? |
+| The login is refused | Is SMB allowed for `face` in step 4, screen 5? Is the password right? |
 | It worked, and now it does not | Control Panel > Security > Protection: is the address of the Pi or Mac on the block list? |
-| A folder is missing | "Preview" for this user in step 4, or the Permission Inspector in step 5 |
+| A folder is missing | "Preview" for this user in step 4, screen 3, or the Permission Inspector in step 5 |
 | `photo` cannot be changed in Control Panel | If Synology Photos uses it as the "Shared Space", its rights may be set in Synology Photos |
 
 ## The NAS needs a backup too
@@ -147,4 +211,4 @@ Face backs up only its own database, and does that on this same NAS. If the NAS 
 
 ## What this guide is based on
 
-Synology's help for DSM 7 and its user's guide for DSM 7.4: which right wins, the "Preview" column, the SMB settings, and the rights in File Station. It has not been tried on a NAS with DSM 7.4 yet. Step 5 is the least certain part, so step 8 matters most there.
+Synology's help for DSM 7 and its user's guide for DSM 7.4: which right wins, the "Preview" column, the SMB settings, and the rights in File Station. The names of the three rights and of "Allow" and "Deny" in Polish are from Synology's Polish pages, and the other Polish names are not checked. It has not been tried on a NAS with DSM 7.4 yet. Step 5 is the least certain part, so step 8 matters most there.
