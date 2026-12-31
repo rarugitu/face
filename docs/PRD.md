@@ -87,7 +87,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | U4 | The owner creates, resets and removes family accounts. | 2 | Must |
 | U5 | Everyone sees the same library. | 2 | Must |
 | U6 | Family members can search, view, upload, and name or correct people. | 2 | Must |
-| U7 | Only the owner can manage accounts, connect folders, delete photos added by others, and delete the whole library. | 2 | Must |
+| U7 | Only the owner can manage accounts, connect folders, delete photos added by others, and delete people. Family members can name, correct, merge and hide people. | 2 | Must |
 | U8 | Show who named or corrected a face, and let the owner undo it. | 2 | Should |
 
 ### Adding photos
@@ -177,7 +177,8 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 
 - The app makes no connections to outside services. Models, place names and fonts are part of the app. There are no analytics or outside scripts.
 - On k3s, a network policy blocks outgoing connections, so this is enforced and not only promised.
-- Deleting a photo or person also deletes the related face data. Old backups expire on a set schedule.
+- Deleting a photo also deletes its face data. Deleting a person deletes their name and all answers about them. The faces stay as long as their photos do, without a name.
+- In version 2, old nightly backups expire on a set schedule. In version 1, the owner deletes old backups.
 
 **Security**
 

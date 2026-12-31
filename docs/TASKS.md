@@ -128,13 +128,10 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: one command for each, and written steps.
   - Done when: an automated test restores into an empty installation and finds every name, answer and upload.
 
-- [ ] **T22 Privacy and security check**
+- [x] **T22 Privacy and security check**
   - Needs: T10, T18, T20
   - Build: a test that runs a full scan and search with outgoing connections blocked, and a review against section 6 of the PRD.
   - Done when: the test runs with the other checks, and everything found is fixed.
-  - Built and fixed. Open are two sentences in section 6 of the PRD that the app does not meet, for the **Owner** to decide:
-    - "Deleting a … person also deletes the related face data." The app forgets the name and the answers. The faces stay, because their photos stay, and form a group without a name again.
-    - "Old backups expire on a set schedule." In version 1 they stay until the owner deletes them. T33 could do this for the nightly backups.
 
 - [x] **T25 Corrections from the trial**: `P1` `P3` `P4`
   - Needs: T14, T18
@@ -153,7 +150,7 @@ Only outlined for now. Split these into proper tasks after T23, using what versi
 - [ ] **T30 k3s setup:** `R5`, HTTPS, network policy, memory and processor limits
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
 - [ ] **T32 Moving a library to the Pi:** `R6`
-- [ ] **T33 Nightly backups:** `R7` `R8`
+- [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
 - [ ] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [ ] **T35 Phone layout:** `D5`
 - [ ] **T36 Resized and converted copies:** `A13`
