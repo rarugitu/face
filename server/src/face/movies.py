@@ -139,25 +139,54 @@ def warm_up(time_zone: str | None = None) -> None:
     """
     if time_zone:
         ZoneInfo(time_zone)  # Python keeps it
-    for hdr in (False, True):
-        frame = VideoFrame(16, 16, "yuv420p10le" if hdr else "yuv420p")
-        if hdr:
-            frame.color_trc = ColorTrc.ARIB_STD_B67
-            frame.color_primaries = ColorPrimaries.BT2020
-        to_image(frame, (16, 16))
+    to_image(VideoFrame(16, 16, "yuv420p"), (16, 16))
+
+
+class Source:
+    """The file, for FFmpeg.
+
+    When the NAS is off, that is not the movie's fault. FFmpeg would take it for the end of the
+    file, so the error is kept here.
+    """
+
+    def __init__(self, file: BinaryIO) -> None:
+        self.file = file
+        self.error: OSError | None = None
+        self.file.seek(0)
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return b"" if self.error else self.file.read(size)
+        except OSError as error:
+            self.error = error
+            return b""
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self.file.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self.file.tell()
+
+    def check(self) -> None:
+        if self.error:
+            raise self.error
 
 
 class Reader:
     def __init__(self, file: BinaryIO) -> None:
-        file.seek(0)
-        start = file.read(12)
-        file.seek(0)
+        self.source: Final = Source(file)
+        start = self.source.read(12)
+        self.source.seek(0)
         try:
-            self.container: Final = open_container(file)
+            self.container: Final = open_container(self.source)
             self.stream: Final = find_stream(self.container)
             self.set_up()
-        except FFmpegError as error:
+        except (FFmpegError, SkippedPhoto) as error:
+            self.source.check()
+            if isinstance(error, SkippedPhoto):
+                raise
             raise why_failed(error, start) from error
+        self.source.check()
 
     def set_up(self) -> None:
         for stream in self.container.streams:
@@ -296,7 +325,8 @@ class Reader:
         codec = self.stream.codec_context
         packet = self.find(stretch.key)
         # Pictures that are shown before the key picture need others from before it.
-        earliest = packet.pts if packet and stretch.start == stretch.key else None
+        is_shown = stretch.start == stretch.key
+        earliest = packet.pts if packet and is_shown else None
         # After damage, all pictures are wrong until the next key picture.
         damaged = False
         try:
@@ -313,7 +343,7 @@ class Reader:
                             break
                         if earliest is None or (frame.pts or 0) >= earliest:
                             yield frame
-                packet = None if stretch.pictures == 1 else self.next_packet()
+                packet = None if is_shown and stretch.pictures == 1 else self.next_packet()
                 if packet and packet.is_keyframe and (packet.dts or 0) >= stretch.end:
                     self.ahead = packet
                     break
@@ -338,6 +368,7 @@ class Reader:
             try:
                 self.container.seek(time, stream=self.stream)
             except FFmpegError as error:
+                self.source.check()
                 raise_if_no_memory(error)
                 return None
             self.coming = self.packets()
@@ -357,17 +388,19 @@ class Reader:
         """Ends where the file does, or where it cannot be read."""
         try:
             for packet in self.container.demux(self.stream):
+                self.source.check()
                 if packet.size:  # the last one is empty
                     yield packet
         except FFmpegError as error:
             raise_if_no_memory(error)
+        self.source.check()
 
     def picture(self, at_ms: int, frame: VideoFrame) -> MoviePicture:
         image = to_image(frame, self.size)
         return MoviePicture(at_ms, image if self.turn is None else image.transpose(self.turn))
 
 
-def open_container(file: BinaryIO) -> InputContainer:
+def open_container(file: Source) -> InputContainer:
     return av.open(
         file,
         mode="r",
@@ -392,6 +425,8 @@ def why_failed(error: FFmpegError, start: bytes) -> SkippedPhoto:
 def find_stream(container: InputContainer) -> VideoStream:
     """The movie itself, and not a cover picture or a preview."""
     not_the_movie = Disposition.attached_pic | Disposition.timed_thumbnails
+    if not len(container.streams):  # the file ends within its table
+        raise SkippedPhoto(SkipReason.DAMAGED)
     streams = [s for s in container.streams.video if not s.disposition & not_the_movie]
     if not streams:
         raise SkippedPhoto(SkipReason.UNSUPPORTED)
@@ -466,6 +501,9 @@ def to_image(frame: VideoFrame, size: tuple[int, int]) -> Image.Image:
     )
 
 
+TIME = r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?"
+
+
 def read_date(details: Mapping[str, str], time_zone: str | None) -> datetime | None:
     """What the clock showed. iPhones store that, and most other phones only the time in UTC."""
     local = parse_time(details.get("com.apple.quicktime.creationdate"))
@@ -487,10 +525,12 @@ def read_date(details: Mapping[str, str], time_zone: str | None) -> datetime | N
 
 
 def parse_time(value: str | None) -> datetime | None:
-    if not value or not re.match(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d", value, re.ASCII):
+    """If a movie says it twice, FFmpeg gives both, with a semicolon between them."""
+    parts = re.match(TIME, (value or "").strip(), re.ASCII)
+    if not parts:
         return None
     try:
-        moment = datetime.fromisoformat(value.strip())
+        moment = datetime.fromisoformat(parts[0])
     except ValueError:
         return None
     # Movies count from 1904 or 1970, and write that when they do not know.
