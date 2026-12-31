@@ -85,6 +85,7 @@ dialog.viewer[open] {
 }
 
 .viewer .copies .open {
+  align-self: start;
   padding: 0;
   overflow: hidden;
 }
