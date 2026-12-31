@@ -127,6 +127,7 @@ dialog.viewer[open] {
   position: absolute;
   inset: 0;
   display: grid;
+  overflow: clip; /* a long name next to a face must not reach into the photo beside it */
   transform: translateX(
     calc((var(--at, 0) + var(--side)) * (100% + var(--gap)))
   );
