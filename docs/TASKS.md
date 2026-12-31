@@ -154,4 +154,5 @@ Only outlined for now. Split these into proper tasks after T23, using what versi
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
 - [ ] **T36 Resized and converted copies:** `A13`
+- [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

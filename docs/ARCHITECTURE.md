@@ -48,9 +48,11 @@ server/          Python project: API, scanner, shared code
     samples/     made-up data for each database version
 web/             TypeScript web interface
   src/text/      all text people see
+  src/map/       the map, with the outlines of the world and their licence
   src/pages/     one file per page
   src/parts/     shared parts, such as forms, dialogs, messages and the photo grid
   journeys/      Playwright tests of whole journeys, in Chromium and WebKit (Safari)
+  tools/         prepares the outlines for the map
 deploy/
   Dockerfile     one image for the server and scanner
   compose.yaml   version 1
@@ -89,7 +91,7 @@ The details are in `server/src/face/tables.py`.
 | `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The user is empty once that account is removed. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
 | `undone_answers` | An answer that no longer counts, user, time | Only added to. Disappears together with its answer. |
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
-| `places` | Town, country code, coordinates, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
+| `places` | Town, country code, coordinates, number of people, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
 
 **Rules**
 
@@ -155,6 +157,45 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - `face-update-database` loads the list after the database changes. If the list has changed, it looks up all photos again, so no photo keeps a town that is no longer listed.
 - The database holds country codes. The browser can turn them into names with `Intl.DisplayNames`, without a list of our own.
 - GeoNames must be credited (CC BY 4.0). The bottom of every page does that after logging in.
+
+## The map
+
+The page "Location" shows where the photos were taken (`F7`). `world_map.py` gathers them, `map_routes.py` has the addresses, and `web/src/map/` draws the map without a library.
+
+| Address | Gives |
+|---|---|
+| `GET /api/map` | The circles and names of towns on a part of the map, for one zoom |
+| `GET /api/map/photos` | A page of the photos in one circle, like search results |
+| `GET /api/map/places` | Countries and towns with their number of photos and their part of the map, and how many photos have no location or no town nearby |
+
+**Places on the map** are fractions of its width and height, from 0 to 1, in the usual square picture of the world (Web Mercator). Only `world_map.py` and `prepare-map.ts` know the formula. Both ends of the map meet at the date line, and the map goes on there without an edge. A part of the map across that line has a right side of more than 1. Places closer to a pole than 85 degrees are shown at the edge.
+
+**Circles**
+
+- The server counts photos in squares of 32 pixels. The square with the most photos takes the squares around it, up to 64 pixels away, then the fullest one that is left, and so on. A circle is 56 pixels wide and in the middle of the photos of its fullest square, so two never overlap.
+- It always does this for the whole world, so moving the map never changes a circle. The zoom, column and row of the fullest square are enough to find its photos again.
+- The page asks for half a screen more on each side, and only again when someone leaves that or gets to another whole zoom. In between, it moves the circles itself.
+- Photos with the coordinates 0, 0 have no location: `photos.py` treats them so, because cameras write that when they do not know.
+
+With 20,000 photos, each answer took 10 to 60 milliseconds, and up to 0.3 seconds if every photo is in a place of its own. This was measured on a MacBook, with the test database. No index is needed.
+
+**Land, borders and names**
+
+- `far.bin` and `near.bin` hold the outlines from Natural Earth, which are in the public domain. The second one is five times as exact, and only loaded after zooming in. They are packed JSON, 133 and 689 KB. `web/tools/prepare-map.ts` makes them from the npm package `world-atlas` and explains how to renew them. They are in the repo, like the list of towns.
+- **Which borders.** The map shows the same countries as the place names from GeoNames. Natural Earth also draws who controls an area, for example a border between Crimea and the rest of Ukraine, or through Cyprus. The script leaves those out, because GeoNames lists the towns there under Ukraine and Cyprus.
+- There are no lakes, because the package has none. The Caspian Sea is there.
+- The browser knows the names of the countries. Those of towns come from `places`, the largest first. `TOWN_SIZES` says from which zoom on a town is named.
+- The land is drawn on a canvas, which is only a picture for screen readers. `map.css` holds its colours. The circles are buttons on top of it.
+- `licences.ts` adds the licence to `licences.txt`.
+
+**What is in the address, and what is not.** A country or town is in the address of the page, such as `/location?country=PL`, as on the search page. The part of the map and the chosen circle are not. They can show where someone lives, almost to the house. Browsers offer old addresses to everyone who uses them, and many send them to other devices through the maker of the browser. So the page keeps them in the state that belongs to an entry of the browser's history. Going back and reloading bring back the same map and photos, but a copied address does not. The requests of the page do contain them. The browser does not list those, it never stores the answers, and our log leaves out what follows the question mark.
+
+**Using it**
+
+- `useMapMoves.ts` follows the mouse, wheel, trackpad and fingers, and `view.ts` does the calculation. Fingers on the map never scroll the page, so on every phone there is room beside the map for that.
+- The map can have the focus. Arrow keys then move it, and + and − zoom. Buttons do the same.
+- The list of countries and towns is an equal way to the same photos, and a link skips the map. On small screens the list starts closed.
+- Photos open in the viewer at `/location/photos/<id>`.
 
 ## Matching
 

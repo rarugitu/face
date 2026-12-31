@@ -32,7 +32,6 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 - Private photos or albums that only some family members can see
 - Direct connection to iCloud, Google Photos or Dropbox
 - Camera RAW files and video
-- Showing photos on a map
 - Downloading results as a ZIP file
 - Editing photos, or changing anything in the connected photo folder
 - Running several copies of the app for high availability
@@ -52,7 +51,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | Finding people | Name grouped faces, or search with an example photo |
 | Unsure matches | The app asks the user |
 | Results | View with the face marked, combine people, filter by date and by place |
-| Location | Place names from a list bundled with the app, no online map |
+| Location | Place names and a simple map, both bundled with the app, no online map |
 | Formats | JPEG, PNG, WebP, HEIC |
 | Browsers | Chromium browsers (Chrome, Edge and similar) and Safari |
 | Container images | Native ARM64 only, no amd64 |
@@ -144,6 +143,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | F4 | Filter by the date the photo was taken. Photos without one are listed under "No date", not guessed from the file date. | 1 | Must |
 | F5 | Filter by country and town. Photos without coordinates are listed under "No location". | 1 | Must |
 | F6 | Use people, date and place filters together. | 1 | Must |
+| F7 | Show the photos on a simple map of the world, on a page of its own. Photos near each other share a circle, which splits up when zooming in and opens its photos. A list of countries and towns leads to the same photos. The map has coastlines, borders and names, but no streets, and is part of the app. | 2 | Should |
 
 ### Viewing
 
@@ -175,7 +175,7 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 
 **Privacy**
 
-- The app makes no connections to outside services. Models, place names and fonts are part of the app. There are no analytics or outside scripts.
+- The app makes no connections to outside services. Models, place names, the map and fonts are part of the app. There are no analytics or outside scripts.
 - On k3s, a network policy blocks outgoing connections, so this is enforced and not only promised.
 - Deleting a photo also deletes its face data. Deleting a person deletes their name and all answers about them. The faces stay as long as their photos do, without a name.
 - In version 2, old nightly backups expire on a set schedule. In version 1, the owner deletes old backups.
@@ -247,6 +247,7 @@ These are starting points for the design, not final choices, except for Python, 
 | Running the models | ONNX Runtime, or OpenCV | OpenCV has built-in support for YuNet and SFace. AuraFace needs ONNX Runtime. |
 | Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. The ready-made package also contains the GPL encoder x265, so we build it without that. |
 | Place names | GeoNames city list | CC BY 4.0, so the app must credit GeoNames. |
+| Coastlines and borders | Natural Earth | Public domain. The app credits it anyway. |
 
 **Choosing the face model.** The same model must be used on the Mac and the Pi, because faces from different models cannot be compared. The Pi therefore decides.
 
@@ -359,7 +360,7 @@ Immich is useful for comparing ideas and results. Its code must not be copied in
 
 ## 14. Ideas for later
 
-Naming people on phones, private albums, ZIP download, an optional map, more languages, larger libraries, direct cloud imports, RAW and video.
+Naming people on phones, private albums, ZIP download, streets on the map, more languages, larger libraries, direct cloud imports, RAW and video.
 
 ## References
 
