@@ -117,14 +117,7 @@ When something is wrong, the last line says what, and the lines above it show wh
 
 Everything of Face runs on the computer that you name after `PI=`, because its images, its library and the folders of the NAS are only there. So run `face-nas` on that one, and always name the same one. It has to be one where `sudo k3s kubectl get nodes` works.
 
-If `make deploy` says that the library is on another computer, name that one. If Face has never worked there, so that **no names, faces or accounts are lost,** you can start over with these commands on the Pi. The photos and uploads on the NAS stay as they are:
-
-```sh
-sudo k3s kubectl delete namespace face
-sudo k3s kubectl delete pv --selector app.kubernetes.io/part-of=face
-sudo k3s kubectl get pv | grep face-ssd      # shows the volumes that are left
-sudo k3s kubectl delete pv <name>            # for each of them
-```
+If `make deploy` says that the library is on another computer, name that one. If Face has never worked there, so that **no names, faces or accounts are lost,** you can start over, see "Take Face away again".
 
 ## Update
 
@@ -266,6 +259,18 @@ spec:
           respondingTimeouts:
             readTimeout: 600s
 ```
+
+## Take Face away again
+
+```sh
+make cleanup PI=anna@raspberrypi.local
+```
+
+It says what the library holds, and asks before it deletes anything. Then Face is gone from k3s, with its accounts, names and answers, and `make deploy` starts from the beginning.
+
+- **What stays:** everything on the NAS, with the daily backups. Also the folders that `face-nas` has connected, and all other things in your k3s.
+- **The files of the old library** stay on the SSD, and it says where. Delete them by hand once you are sure.
+- **To get the library back,** run `make deploy`, create no account, and restore a backup from the NAS.
 
 ## Looking into it
 

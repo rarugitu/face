@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")"
 
 name=face-k3s-test
-k3s_image=rancher/k3s:v1.34.3-k3s1
+k3s_image=${K3S_IMAGE:-rancher/k3s:v1.34.3-k3s1}
 export FACE_IMAGE=face-k3s-test:local
 # The kind Certificate, from cert-manager v1.19.2
 certificates=https://raw.githubusercontent.com/cert-manager/cert-manager/v1.19.2/deploy/crds/cert-manager.io_certificates.yaml
@@ -16,7 +16,7 @@ certificates_sha256=7c99af3441710ffb4c0988c87a36a1448b293d4c99bf4e5ca8d3adbfc1f6
 work=$(mktemp -d /tmp/face-k3s-test.XXXXXX)
 
 clean_up() {
-  docker rm --force --volumes "$name" "$name-outside" "$name-client" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$name-second" "$name-outside" "$name-client" >/dev/null 2>&1 || true
   docker volume rm "$name" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
   docker image rm "$FACE_IMAGE" >/dev/null 2>&1 || true
@@ -54,8 +54,9 @@ docker network create "$name" >/dev/null
 # The settings of a proxy and its certificates count here too, if this computer needs them. What
 # stays between the parts of k3s does not go through the proxy.
 trust=/etc/ssl/certs/ca-certificates.crt
-export NO_PROXY="${NO_PROXY:-localhost},127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
-set -- --env HTTP_PROXY --env HTTPS_PROXY --env NO_PROXY
+export NO_PROXY="${NO_PROXY:-localhost},127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local,$name"
+export K3S_TOKEN=test
+set -- --env HTTP_PROXY --env HTTPS_PROXY --env NO_PROXY --env K3S_TOKEN
 [ -z "${HTTPS_PROXY:-}" ] || [ ! -e "$trust" ] || set -- "$@" --volume "$trust:$trust:ro"
 [ -z "${TEST_DISK:-}" ] || set -- "$@" --volume "$TEST_DISK:/disk.img"
 # As systemd does it on the Pi, "rshared" passes on to the containers what is connected later. The
@@ -63,9 +64,15 @@ set -- --env HTTP_PROXY --env HTTPS_PROXY --env NO_PROXY
 # Some computers hide the messages of Linux (kmsg) from Docker, and k3s wants to read them. Others
 # lack a part of Linux (nft_limit) without which k3s quietly ignores all network policies, unless it
 # uses the older "legacy" way.
-docker run --detach --name "$name" --hostname pi --network "$name" --privileged \
-  --tmpfs /run --tmpfs /var/run --tmpfs /nas:mode=755 \
-  --volume "$name:/var/lib/rancher/k3s" "$@" --entrypoint sh "$k3s_image" -c '
+start_node() { # the container, its name in k3s, and options for Docker. The rest is for "k3s".
+  container=$1
+  host=$2
+  shift 2
+  docker run --detach --name "$container" --hostname "$host" --network "$name" --privileged \
+    --tmpfs /run --tmpfs /var/run --tmpfs /nas:mode=755 "$@" >/dev/null
+}
+# shellcheck disable=SC2016 # meant for the shell there
+start_k3s='
     mount --make-rshared /
     mkdir -p /sys/fs/cgroup/init
     for process in $(cat /sys/fs/cgroup/cgroup.procs); do
@@ -81,8 +88,9 @@ docker run --detach --name "$name" --hostname pi --network "$name" --privileged 
     iptables-nft --append test --match limit --limit 10/m 2>/dev/null \
       || xtables-set-mode.sh --mode legacy
     iptables-nft --flush test; iptables-nft --delete-chain test
-    exec k3s server --disable metrics-server \
-      --kubelet-arg "eviction-hard=nodefs.available<1%,imagefs.available<1%"' >/dev/null
+    exec k3s "$@" --kubelet-arg "eviction-hard=nodefs.available<1%,imagefs.available<1%"'
+start_node "$name" pi --volume "$name:/var/lib/rancher/k3s" "$@" \
+  --entrypoint sh "$k3s_image" -c "$start_k3s" k3s server --disable metrics-server
 address=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name")
 
 # The NAS. Its folders are on disks of their own, as with SMB. Those with photos are read-only from the
@@ -222,6 +230,39 @@ apply <<END
 END
 refuses "k3s has a storageclass/face-ssd that is not from here"
 kubectl delete storageclass face-ssd >/dev/null
+# Another computer in the same k3s, with nothing to do and no images. k3s would like to use that one.
+start_node "$name-second" pi-2 --env HTTP_PROXY --env HTTPS_PROXY --env NO_PROXY --env K3S_TOKEN \
+  --env "K3S_URL=https://$name:6443" --entrypoint sh "$k3s_image" -c "$start_k3s" k3s agent
+wait_for "the second computer" kubectl get node pi-2
+kubectl wait node/pi-2 --for condition=Ready --timeout 120s >/dev/null
+# As if Face had been started there before
+apply <<END
+apiVersion: v1
+kind: PersistentVolume
+metadata: { name: elsewhere }
+spec:
+  storageClassName: face-ssd
+  accessModes: [ReadWriteOnce]
+  capacity: { storage: 20Gi }
+  claimRef: { namespace: default, name: elsewhere }
+  local: { path: /tmp }
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions: [{ key: kubernetes.io/hostname, operator: In, values: [pi-2] }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: elsewhere, namespace: default }
+spec:
+  storageClassName: face-ssd
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 20Gi } }
+END
+wait_for "the volume" sh -c "docker exec $name kubectl get pv elsewhere | grep -q Bound"
+refuses "Face has its library on pi-2, and not on pi"
+kubectl delete pvc elsewhere --namespace default >/dev/null
+kubectl delete pv elsewhere >/dev/null
 # Without any photos at first. Their folders come while Face is running.
 on_node "umount $photos/Family '$photos/Zdjęcia Anny' && rmdir $photos/*"
 deploy >"$work/said" || { cat "$work/said"; fail "the first start does not work"; }
@@ -229,6 +270,10 @@ cat "$work/said"
 grep -q "No folder with photos" "$work/said" || fail "it does not say that there are no photos"
 connect family Family
 connect anna "Zdjęcia Anny"
+[ "$(kubectl get pods --output jsonpath='{.items[*].spec.nodeName}' | tr ' ' '\n' | sort -u)" = pi ] \
+  || fail "a part of Face runs on the other computer"
+docker rm --force --volumes "$name-second" >/dev/null
+kubectl delete node pi-2 >/dev/null
 [ "$(kubectl get secret database --output jsonpath='{.data.password}' | wc -c | tr -d ' ')" = 64 ] \
   || fail "the database has no random password"
 password=$(kubectl get secret database --output jsonpath='{.data.password}')
@@ -538,6 +583,21 @@ client nas-is-on || fail "the new version does not know the old library"
 step "A folder is taken away for good"
 on_node "umount $photos/Family '$photos/Zdjęcia Anny' && rmdir '$photos/Zdjęcia Anny'"
 client forget || fail "the photos of a folder that was taken away cannot be removed"
+
+step "Taking Face away again"
+cleanup() { PATH="$work/bin:$PATH" ./cleanup.sh owner@pi </dev/null; }
+files=$(on_node 'ls /nas/uploads /nas/backups /nas/family')
+cleanup >"$work/said" 2>&1 && fail "Face was deleted without a question"
+grep -q DELETE=yes "$work/said" || fail "the refusal does not say what to do: $(cat "$work/said")"
+grep -q "accounts, .* people with a name, .* photos" "$work/said" || fail "it does not say what goes: $(cat "$work/said")"
+kubectl get deployment server >/dev/null || fail "a refused clean-up deleted something"
+DELETE=yes cleanup >"$work/said" || { cat "$work/said"; fail "Face cannot be taken away"; }
+! kubectl get namespace,pv,storageclass --output name | grep -q face || fail "something of Face is left"
+! on_node 'k3s ctr images ls -q' | grep -q library/face || fail "images of Face are left"
+kubectl get namespace iam >/dev/null || fail "something that is not from Face is gone"
+[ "$(on_node 'ls /nas/uploads /nas/backups /nas/family')" = "$files" ] || fail "something on the NAS has changed"
+on_node "test -d '$(sed -n 's/^  on pi: \(.*database.*\)/\1/p' "$work/said")'" || fail "the files of the library are not where it says"
+cleanup | grep -q "nothing of Face" || fail "it does not notice that Face is gone"
 
 step "Done"
 echo "Face starts on k3s, works with and without the NAS, and reaches only what it needs"

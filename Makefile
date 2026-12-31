@@ -4,7 +4,7 @@ COMPOSE = docker compose --file deploy/compose.yaml
 BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dockerfile | sort -u)
 
 .PHONY: help up update stop logs backup restore help-scan check check-server check-web check-prototype \
-	check-app check-backup check-k3s check-updates deploy restore-pi face-models install-web format
+	check-app check-backup check-k3s check-updates deploy cleanup restore-pi face-models install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -71,6 +71,9 @@ check-k3s: ## Deploy to a k3s in Docker, and check version 2 there (needs Docker
 
 deploy: ## Build Face, and start it on the Pi: make deploy PI=user@host
 	@./deploy/k3s/deploy.sh "$$PI"
+
+cleanup: ## Take Face out of the k3s on the Pi, after a question: make cleanup PI=user@host
+	@./deploy/k3s/cleanup.sh "$$PI"
 
 restore-pi: ## Restore a nightly backup on the Pi: make restore-pi PI=user@host FILE=... (no FILE lists them)
 	@./deploy/k3s/restore.sh "$$PI" "$$FILE"

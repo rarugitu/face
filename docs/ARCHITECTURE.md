@@ -70,6 +70,7 @@ deploy/
     pi/          the program that connects the folders of the NAS on the Pi
     restore/     the pod that restores a daily backup
     deploy.sh    builds, copies and starts it, for "make deploy"
+    cleanup.sh   takes Face out of k3s again, for "make cleanup"
     restore.sh   restores a daily backup on the Pi, for "make restore-pi"
     test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
 prototype/       model comparison for T01 to T03, removed once version 1 ships
