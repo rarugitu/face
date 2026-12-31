@@ -110,6 +110,7 @@ test("a family member corrects a face, and the owner undoes it, with only the ke
   await expect(title(page)).toHaveText(text.photos);
   await press(link(page, text.people));
   await press(page.getByRole("link", { name: /^Tom/ }));
+  await expect(title(page)).toHaveText("Tom");
   await press(link(page, text.photoOfFace(1)));
   await press(button(page, text.faceHistory));
   const history = page.getByRole("dialog", { name: text.faceHistoryTitle });
@@ -128,6 +129,9 @@ test("a family member corrects a face, and the owner undoes it, with only the ke
   await expect(link(page, text.aboutPerson("Anna"))).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog.viewer")).toBeHidden();
+  // The page of Tom loads again, and then starts at its title.
+  await expect(title(page)).toHaveText("Tom");
+  await expect(title(page)).toBeFocused();
 
   // Without her account, what she said stays, but not who she was.
   await press(link(page, text.accounts));
