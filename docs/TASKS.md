@@ -173,6 +173,9 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
   - Only uploads. Files in the connected folder are never renamed.
 - [x] **T40 The Mac helps with scanning:** `S6`. Not yet tried with a real Mac, Pi and iam. T37 does that.
 - [ ] **T36 Resized and converted copies:** `A13`
+  - Not built yet. It needs a decision by the owner, because comparing previews cannot reliably tell a copy from a photo that is almost the same.
+  - Tried with made-up pictures: with limits that found 148 of 186 copies in scenes with enough detail, 28 of 957 pairs of different pictures were taken for the same. Those were closed eyes on a small face, small retouched places, and changed colours on a grey page. Hiding a different photo is worse than showing a copy twice.
+  - The choices: Face only suggests copies and a person confirms them, Face hides them and is sometimes wrong, or this is left out.
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
 - [x] **T39 Logging in through iam, and visitors:** `U9` `U10` `U4`. Replaces the family passwords of T34. T30 has to set `FACE_ADDRESS`, `FACE_IAM_ADDRESS` and the way to iam in the network policy.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)
