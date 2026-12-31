@@ -269,6 +269,7 @@ make cleanup PI=anna@raspberrypi.local
 It says what the library holds, and asks before it deletes anything. Then Face is gone from k3s, with its accounts, names and answers, and `make deploy` starts from the beginning.
 
 - **What stays:** everything on the NAS, with the daily backups. Also the folders that `face-nas` has connected, and all other things in your k3s.
+- **The HTTPS certificate:** it asks whether to delete it too. Press Enter to keep it, and the next `make deploy` uses it again. Let's Encrypt gives only 5 certificates in a week for the same address, so each new start without the old one brings you closer to having none. To delete it later, run `make cleanup` again.
 - **The files of the old library** stay on the SSD, and it says where. Delete them by hand once you are sure.
 - **To get the library back,** run `make deploy`, create no account, and restore a backup from the NAS.
 

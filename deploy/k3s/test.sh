@@ -587,16 +587,36 @@ client forget || fail "the photos of a folder that was taken away cannot be remo
 step "Taking Face away again"
 cleanup() { PATH="$work/bin:$PATH" ./cleanup.sh owner@pi </dev/null; }
 files=$(on_node 'ls /nas/uploads /nas/backups /nas/family')
+certificate() { # changes when any of the two is made again
+  kubectl get certificate/website secret/website-certificate --output jsonpath='{.items[*].metadata.uid}'
+}
+first=$(certificate)
 cleanup >"$work/said" 2>&1 && fail "Face was deleted without a question"
 grep -q DELETE=yes "$work/said" || fail "the refusal does not say what to do: $(cat "$work/said")"
 grep -q "accounts, .* people with a name, .* photos" "$work/said" || fail "it does not say what goes: $(cat "$work/said")"
 kubectl get deployment server >/dev/null || fail "a refused clean-up deleted something"
 DELETE=yes cleanup >"$work/said" || { cat "$work/said"; fail "Face cannot be taken away"; }
-! kubectl get namespace,pv,storageclass --output name | grep -q face || fail "something of Face is left"
+grep -q "certificate for face.example.com is still there" "$work/said" || fail "it does not say that the certificate stays"
+! kubectl get pv,storageclass --output name | grep -q face || fail "something of Face is left"
+left=$(kubectl get all,pvc,networkpolicies,ingressroutes,middlewares,secrets,certificates --output name | sort | tr '\n' ' ')
+[ "$left" = "certificate.cert-manager.io/website secret/website-certificate " ] || fail "this is left: $left"
+[ "$(certificate)" = "$first" ] || fail "the certificate is not the same any more"
 ! on_node 'k3s ctr images ls -q' | grep -q library/face || fail "images of Face are left"
 kubectl get namespace iam >/dev/null || fail "something that is not from Face is gone"
 [ "$(on_node 'ls /nas/uploads /nas/backups /nas/family')" = "$files" ] || fail "something on the NAS has changed"
 on_node "test -d '$(sed -n 's/^  on pi: \(.*database.*\)/\1/p' "$work/said")'" || fail "the files of the library are not where it says"
+cleanup | grep -q "Only the HTTPS certificate" || fail "it does not notice that only the certificate is left"
+[ "$(certificate)" = "$first" ] || fail "the certificate is gone after a second clean-up"
+
+step "Starting again with the old certificate"
+on_node "umount $photos/Family 2>/dev/null; rmdir $photos/Family"
+kubectl create configmap trust --from-file /certificate/tls.crt >/dev/null
+deploy || fail "Face does not start again after a clean-up"
+[ "$(certificate)" = "$first" ] || fail "the old certificate is not used again"
+kubectl exec database-0 -- psql --username face --tuples-only --no-align --command "SELECT count(*) FROM users" \
+  | grep -qx 0 || fail "the library is not a new one"
+CERTIFICATE=delete DELETE=yes cleanup >/dev/null || fail "Face cannot be taken away with its certificate"
+! kubectl get namespace,pv,storageclass --output name | grep -q face || fail "something of Face is left"
 cleanup | grep -q "nothing of Face" || fail "it does not notice that Face is gone"
 
 step "Done"
