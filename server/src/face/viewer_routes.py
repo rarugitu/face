@@ -12,7 +12,7 @@ from fastapi import APIRouter, Header, HTTPException, Path, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import Engine, func, or_, select
+from sqlalchemy import Engine, Row, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from face import copies, originals, photo_worker
@@ -36,6 +36,7 @@ from face.tables import (
     Person,
     Photo,
     PhotoFile,
+    PhotoKind,
     Place,
     Source,
     SourceKind,
@@ -77,6 +78,8 @@ class CopyDetails(BaseModel):
     """The same picture in another size or format."""
 
     id: int
+    kind: PhotoKind
+    length_ms: int | None
     width: int
     height: int
     shown: bool  # in the lists. Of all copies of a picture, one is.
@@ -104,6 +107,10 @@ class FaceDetails(BaseModel):
     top: float
     right: float
     bottom: float
+    # Only in a movie: when the face came, when its best picture was, and when it went.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
     person: FacePersonDetails | None
 
 
@@ -116,6 +123,8 @@ class SpotOnMap(BaseModel):
 
 class PhotoDetails(BaseModel):
     id: int
+    kind: PhotoKind
+    length_ms: int | None  # only of a movie
     width: int  # of the upright photo
     height: int
     taken_at: datetime | None  # what the camera's clock showed
@@ -128,11 +137,17 @@ class PhotoDetails(BaseModel):
     different: list[DifferentDetails]  # empty for visitors
 
 
-class Neighbours(BaseModel):
-    """The photos next to this one in the list of all photos."""
+class Neighbour(BaseModel):
+    id: int
+    kind: PhotoKind
+    length_ms: int | None
 
-    newer: int | None
-    older: int | None
+
+class Neighbours(BaseModel):
+    """The photos and movies next to this one in the list of all of them."""
+
+    newer: Neighbour | None
+    older: Neighbour | None
 
 
 class OriginalState(BaseModel):
@@ -219,6 +234,8 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
     )
     return PhotoDetails(
         id=photo.id,
+        kind=photo.kind,
+        length_ms=photo.length_ms,
         width=photo.width,
         height=photo.height,
         taken_at=photo.taken_at,
@@ -234,6 +251,9 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
                 top=face.top,
                 right=face.right,
                 bottom=face.bottom,
+                seen_from_ms=face.seen_from_ms,
+                seen_at_ms=face.seen_at_ms,
+                seen_to_ms=face.seen_to_ms,
                 person=FacePersonDetails(id=person_id, name=name) if person_id else None,
             )
             for face, person_id, name in faces
@@ -242,6 +262,8 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
         copies=[
             CopyDetails(
                 id=other.id,
+                kind=other.kind,
+                length_ms=other.length_ms,
                 width=other.width,
                 height=other.height,
                 shown=other.copy_of is None,
@@ -251,6 +273,13 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
         ],
         different=different_from(session, list(files), login) if login else [],
     )
+
+
+def describe_neighbour(row: Row[int, PhotoKind, int | None] | None) -> Neighbour | None:
+    if row is None:
+        return None
+    number, kind, length_ms = row
+    return Neighbour(id=number, kind=kind, length_ms=length_ms)
 
 
 def folder_of(path: str) -> str:
@@ -344,14 +373,13 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
 
     @router.get("/neighbours")
     def neighbours(photo_id: PhotoId) -> Neighbours:  # pyright: ignore[reportUnusedFunction]
+        beside = select(Photo.id, Photo.kind, Photo.length_ms).where(IS_SHOWN).limit(1)
         with Session(engine) as session:
+            newer = session.execute(beside.where(Photo.id > photo_id).order_by(Photo.id))
+            older = session.execute(beside.where(Photo.id < photo_id).order_by(Photo.id.desc()))
             return Neighbours(
-                newer=session.scalar(
-                    select(func.min(Photo.id)).where(Photo.id > photo_id, IS_SHOWN)
-                ),
-                older=session.scalar(
-                    select(func.max(Photo.id)).where(Photo.id < photo_id, IS_SHOWN)
-                ),
+                newer=describe_neighbour(newer.one_or_none()),
+                older=describe_neighbour(older.one_or_none()),
             )
 
     @router.get("/original/state")

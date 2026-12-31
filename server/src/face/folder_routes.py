@@ -9,22 +9,35 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine, exists, func, select
+from sqlalchemy import ColumnElement, Engine, exists, func, select
 from sqlalchemy.orm import Session
 
 from face import folder
 from face.folders import PhotoFolders, find_folders, name_of, shown_path
 from face.ids import Id
 from face.library import delete_needless_previews, is_gone, photos_per_minute, remove_gone_photos
+from face.movies import MOVIE_ENDINGS
 from face.settings import Settings
+from face.shown import IS_MOVIE
 from face.storage import Storage
-from face.tables import FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
+from face.tables import (
+    FolderProblem,
+    JobState,
+    Photo,
+    PhotoFile,
+    PhotoKind,
+    ScanJob,
+    Source,
+    SourceKind,
+)
 
 LONGEST_LIST = 1000
+MOVIE_NAME = rf"\.({'|'.join(ending[1:] for ending in sorted(MOVIE_ENDINGS))})$"
 
 
 class GonePhoto(BaseModel):
     id: int
+    kind: PhotoKind
     path: str | None  # empty when a different photo took its place under the same name
     missing_since: datetime | None
 
@@ -41,9 +54,11 @@ class OneFolder(BaseModel):
     checking: bool
     checked_at: datetime | None
     problem: FolderProblem | None
-    files: int  # photos that were there at the last check
+    files: int  # photos and movies that were there at the last check
+    movies: int  # how many of them are movies
     waiting: int
-    only_here: int | None  # photos that go when the library forgets this folder
+    only_here: int | None  # photos and movies that go when the library forgets this folder
+    only_here_movies: int | None  # how many of them are movies
 
 
 class FolderState(BaseModel):
@@ -54,10 +69,12 @@ class FolderState(BaseModel):
     checking: bool
     checked_at: datetime | None
     problem: FolderProblem | None
-    files: int  # photos that are there now, including those that still have to be scanned
+    files: int  # that are there now, including those that still have to be scanned
+    movies: int  # how many of them are movies
     waiting: int
     per_minute: float | None  # how fast the scan is, while there is one
     gone_count: int
+    gone_movies: int  # how many of them are movies
     gone: list[GonePhoto]  # at most LONGEST_LIST
     skipped_count: int
     skipped: list[SkippedFile]  # at most LONGEST_LIST
@@ -80,17 +97,22 @@ class Removed(BaseModel):
 def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
     connected = folders.now()
     in_folders = Source.kind == SourceKind.FOLDER
+    # By its name, because nothing else is known before the scan.
+    is_movie = func.lower(PhotoFile.path).regexp_match(MOVIE_NAME)
     sources = {source.name: source for source in session.scalars(select(Source).where(in_folders))}
     jobs = (
-        select(PhotoFile.source_id, ScanJob.state, func.count())
+        select(PhotoFile.source_id, ScanJob.state, func.count(), func.count().filter(is_movie))
         .join(ScanJob)
         .join(Source)
         .where(in_folders, PhotoFile.missing_since.is_(None))
         .group_by(PhotoFile.source_id, ScanJob.state)
     )
     by_source: dict[int, Counter[JobState]] = {}
-    for source_id, state, count in session.execute(jobs):
+    movies = Counter[int]()
+    for source_id, state, count, some in session.execute(jobs):
         by_source.setdefault(source_id, Counter())[state] = count
+        if state != JobState.SKIPPED:
+            movies[source_id] += some
     # Nobody works on the files of a folder that is not connected any more.
     counts = Counter[JobState]()
     for name in connected.keys() & sources.keys():
@@ -107,7 +129,7 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
     )
     path = func.min(shown_path())
     gone = session.execute(
-        select(Photo.id, path, func.max(PhotoFile.missing_since))
+        select(Photo.id, Photo.kind, path, func.max(PhotoFile.missing_since))
         .outerjoin(PhotoFile)
         .outerjoin(Source)
         .where(is_gone())
@@ -121,14 +143,18 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
         source = sources.get(name)
         return name in connected and (source is None or source.check_requested_at is not None)
 
+    def count_photos(which: ColumnElement[bool]) -> tuple[int, int]:
+        """All of them, and how many of them are movies."""
+        photos = select(func.count(), func.count().filter(IS_MOVIE)).select_from(Photo)
+        count, movies = session.execute(photos.where(which)).one()
+        return count, movies
+
     def describe(name: str) -> OneFolder:
         source = sources.get(name)
         found = by_source.get(source.id, Counter[JobState]()) if source else Counter[JobState]()
-        only_here = None
+        only_here = only_here_movies = None
         if source and name not in connected:
-            only_here = session.scalar(
-                select(func.count(Photo.id)).where(folder.only_here(source.id))
-            )
+            only_here, only_here_movies = count_photos(folder.only_here(source.id))
         return OneFolder(
             id=source.id if source else None,
             name=name_of(name) or name,
@@ -137,8 +163,10 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
             checked_at=source.checked_at if source else None,
             problem=source.problem if source and name in connected else None,
             files=found[JobState.DONE] + found[JobState.WAITING],
+            movies=movies[source.id] if source else 0,
             waiting=found[JobState.WAITING],
             only_here=only_here,
+            only_here_movies=only_here_movies,
         )
 
     several = folders.several is not None
@@ -148,6 +176,7 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
     names = [*connected, *sorted(session.scalars(old))]
     now = [sources[name] for name in connected if name in sources]
     checked = [source.checked_at for source in now]
+    gone_count, gone_movies = count_photos(is_gone())
     return FolderState(
         connected=bool(connected),
         several=several,
@@ -156,10 +185,12 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
         checked_at=min((time for time in checked if time), default=None),
         problem=next((source.problem for source in now if source.problem), None),
         files=counts[JobState.DONE] + counts[JobState.WAITING],
+        movies=sum(movies[source.id] for source in now),
         waiting=counts[JobState.WAITING],
         per_minute=photos_per_minute(session) if counts[JobState.WAITING] else None,
-        gone_count=session.scalar(select(func.count(Photo.id)).where(is_gone())) or 0,
-        gone=[GonePhoto(id=row[0], path=row[1], missing_since=row[2]) for row in gone],
+        gone_count=gone_count,
+        gone_movies=gone_movies,
+        gone=[GonePhoto(id=row[0], kind=row[1], path=row[2], missing_since=row[3]) for row in gone],
         skipped_count=counts[JobState.SKIPPED],
         skipped=[SkippedFile(path=path, reason=reason or "") for path, reason in skipped],
         folders=[describe(name) for name in names] if several else [],

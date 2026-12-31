@@ -1,7 +1,6 @@
 """What the web interface shows about scanned photos: the progress, the list and the previews."""
 
 from collections import Counter
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
@@ -16,7 +15,7 @@ from face.ids import Id
 from face.library import photos_per_minute
 from face.photos import SkipReason
 from face.settings import Settings
-from face.shown import IS_SHOWN, count_copies
+from face.shown import IS_MOVIE, IS_SHOWN, LISTED, ListedPhoto, listed_photos
 from face.storage import Storage
 from face.tables import Face, FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
 
@@ -35,18 +34,13 @@ class Progress(BaseModel):
     comparing: bool  # some photos may still turn out to be copies, which lists then hide
     problem: FolderProblem | None  # why waiting photos of a folder may have to wait longer
     problem_folders: list[str]  # which ones, if there are several
-    photos: int  # in the library, each picture counted once
+    photos: int  # in the library, each picture counted once, with movies
+    movies: int  # how many of those are movies
     faces: int
 
 
-class ScannedPhoto(BaseModel):
-    id: int
-    taken_at: datetime | None
-    copies: int  # that are hidden, because they are the same picture
-
-
 class PhotoPage(BaseModel):
-    photos: list[ScannedPhoto]  # the newest in the library first
+    photos: list[ListedPhoto]  # the newest in the library first
     has_older: bool
 
 
@@ -78,6 +72,9 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         for name, source in sorted(sources.items())
         if source.problem and (name_of(name) is None or name in waiting_in)
     ]
+    photos, movies = session.execute(
+        select(func.count(), func.count().filter(IS_MOVIE)).select_from(Photo).where(IS_SHOWN)
+    ).one()
     return Progress(
         total=sum(counts.values()),
         done=counts.get(JobState.DONE, 0),
@@ -92,7 +89,8 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         comparing=are_left(session),
         problem=in_trouble[0].problem if in_trouble else None,
         problem_folders=[name for one in in_trouble if (name := name_of(one.name))],
-        photos=session.scalar(select(func.count(Photo.id)).where(IS_SHOWN)) or 0,
+        photos=photos,
+        movies=movies,
         faces=session.scalar(
             select(func.count(Face.id)).where(
                 Face.photo_id.not_in(select(Photo.id).where(Photo.copy_of.is_not(None)))
@@ -126,20 +124,14 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
         before: Id | None = None, limit: Annotated[int, Query(ge=1, le=LONGEST_PAGE)] = 60
     ) -> PhotoPage:
         """A page of photos. `before` is the last photo of the page before it."""
-        photos = select(Photo.id, Photo.taken_at).where(IS_SHOWN)
+        photos = select(*LISTED).where(IS_SHOWN)
         photos = photos.order_by(Photo.id.desc()).limit(limit + 1)
         if before is not None:
             photos = photos.where(Photo.id < before)
         with Session(engine) as session:
             rows = session.execute(photos).all()
-            copies = count_copies(session, [row.id for row in rows])
-        return PhotoPage(
-            photos=[
-                ScannedPhoto(id=row.id, taken_at=row.taken_at, copies=copies.get(row.id, 0))
-                for row in rows[:limit]
-            ],
-            has_older=len(rows) > limit,
-        )
+            listed = listed_photos(session, rows[:limit])
+        return PhotoPage(photos=listed, has_older=len(rows) > limit)
 
     @router.get("/photos/{photo_id}/preview")
     def preview(  # pyright: ignore[reportUnusedFunction]

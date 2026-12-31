@@ -36,7 +36,8 @@ class PersonSummary(BaseModel):
     name: str | None  # empty for a group that nobody has named
     hidden: bool
     faces: int
-    photos: int
+    photos: int  # with movies
+    movies: int  # how many of them are movies
     face_id: int | None  # the main picture, empty when there are no faces
     face_chosen: bool  # whether a user chose the main picture
 
@@ -58,6 +59,10 @@ class FaceInPhoto(BaseModel):
     id: int
     photo_id: int
     confirmed: bool  # by a user, and not a guess
+    # Only in a movie: when the face came, when its best picture was, and when it went.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
 
 
 class NamedPerson(BaseModel):
@@ -232,18 +237,24 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         with Session(engine) as session:
             face_id = shown_face_of(session, [face_id]).get(face_id, face_id)
             face = session.execute(
-                select(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name)
+                select(
+                    *(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name),
+                    *(Face.seen_from_ms, Face.seen_at_ms, Face.seen_to_ms),
+                )
                 .outerjoin(FacePerson, FacePerson.face_id == Face.id)
                 .outerjoin(Person, Person.id == FacePerson.person_id)
                 .where(Face.id == face_id)
             ).one_or_none()
         if face is None:
             raise HTTPException(404, "no such face")
-        number, photo_id, decided_by, person_id, name = face
+        number, photo_id, decided_by, person_id, name, seen_from, seen_at, seen_to = face
         return OneFace(
             id=number,
             photo_id=photo_id,
             confirmed=decided_by == DecidedBy.USER,
+            seen_from_ms=seen_from,
+            seen_at_ms=seen_at,
+            seen_to_ms=seen_to,
             person=NamedPerson(id=person_id, name=name) if person_id else None,
         )
 

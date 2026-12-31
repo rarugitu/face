@@ -126,6 +126,7 @@ def test_people_are_listed_by_name_and_groups_by_size(family: Family):
         "hidden": False,
         "faces": 0,
         "photos": 0,
+        "movies": 0,
         "face_id": None,
         "face_chosen": False,
     }

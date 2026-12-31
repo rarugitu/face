@@ -866,6 +866,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "problem": None,
         "problem_folders": [],
         "photos": 0,
+        "movies": 0,
         "faces": 0,
     }
     library.scan_all()
