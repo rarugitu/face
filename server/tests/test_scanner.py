@@ -3,6 +3,7 @@ import signal
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -20,12 +21,12 @@ def heartbeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def run_one_round(settings: Settings) -> None:
+def run_one_round(settings: Settings, until: Callable[[], bool] = scanner.is_healthy) -> None:
     stop = threading.Event()
     thread = threading.Thread(target=scanner.run, args=(settings, stop))
     thread.start()
     deadline = time.monotonic() + 20
-    while not scanner.is_healthy() and time.monotonic() < deadline:
+    while not until() and time.monotonic() < deadline:
         time.sleep(0.05)
     stop.set()
     thread.join(timeout=20)
@@ -60,11 +61,14 @@ def test_matching_that_fails_does_not_stop_the_scanner(
         update={"storage_dir": tmp_path, "models_dir": tmp_path}
     )
 
+    tried = threading.Event()
+
     def fail(*_arguments: object, **_options: object) -> bool:
+        tried.set()
         raise ValueError("Anna")
 
     monkeypatch.setattr(scanner.matching, "match_waiting", fail)
-    run_one_round(settings)
+    run_one_round(settings, tried.is_set)
     assert scanner.is_healthy()
     assert "Matching failed: ValueError" in caplog.messages
     assert "Anna" not in caplog.text
