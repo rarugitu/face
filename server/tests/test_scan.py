@@ -569,7 +569,7 @@ def test_a_database_that_dies_each_time_does_not_cause_an_endless_loop(
 ):
     """A huge photo can use up the memory of the database instead of the scanner's."""
 
-    def die(session: Session, picture: scan.Picture) -> int:
+    def die(session: Session, content_hash: bytes, picture: scan.Picture) -> int:
         raise OperationalError("", None, ConnectionError())
 
     monkeypatch.setattr(scan, "store_photo", die)

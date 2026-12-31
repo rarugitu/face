@@ -34,9 +34,12 @@ class Recognizer(Protocol):
         ...
 
 
-def load(models: Path) -> Recognizer:
-    """Opens the model files in this folder. Never downloads anything."""
+def load(models: Path, threads: int | None = None) -> Recognizer:
+    """Opens the model files in this folder. Never downloads anything.
+
+    `threads` is for programs that look at several photos at once. The faces are the same.
+    """
     # Only here, so that the server does not load OpenCV.
     from face.opencv_faces import OpenCvRecognizer
 
-    return OpenCvRecognizer(models)
+    return OpenCvRecognizer(models, threads)

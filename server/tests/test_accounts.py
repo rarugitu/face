@@ -90,6 +90,15 @@ def test_what_needs_the_owner():
         "POST /api/folder/check",
         "POST /api/folder/remove",
         "DELETE /api/people/{person_id}",
+        "GET /api/helpers",
+        "POST /api/helpers",
+        "DELETE /api/helpers/{helper_id}",
+    }
+    assert {route for route, who in RIGHTS.items() if who is Who.HELPER} == {
+        "POST /api/helper/photos",
+        "PUT /api/helper/photos/{key}",
+        "POST /api/helper/alive",
+        "POST /api/helper/stop",
     }
     assert {route for route, who in RIGHTS.items() if who is Who.OWN} == {
         "DELETE /api/uploads/{file_id}",

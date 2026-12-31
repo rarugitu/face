@@ -14,6 +14,7 @@ from face import confined, database, logs
 from face.accounts import account_routes
 from face.folder_routes import folder_routes
 from face.gate import protect
+from face.helper_routes import helper_routes
 from face.history_routes import history_routes
 from face.login import Passwords, login_routes, make_guard, refuse_removed_accounts
 from face.logs import RequestLog
@@ -82,6 +83,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(question_routes(engine))
     app.include_router(history_routes(engine))
     app.include_router(viewer_routes(engine, settings, storage))
+    if settings.iam_address:  # nobody else can allow it
+        app.include_router(helper_routes(engine, settings, storage))
     if settings.web_dir:
         # Open to everyone, because it contains the login page. It holds no photos or names.
         app.mount("/", WebInterface(settings.web_dir))

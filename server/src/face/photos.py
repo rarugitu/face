@@ -133,6 +133,20 @@ def read(data: bytes) -> Photo:
     )
 
 
+def memory_needed(data: bytes) -> int:
+    """About how many bytes it takes to scan this photo, without decoding it.
+
+    Measured with photos of 12 to 200 megapixels, and then rounded up.
+    """
+    try:
+        with Image.open(io.BytesIO(data), formats=FORMATS) as image:
+            pixels = image.width * image.height
+            each = 16 if image.format == "WEBP" else 11
+    except Exception:
+        return 0  # reading it gives the reason
+    return 0 if pixels > MAX_PIXELS else 100 * 1024**2 + len(data) + each * pixels
+
+
 def warm_up() -> None:
     """Loads all that Pillow and Python otherwise load when a photo first needs it.
 
@@ -150,12 +164,22 @@ def warm_up() -> None:
 
 def make_preview(image: Image.Image) -> bytes:
     """A small JPEG without the date, place or camera of the original."""
-    scale = min(1, PREVIEW_SIZE / max(image.size))
-    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return save_preview(shrink(image), image.info.get("icc_profile"))
+
+
+def preview_size(width: int, height: int) -> tuple[int, int]:
+    scale = min(1, PREVIEW_SIZE / max(width, height))
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def shrink(image: Image.Image) -> Image.Image:
     resize = image.resize  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-    preview = resize(size, Image.Resampling.LANCZOS, reducing_gap=2)
+    return resize(preview_size(*image.size), Image.Resampling.LANCZOS, reducing_gap=2)
+
+
+def save_preview(preview: Image.Image, colour_profile: bytes | None) -> bytes:
     file = io.BytesIO()
-    preview.save(file, "JPEG", quality=82, icc_profile=image.info.get("icc_profile"))
+    preview.save(file, "JPEG", quality=82, icc_profile=colour_profile)
     return file.getvalue()
 
 

@@ -53,6 +53,7 @@ class Rules:
     upper: float  # from here on, a face is added to a person without asking
     lower: float  # from here on, the app asks
     group: float  # from here on, two unnamed faces count as similar
+    size: int = 128  # how many numbers the model gives for each face
 
     @property
     def key(self) -> str:

@@ -15,15 +15,18 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum, auto
 from pathlib import Path
 
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    ColumnElement,
     Connection,
     Engine,
     all_,
+    delete,
     func,
     insert,
     literal,
@@ -31,7 +34,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from face import folder, photos, places, recognition
 from face.database import limit_waiting, wait_for_other_changes
@@ -39,7 +42,17 @@ from face.library import delete_needless_previews
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
 from face.storage import Storage
-from face.tables import Face, FaceVector, JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
+from face.tables import (
+    Face,
+    FaceVector,
+    JobState,
+    Lease,
+    Photo,
+    PhotoFile,
+    ScanJob,
+    Source,
+    SourceKind,
+)
 
 log = logging.getLogger("face.scan")
 
@@ -85,7 +98,10 @@ class Job:
 
 @dataclass(frozen=True)
 class Picture:
-    photo: photos.Photo
+    width: int  # of the upright photo
+    height: int
+    taken_at: datetime | None
+    coordinates: tuple[float, float] | None
     preview: bytes
     model: str
     faces: list[FoundFace]
@@ -159,7 +175,10 @@ def read_file(root: Path, path: str) -> tuple[bytes, bytes]:
 def look_at(data: bytes, recognizer: Recognizer) -> Picture:
     photo = photos.read(data)
     preview = photos.make_preview(photo.image)
-    return Picture(photo, preview, recognizer.model, recognizer.find(photo.image))
+    faces = recognizer.find(photo.image)
+    return Picture(
+        *photo.image.size, photo.taken_at, photo.coordinates, preview, recognizer.model, faces
+    )
 
 
 def is_off(root: Path) -> bool:
@@ -186,64 +205,22 @@ def remove_leftovers(engine: Engine, storage: Storage) -> None:
     delete_needless_previews(engine, storage, left)
 
 
-class PhotoScanner:
-    def __init__(
-        self,
-        engine: Engine,
-        storage: Storage,
-        models: Path,
-        photo_folder: Path | None,
-        keep_going: Callable[[], None],
-    ) -> None:
+def is_lent(job_id: ColumnElement[int] | InstrumentedAttribute[int] | int):
+    """Finds the lease of a helper that is working on this job."""
+    return select(Lease.job_id).where(Lease.job_id == job_id, Lease.ends_at > func.now())
+
+
+class WaitingList:
+    """What the scanner and `helpers.py` have in common: which files wait, and storing photos."""
+
+    def __init__(self, engine: Engine, storage: Storage, photo_folder: Path | None) -> None:
         self.engine = engine
         self.storage = storage
-        self.models = models
         self.roots = {SourceKind.UPLOADS: storage.uploads}
         if photo_folder:
             self.roots[SourceKind.FOLDER] = photo_folder
-        self.aside = Aside(keep_going)
-        self.recognizer: Recognizer | None = None
         self.later = Later()
         self.asked_for_check = False
-
-    def folder_was_checked(self) -> None:
-        """When a person asks for a check, everything that was put off gets a new chance."""
-        if not self.asked_for_check:
-            self.later.clear()
-        self.asked_for_check = False
-
-    def scan_next(self) -> bool:
-        """Handles one waiting file. False when there is nothing to do for now."""
-        self.later.forget_past()
-        if self.recognizer is None:
-            with Session(self.engine) as session:
-                if session.execute(self.waiting([])).first() is None:
-                    return False
-            try:
-                self.recognizer = self.aside.do(lambda: recognition.load(self.models))
-            except Stopping, Stuck:
-                raise
-            except Exception as error:
-                log.error("The face models cannot be opened: %s", type(error).__name__)
-                self.put_off(Scope.EVERYTHING)
-                return False
-        with self.engine.connect() as connection:
-            # Only this connection holds the lock on the job. Not going back to the pool, it is
-            # closed in the end, and that releases the lock. So does a crash.
-            connection.detach()
-            try:
-                job = self.take(connection)
-                if job is None:
-                    return False
-                self.handle(job, self.recognizer)
-            finally:
-                # Postgres notices a closed connection only a moment later. Until then, the job
-                # would look as if another scanner had it.
-                with contextlib.suppress(SQLAlchemyError):
-                    connection.execute(select(func.pg_advisory_unlock_all()))
-        return True
-
-    # The waiting list
 
     def waiting(self, busy: list[int]):
         """The next job. Uploads come first, and photos that failed before come last."""
@@ -267,50 +244,11 @@ class PhotoScanner:
                 PhotoFile.missing_since.is_(None),
                 Source.kind.in_(kinds),
                 ScanJob.id != all_(leave),
+                ~is_lent(ScanJob.id).exists(),
             )
             .order_by(ScanJob.attempts, Source.kind != SourceKind.UPLOADS, ScanJob.id)
             .limit(1)
         )
-
-    def take(self, connection: Connection) -> Job | None:
-        """Takes a job and counts the attempt before the work starts, in case that kills us.
-
-        A row lock would last only until that is stored, and would make the website wait. So an
-        advisory lock keeps other scanners away during the work. Its key is negative, to differ
-        from folder.CHECK_LOCK.
-        """
-        busy: list[int] = []
-        while True:
-            with connection.begin():
-                row = connection.execute(
-                    self.waiting(busy).with_for_update(skip_locked=True, of=ScanJob)
-                ).one_or_none()
-                if row is None:
-                    return None
-                if not connection.scalar(select(func.pg_try_advisory_lock(-row.id))):
-                    busy.append(row.id)
-                    continue
-                if row.attempts < MAX_ATTEMPTS:
-                    connection.execute(
-                        update(ScanJob)
-                        .where(ScanJob.id == row.id)
-                        .values(attempts=row.attempts + 1, updated_at=func.now())
-                    )
-                return Job(**{**row._mapping, "attempts": row.attempts + 1})  # pyright: ignore[reportPrivateUsage]  # public, despite its name
-
-    def give_back(self, job: Job) -> None:
-        """This attempt does not count."""
-        with Session(self.engine) as session, session.begin():
-            limit_waiting(session)
-            session.execute(
-                update(ScanJob)
-                .where(
-                    ScanJob.id == job.id,
-                    ScanJob.state == JobState.WAITING,
-                    ScanJob.attempts == job.attempts,
-                )
-                .values(attempts=job.attempts - 1)
-            )
 
     def put_off(self, scope: Scope, job: Job | None = None) -> None:
         until = time.monotonic() + LOOK_AGAIN_AFTER
@@ -321,64 +259,29 @@ class PhotoScanner:
         elif job:
             self.later.jobs[job.id] = until
 
-    # One photo
-
-    def handle(self, job: Job, recognizer: Recognizer) -> None:
-        try:
-            try:
-                result = self.scan(job, recognizer)
-            except SkippedPhoto as skipped:
-                result = skipped.reason
-            self.finish(job, result)
-        except Stuck:
-            raise
-        except Stopping:
-            self.give_back(job)
-            raise
-        except NotNow as reason:
-            self.put_off(reason.scope, job)
-            self.give_back(job)
-        except (OperationalError, InterfaceError) as error:
-            self.later.jobs[job.id] = time.monotonic() + RETRY_AFTER
-            if is_busy(error):
-                self.give_back(job)
-            # Otherwise the database is gone. The attempt counts, because a huge photo can use up
-            # the memory so that the database is killed instead of the scanner.
-            raise
-        except Exception as error:
-            # Only the kind of error, because the full text can contain file names.
-            log.warning("Scanning a photo failed: %s", type(error).__name__)
-            if job.attempts >= MAX_ATTEMPTS:
-                self.finish(job, SkipReason.FAILED)
-            else:
-                self.later.jobs[job.id] = time.monotonic() + RETRY_AFTER
-
-    def scan(self, job: Job, recognizer: Recognizer) -> Scanned | SkipReason:
-        if job.attempts > MAX_ATTEMPTS:
-            return SkipReason.FAILED  # the scanner did not survive the attempts before
-        root = self.roots[job.kind]
-        try:
-            data, content_hash = self.aside.do(lambda: read_file(root, job.path))
-        except (OSError, SkippedPhoto) as error:
-            if isinstance(error, SkippedPhoto) and error.reason is not SkipReason.NO_ACCESS:
-                raise
-            can_be_off = job.kind is SourceKind.FOLDER or self.storage.apart
-            if can_be_off and self.aside.do(lambda: is_off(root)):
-                log.warning("The folder with the %s is not available", job.kind.value)
-                if job.kind is SourceKind.FOLDER:
-                    self.ask_for_check()
-                raise NotNow(Scope.SOURCE) from error
-            if isinstance(error, SkippedPhoto):
-                raise
-            log.warning("A photo cannot be read now: %s", type(error).__name__)
-            if job.kind is SourceKind.FOLDER and isinstance(error, FileNotFoundError):
-                self.ask_for_check()
-            raise NotNow(Scope.FILE) from error
+    def is_known(self, content_hash: bytes) -> bool:
+        """The same photo in another file. There is nothing left to find out about it (A7)."""
         with Session(self.engine) as session:
             known = session.scalar(select(Photo.id).where(Photo.content_hash == content_hash))
-        if known and self.storage.preview(content_hash).exists():
-            return Scanned(content_hash, None)
-        return Scanned(content_hash, self.aside.do(lambda: look_at(data, recognizer)))
+        return known is not None and self.storage.preview(content_hash).exists()
+
+    def why_not_now(
+        self, job: Job, error: OSError | SkippedPhoto, folder_is_off: Callable[[], bool]
+    ) -> NotNow | None:
+        """What a file that cannot be read means. None when it is the file's own fault."""
+        if isinstance(error, SkippedPhoto) and error.reason is not SkipReason.NO_ACCESS:
+            return None
+        if (job.kind is SourceKind.FOLDER or self.storage.apart) and folder_is_off():
+            log.warning("The folder with the %s is not available", job.kind.value)
+            if job.kind is SourceKind.FOLDER:
+                self.ask_for_check()
+            return NotNow(Scope.SOURCE)
+        if isinstance(error, SkippedPhoto):
+            return None
+        log.warning("A photo cannot be read now: %s", type(error).__name__)
+        if job.kind is SourceKind.FOLDER and isinstance(error, FileNotFoundError):
+            self.ask_for_check()
+        return NotNow(Scope.FILE)
 
     def ask_for_check(self) -> None:
         """A check forgets files that are gone, and tells the owner when the folder is off.
@@ -411,7 +314,7 @@ class PhotoScanner:
                     if photo_id is None:
                         if picture is None:
                             return  # removed a moment ago, so it has to be scanned after all
-                        photo_id = store_photo(session, picture)
+                        photo_id = store_photo(session, result.content_hash, picture)
                     session.execute(
                         update(PhotoFile)
                         .where(PhotoFile.id == job.file_id)
@@ -454,6 +357,154 @@ class PhotoScanner:
         return NotNow(Scope.EVERYTHING)
 
 
+class PhotoScanner(WaitingList):
+    def __init__(
+        self,
+        engine: Engine,
+        storage: Storage,
+        models: Path,
+        photo_folder: Path | None,
+        keep_going: Callable[[], None],
+    ) -> None:
+        super().__init__(engine, storage, photo_folder)
+        self.models = models
+        self.aside = Aside(keep_going)
+        self.recognizer: Recognizer | None = None
+
+    def folder_was_checked(self) -> None:
+        """When a person asks for a check, everything that was put off gets a new chance."""
+        if not self.asked_for_check:
+            self.later.clear()
+        self.asked_for_check = False
+
+    def scan_next(self) -> bool:
+        """Handles one waiting file. False when there is nothing to do for now."""
+        self.later.forget_past()
+        if self.recognizer is None:
+            with Session(self.engine) as session:
+                if session.execute(self.waiting([])).first() is None:
+                    return False
+            try:
+                self.recognizer = self.aside.do(lambda: recognition.load(self.models))
+            except Stopping, Stuck:
+                raise
+            except Exception as error:
+                log.error("The face models cannot be opened: %s", type(error).__name__)
+                self.put_off(Scope.EVERYTHING)
+                return False
+        with self.engine.connect() as connection:
+            # Only this connection holds the lock on the job. Not going back to the pool, it is
+            # closed in the end, and that releases the lock. So does a crash.
+            connection.detach()
+            try:
+                job = self.take(connection)
+                if job is None:
+                    return False
+                self.handle(job, self.recognizer)
+            finally:
+                # Postgres notices a closed connection only a moment later. Until then, the job
+                # would look as if another scanner had it.
+                with contextlib.suppress(SQLAlchemyError):
+                    connection.execute(select(func.pg_advisory_unlock_all()))
+        return True
+
+    # The waiting list
+
+    def take(self, connection: Connection) -> Job | None:
+        """Takes a job and counts the attempt before the work starts, in case that kills us.
+
+        A row lock would last only until that is stored, and would make the website wait. So an
+        advisory lock keeps other scanners away during the work. Its key is negative, to differ
+        from folder.CHECK_LOCK. Helpers leave a job with that lock alone, too, and have a lease.
+        """
+        busy: list[int] = []
+        while True:
+            with connection.begin():
+                row = connection.execute(
+                    self.waiting(busy).with_for_update(skip_locked=True, of=ScanJob)
+                ).one_or_none()
+                if row is None:
+                    return None
+                if not connection.scalar(select(func.pg_try_advisory_lock(-row.id))):
+                    busy.append(row.id)
+                    continue
+                # Asked again, because a helper can have got it since the question above began.
+                if connection.scalar(is_lent(row.id)):
+                    connection.execute(select(func.pg_advisory_unlock(-row.id)))
+                    busy.append(row.id)
+                    continue
+                # Whoever had it before comes too late now.
+                connection.execute(delete(Lease).where(Lease.job_id == row.id))
+                if row.attempts < MAX_ATTEMPTS:
+                    connection.execute(
+                        update(ScanJob)
+                        .where(ScanJob.id == row.id)
+                        .values(attempts=row.attempts + 1, updated_at=func.now())
+                    )
+                return Job(**{**row._mapping, "attempts": row.attempts + 1})  # pyright: ignore[reportPrivateUsage]  # public, despite its name
+
+    def give_back(self, job: Job) -> None:
+        """This attempt does not count."""
+        with Session(self.engine) as session, session.begin():
+            limit_waiting(session)
+            session.execute(
+                update(ScanJob)
+                .where(
+                    ScanJob.id == job.id,
+                    ScanJob.state == JobState.WAITING,
+                    ScanJob.attempts == job.attempts,
+                )
+                .values(attempts=job.attempts - 1)
+            )
+
+    # One photo
+
+    def handle(self, job: Job, recognizer: Recognizer) -> None:
+        try:
+            try:
+                result = self.scan(job, recognizer)
+            except SkippedPhoto as skipped:
+                result = skipped.reason
+            self.finish(job, result)
+        except Stuck:
+            raise
+        except Stopping:
+            self.give_back(job)
+            raise
+        except NotNow as reason:
+            self.put_off(reason.scope, job)
+            self.give_back(job)
+        except (OperationalError, InterfaceError) as error:
+            self.later.jobs[job.id] = time.monotonic() + RETRY_AFTER
+            if is_busy(error):
+                self.give_back(job)
+            # Otherwise the database is gone. The attempt counts, because a huge photo can use up
+            # the memory so that the database is killed instead of the scanner.
+            raise
+        except Exception as error:
+            # Only the kind of error, because the full text can contain file names.
+            log.warning("Scanning a photo failed: %s", type(error).__name__)
+            if job.attempts >= MAX_ATTEMPTS:
+                self.finish(job, SkipReason.FAILED)
+            else:
+                self.later.jobs[job.id] = time.monotonic() + RETRY_AFTER
+
+    def scan(self, job: Job, recognizer: Recognizer) -> Scanned | SkipReason:
+        if job.attempts > MAX_ATTEMPTS:
+            return SkipReason.FAILED  # the scanner did not survive the attempts before
+        root = self.roots[job.kind]
+        try:
+            data, content_hash = self.aside.do(lambda: read_file(root, job.path))
+        except (OSError, SkippedPhoto) as error:
+            not_now = self.why_not_now(job, error, lambda: self.aside.do(lambda: is_off(root)))
+            if not_now is None:
+                raise
+            raise not_now from error
+        if self.is_known(content_hash):
+            return Scanned(content_hash, None)
+        return Scanned(content_hash, self.aside.do(lambda: look_at(data, recognizer)))
+
+
 def is_busy(error: OperationalError | InterfaceError) -> bool:
     """A lock took too long, or the disk is full. The connection still works."""
     code = str(getattr(error.orig, "sqlstate", None) or "")
@@ -477,19 +528,18 @@ def is_unchanged(session: Session, job: Job) -> bool:
     return found is not None
 
 
-def store_photo(session: Session, picture: Picture) -> int:
-    photo = picture.photo
-    latitude, longitude = photo.coordinates or (None, None)
+def store_photo(session: Session, content_hash: bytes, picture: Picture) -> int:
+    latitude, longitude = picture.coordinates or (None, None)
     place_id = None
     if latitude is not None and longitude is not None:
         place_id = places.find_place(session.connection(), latitude, longitude)
     photo_id = session.execute(
         insert(Photo)
         .values(
-            content_hash=photo.content_hash,
-            width=photo.image.width,
-            height=photo.image.height,
-            taken_at=photo.taken_at,
+            content_hash=content_hash,
+            width=picture.width,
+            height=picture.height,
+            taken_at=picture.taken_at,
             latitude=latitude,
             longitude=longitude,
             place_id=place_id,
