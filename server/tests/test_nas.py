@@ -245,7 +245,10 @@ def test_quiet_hours_only_stop_what_nobody_asked_for(
             (photos / "third.jpg").touch()
             is_quiet = False
             step = 3
-        return step == 3 and known(3)
+        elif step == 3 and known(3) and tidied:  # which comes later in the same round
+            rounds.clear()
+            step = 4
+        return step == 4 and len(rounds) > 5
 
     try:
         run_scanner(settings, done)
