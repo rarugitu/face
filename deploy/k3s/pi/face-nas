@@ -142,7 +142,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) wrong "\"$key\" is not something to connect. Photos need a name, such as photos/Family" ;;
   esac
 done <"$settings"
-grep -q "^$top/photos/" "$work/places" || fail "there is no folder with photos in $settings"
 for folder in uploads backups; do
   grep -qx "$top/$folder/nas" "$work/places" || fail "there is no folder for $folder in $settings"
 done
@@ -188,6 +187,8 @@ done
 install -m 644 "$work"/units/* "$units/"
 systemctl daemon-reload
 
+grep -q "^$top/photos/" "$work/places" \
+  || echo "No folder with photos is in the list yet. Face only shows uploads until you add one."
 problems=0
 explain() { # a .mount unit, and when this began
   # Connected, but nobody may look into it: a folder with only "Traverse", for example.

@@ -48,6 +48,7 @@ backups = face-backups
 ```
 
 - **Left:** `photos/` and the name that Face shows for this folder. It can hold spaces and letters of any language. **Do not change it later**, because Face would take it for another folder.
+- **No photos yet?** Leave out the lines with `photos/`. Face then only shows uploads, and you can add folders at any time.
 - **Right:** the shared folder on the NAS, and the folder inside it if you do not want all of it. Leave out `/volume1`. Commas do not work.
 
 At the end, `face-nas` tries out every folder and says what is wrong. It is right when each line says "Connected". Then try this, which has to fail:
