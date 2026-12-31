@@ -12,6 +12,7 @@ import os
 import stat
 import time
 import uuid
+from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -40,7 +41,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 from face import confined, copies, folder, look, photos, places, reach, recognition
 from face.database import limit_waiting, wait_for_other_changes
 from face.folders import UPLOADS, PhotoFolders
-from face.library import delete_needless_previews
+from face.library import delete_needless_previews, delete_needless_stills
 from face.look import Look
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
@@ -203,17 +204,31 @@ def is_off(root: Path) -> bool:
 
 def look_through_previews(engine: Engine, storage: Storage) -> None:
     """Deletes previews without a photo, asks for those that are missing, and adds up their sizes.
+    The stills of movies are treated in the same way.
 
     A scanner that is killed can leave one behind. All can be missing after the SSD was replaced,
     because nightly backups do not hold them.
     """
     with Session(engine) as session:
-        known = set(session.scalars(select(Photo.content_hash)))
+        needed: dict[bytes, set[int]] = {
+            one: set() for one in session.scalars(select(Photo.content_hash))
+        }
+        moments = select(Photo.content_hash, Face.seen_at_ms).join(Face, Face.photo_id == Photo.id)
+        for row in session.execute(moments.where(Face.seen_at_ms.is_not(None)).distinct()):
+            needed[row.content_hash].add(row.seen_at_ms)
     # After the question above, so that a photo that was just added is not taken for one without.
-    sizes = list_previews(storage)
-    delete_needless_previews(engine, storage, list(sizes.keys() - known))
-    ask_for_previews(engine, storage, list(known - sizes.keys()))
-    note = {"size": sum(sizes[one] for one in sizes.keys() & known), "counted_at": func.now()}
+    there = list_previews(storage)
+    delete_needless_previews(engine, storage, list(there.keys() - needed.keys()))
+    known = {one: there.get(one, Kept()) for one in needed}
+    delete_needless_stills(
+        *(engine, storage),
+        {one: more for one, kept in known.items() if (more := kept.stills - needed[one])},
+    )
+    ask_for_previews(
+        *(engine, storage),
+        [one for one, kept in known.items() if not (kept.preview and kept.stills >= needed[one])],
+    )
+    note = {"size": sum(kept.size for kept in known.values()), "counted_at": func.now()}
     with Session(engine) as session, session.begin():
         session.execute(
             upsert(PreviewSpace)
@@ -222,11 +237,20 @@ def look_through_previews(engine: Engine, storage: Storage) -> None:
         )
 
 
-def list_previews(storage: Storage) -> dict[bytes, int]:
-    """The size of each. Raises OSError rather than leaving some out."""
-    sizes: dict[bytes, int] = {}
+@dataclass
+class Kept:
+    """What the storage holds of a photo or movie."""
+
+    preview: bool = False
+    stills: set[int] = field(default_factory=set[int])
+    size: int = 0
+
+
+def list_previews(storage: Storage) -> dict[bytes, Kept]:
+    """By content hash. Raises OSError rather than leaving some out."""
+    found: defaultdict[bytes, Kept] = defaultdict(Kept)
     if not storage.previews.exists():
-        return sizes
+        return found
     for part in storage.previews.iterdir():
         if not part.is_dir():
             continue
@@ -234,9 +258,23 @@ def list_previews(storage: Storage) -> dict[bytes, int]:
             for file in files:
                 name = Path(file.name)
                 with contextlib.suppress(ValueError, FileNotFoundError):
+                    content_hash = bytes.fromhex(name.stem)
                     if name.suffix == ".jpg":
-                        sizes[bytes.fromhex(name.stem)] = file.stat().st_size
-    return sizes
+                        found[content_hash].size += file.stat().st_size
+                        found[content_hash].preview = True
+                    elif not name.suffix and file.is_dir(follow_symlinks=False):
+                        list_stills(Path(file.path), found[content_hash])
+    return found
+
+
+def list_stills(folder: Path, kept: Kept) -> None:
+    with os.scandir(folder) as files:
+        for file in files:
+            name = Path(file.name)
+            if name.suffix == ".jpg" and name.stem.isdecimal():
+                with contextlib.suppress(FileNotFoundError):
+                    kept.size += file.stat().st_size
+                    kept.stills.add(int(name.stem))
 
 
 def ask_for_previews(engine: Engine, storage: Storage, content_hashes: list[bytes]) -> None:

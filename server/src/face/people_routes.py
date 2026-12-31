@@ -273,14 +273,23 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     def picture(  # pyright: ignore[reportUnusedFunction]
         face_id: Id, if_none_match: Annotated[str, Header()] = ""
     ) -> Response:
-        """Cut from the preview each time: quick, also when the original cannot be reached."""
+        """Cut from the preview each time: quick, also when the original cannot be reached.
+
+        In a movie, from the still picture of its moment.
+        """
         with Session(engine) as session:
             face = session.execute(
-                select(Photo.content_hash, Face.left, Face.top, Face.right, Face.bottom)
+                select(
+                    *(Photo.content_hash, Face.seen_at_ms),
+                    *(Face.left, Face.top, Face.right, Face.bottom),
+                )
                 .join(Face, Face.photo_id == Photo.id)
                 .where(Face.id == face_id)
             ).one_or_none()
-        if face is None or storage is None or not storage.preview(face.content_hash).is_file():
+        if face is None or storage is None:
+            raise HTTPException(404, "no such face")
+        shown_in = storage.picture_with_face(face.content_hash, face.seen_at_ms)
+        if not shown_in.is_file():
             raise HTTPException(404, "no such face")
         tag = f'"{face.content_hash.hex()}-{face_id}"'
         headers = picture_headers(tag)
@@ -288,7 +297,7 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
             return Response(status_code=304, headers=headers)
         place = (face.left, face.top, face.right, face.bottom)
         try:
-            data = make_face_picture(storage.preview(face.content_hash), place)
+            data = make_face_picture(shown_in, place)
         except FileNotFoundError as error:  # deleted a moment ago
             raise HTTPException(404, "no such face") from error
         return Response(data, media_type="image/jpeg", headers=headers)

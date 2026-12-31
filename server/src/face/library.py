@@ -1,6 +1,6 @@
 """What is in the library: the files that hold photos, and removing photos for good."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -12,7 +12,7 @@ from face import copies, matching
 from face.database import wait_for_other_changes
 from face.photos import SkipReason
 from face.storage import Storage
-from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
+from face.tables import Answer, Face, JobState, Photo, PhotoFile, PhotoKind, ScanJob
 
 OTHER = aliased(PhotoFile)
 
@@ -142,3 +142,24 @@ def delete_needless_previews(engine: Engine, storage: Storage, content_hashes: l
             wait_for_other_changes(session)
             needed = select(Photo.content_hash).where(Photo.content_hash.in_(some))
             storage.delete_previews(list(set(some) - set(session.scalars(needed))))
+
+
+def delete_needless_stills(
+    engine: Engine, storage: Storage, found: Mapping[bytes, Set[int]]
+) -> None:
+    """Deletes stills of movies that are in the library, except those that show a moment."""
+    for content_hash, times in found.items():
+        with Session(engine) as session, session.begin():
+            wait_for_other_changes(session)
+            storage.delete_stills(content_hash, times - times_of_stills(session, content_hash))
+
+
+def times_of_stills(session: Session, content_hash: bytes) -> set[int]:
+    """When the moments of this movie are best seen. Empty for a photo."""
+    times = (
+        select(Face.seen_at_ms)
+        .join(Photo, Photo.id == Face.photo_id)
+        .where(Photo.content_hash == content_hash, Photo.kind == PhotoKind.MOVIE)
+        .where(Face.seen_at_ms.is_not(None))
+    )
+    return {at_ms for at_ms in session.scalars(times) if at_ms is not None}

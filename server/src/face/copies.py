@@ -10,6 +10,8 @@ not guess who their faces are. So all of this can be undone and worked out again
 - **Answers win** (P5). When a person says that a photo is not the same picture, it stays apart for
   good. When people said different things about the same face in two photos, both are shown until
   the answers agree.
+- **Movies are left out.** They never get a look, so a movie is not hidden behind a photo that looks
+  like its first picture.
 - **Nothing gets harder to find.** A photo with a date or place is never hidden behind one without.
 
 The scanner does the comparing, because that means opening previews. Everything that changes
@@ -222,7 +224,8 @@ def next_photos(session: Session, leave: Collection[int] = ()) -> list[int]:
     return list(
         session.scalars(
             text("""
-                SELECT p.id FROM photos p WHERE p.id <> ALL(:leave) AND NOT EXISTS (
+                SELECT p.id FROM photos p
+                WHERE p.id <> ALL(:leave) AND p.kind = 'photo' AND NOT EXISTS (
                     SELECT FROM photo_looks l WHERE l.photo_id = p.id AND l.compared_with = :key
                 ) ORDER BY p.id LIMIT :limit
             """),
