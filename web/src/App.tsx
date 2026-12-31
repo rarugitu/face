@@ -16,6 +16,7 @@ import { QuestionsPage } from "./pages/QuestionsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SimilarFacesPage } from "./pages/SimilarFacesPage";
+import { StoragePage } from "./pages/StoragePage";
 import { Layout } from "./parts/Layout";
 import { MayChange } from "./parts/mayChange";
 import { Messages } from "./parts/Messages";
@@ -127,6 +128,16 @@ export function App() {
                     <FolderPage onLoggedOut={logOut} />
                   ) : (
                     <OnlyOwnerPage title={text.folder} />
+                  )
+                }
+              />
+              <Route
+                path="storage"
+                element={
+                  isOwner ? (
+                    <StoragePage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.storage} />
                   )
                 }
               />

@@ -1,0 +1,52 @@
+# Runs only while ../restore.sh restores a backup, which starts the commands in it. Not part of
+# "make deploy".
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restore
+  labels: { app: restore, uses-database: "yes" }
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 21600 # in case the script cannot end it
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001 # "face" in the image
+    runAsGroup: 10001
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: restore
+      image: face # ../restore.sh puts the one of the server here
+      imagePullPolicy: Never
+      command: [sleep, infinity]
+      env:
+        - name: PASSWORD
+          valueFrom:
+            secretKeyRef: { name: database, key: password }
+        - name: FACE_DATABASE_URL
+          value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+        - { name: FACE_STORAGE_DIR, value: /storage }
+        - { name: FACE_UPLOADS_DIR, value: /uploads/nas }
+        - { name: FACE_BACKUPS_DIR, value: /backups/nas }
+      resources:
+        requests: { cpu: 100m, memory: 128Mi }
+        limits: { memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: previews, mountPath: /storage }
+        - { name: uploads, mountPath: /uploads, mountPropagation: HostToContainer }
+        - { name: backups, mountPath: /backups, readOnly: true, mountPropagation: HostToContainer }
+        - { name: memory, mountPath: /tmp }
+  volumes:
+    - name: previews
+      persistentVolumeClaim: { claimName: previews }
+    - name: uploads
+      persistentVolumeClaim: { claimName: uploads }
+    - name: backups
+      persistentVolumeClaim: { claimName: backups }
+    - name: memory
+      emptyDir: { medium: Memory, sizeLimit: 64Mi }

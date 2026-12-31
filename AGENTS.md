@@ -48,6 +48,7 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make backup` | Saves the library to `~/face-backups`, or to `TO=…` |
 | `make restore FILE=…` | Restores a backup, after a question |
 | `make help-scan FACE=…` | Lets this Mac help another computer that runs Face with a long scan. Only for the owner, because someone has to log in. |
+| `make restore-pi PI=…` | Lists the nightly backups on the NAS, and restores one with `FILE=…`, after a question |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
 | `make check-server` | Checks one part. Also `check-web`, `check-prototype`, `check-app` and `check-backup`. |
 | `make check-k3s` | Tries out version 2 on a k3s in Docker. Needs the internet, so it is not part of `make check`. Run it after changes in `deploy/`. GitHub does not run it. |
@@ -66,7 +67,7 @@ cd web && pnpm vitest run src/App.test.tsx
 
 - To change the database: edit `server/src/face/tables.py`, then run `uv run face-update-database --draft 0004 "what changes"` in `server/`, with `FACE_DATABASE_URL` set to a throwaway database. Check the result by hand, and add `tests/samples/0004.sql` with a row for every table. Never edit a migration that is already on `main`.
 - The server tests start their own Postgres in Docker. `make check-server` runs them in four processes, and each has its own. To use another one, set `FACE_TEST_DATABASE_URL`.
-- `make check-backup` uses two copies of the app with names of their own. Never run `make backup` or `make restore` to test something: they work on the owner's library.
+- `make check-backup` uses two copies of the app with names of their own. Never run `make backup`, `make restore` or `make restore-pi` to test something: they work on the owner's library.
 - `make check-app` downloads two test browsers the first time. On Linux they also need system libraries: run `pnpm exec playwright install-deps chromium-headless-shell webkit` in `web/`.
 - On Linux, do not run `make check-app` and `make check-backup` at the same time. Chromium stops loading a page when Docker adds a network.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.

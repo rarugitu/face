@@ -52,6 +52,9 @@ RIGHTS = {
     "POST /api/folder/check": Who.OWNER,
     "POST /api/folder/remove": Who.OWNER,
     "POST /api/folder/forget": Who.OWNER,
+    # Whether there are good backups, and how much space Face takes
+    "GET /api/backup": Who.OWNER,
+    "GET /api/space": Who.OWNER,
     # Photos
     "GET /api/uploads": Who.FAMILY,
     "POST /api/uploads": Who.FAMILY,

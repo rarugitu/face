@@ -293,6 +293,7 @@ test("the other pages fit on a phone", async ({ page }) => {
     ["/people", text.people],
     ["/questions", text.questions],
     ["/folder", text.folder],
+    ["/storage", text.storage],
     ["/search/example", text.searchWithPhoto],
     ["/search?from=2023-07-02&to=2023-07-01", text.search],
   ] as const) {

@@ -48,7 +48,7 @@ on_pi "$k3s kubectl get nodes" >/dev/null || fail "k3s does not answer on $pi"
 
 # These names count for the whole k3s. Whatever else runs there must not have one of them.
 label=app.kubernetes.io/part-of
-for thing in namespace/face storageclass/face-ssd pv/face-photos pv/face-uploads; do
+for thing in namespace/face storageclass/face-ssd pv/face-photos pv/face-uploads pv/face-backups; do
   owner=$(on_pi "$k3s kubectl get $thing --ignore-not-found --output \
     jsonpath='{.kind} {.metadata.labels.app\.kubernetes\.io/part-of}'") \
     || fail "k3s does not say whether there is a $thing"
@@ -65,7 +65,7 @@ folders=$(on_pi "cd /mnt/face/photos/nas && ls -1") \
   || fail "there is no folder /mnt/face/photos/nas on the Pi. $nas_help"
 [ -n "$folders" ] || fail "the Pi connects no folder with photos. $nas_help"
 # shellcheck disable=SC2016 # meant for the shell on the Pi
-on_pi 'for folder in /mnt/face/photos/nas/* /mnt/face/uploads/nas; do
+on_pi 'for folder in /mnt/face/photos/nas/* /mnt/face/uploads/nas /mnt/face/backups/nas; do
   timeout 60 ls "$folder" >/dev/null 2>&1 &
 done; wait' || true
 mounts=$(on_pi "cat /proc/mounts") || fail "the Pi does not say what is connected"
@@ -88,12 +88,14 @@ printf '%s\n' "$folders" | while IFS= read -r folder; do
     *) fail "the Pi does not connect \"$folder\", so it would stay empty. $nas_help" ;;
   esac
 done || exit 1
-case $(connected /mnt/face/uploads/nas) in
-  rw) ;;
-  off) say "The folder for uploads does not answer now. Going on without it" ;;
-  ro) fail "Face cannot save uploads. /mnt/face/uploads/nas is read-only. $nas_help" ;;
-  *) fail "the Pi does not connect /mnt/face/uploads/nas. $nas_help" ;;
-esac
+for folder in uploads backups; do
+  case $(connected "/mnt/face/$folder/nas") in
+    rw) ;;
+    off) say "The folder for $folder does not answer now. Going on without it" ;;
+    ro) fail "Face cannot save $folder. /mnt/face/$folder/nas is read-only. $nas_help" ;;
+    *) fail "the Pi does not connect /mnt/face/$folder/nas. $nas_help" ;;
+  esac
+done
 
 say "Building Face"
 if [ "${NEWEST:-yes}" = yes ]; then # with the newest security updates

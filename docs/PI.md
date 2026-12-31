@@ -13,7 +13,7 @@ How to run Face on a Raspberry Pi 5 with k3s, with the photos on a Synology NAS 
 
 ## 1. Prepare the NAS
 
-`docs/NAS.md` explains it step by step: one user on the NAS for Face, who may read your photo folders and write to `face-uploads`. Come back with the address of the NAS, the names of the folders and the password of that user.
+`docs/NAS.md` explains it step by step: one user on the NAS for Face, who may read your photo folders and write to `face-uploads` and `face-backups`. Come back with the address of the NAS, the names of the folders and the password of that user.
 
 ## 2. Connect the NAS
 
@@ -44,6 +44,7 @@ photos/Family = photo
 photos/Anna = homes/anna/Photos
 
 uploads = face-uploads
+backups = face-backups
 ```
 
 - **Left:** `photos/` and the name that Face shows for this folder. It can hold spaces and letters of any language. **Do not change it later**, because Face would take it for another folder.
@@ -118,7 +119,7 @@ git pull
 make deploy PI=anna@raspberrypi.local
 ```
 
-This also gets the newest security updates for Python, Debian and Postgres, so run it about once a month, even when Face itself has not changed. Face is off for about a minute. It updates the database too, and there is no way back to an older version except a backup.
+This also gets the newest security updates for Python, Debian and Postgres, so run it about once a month, even when Face itself has not changed. Face is off for about a minute. It updates the database too, and there is no way back to an older version except a backup. So make one right before: see "Nightly backups".
 
 Changes to your settings also need `make deploy`.
 
@@ -145,10 +146,54 @@ With many photos, the first scan can take the Pi very long. Your Mac can help: s
 | Uploads | On the NAS, in `face-uploads/uploads` |
 | Names, faces and accounts | In the database, on the SSD of the Pi |
 | Previews | On the SSD of the Pi |
+| Backups of the database | On the NAS, in `face-backups` |
 
-k3s keeps the last two in `/var/lib/rancher/k3s/storage`. They stay there even when someone deletes Face from k3s.
+k3s keeps the database and the previews in `/var/lib/rancher/k3s/storage`. They stay there even when someone deletes Face from k3s.
 
-**There is no backup on the Pi yet.** `make backup` and `make restore` only work with Docker Compose. Nightly backups to the NAS (T33) are still to be built. A library from the Mac cannot be moved here: the Pi starts with a new scan. Until then, do not put work into this library that you cannot lose.
+A library from the Mac cannot be moved here: the Pi starts with a new scan.
+
+## Nightly backups
+
+Every night at 3:30, by the clock of the Pi, Face saves its database in `face-backups` on the NAS: names, answers, faces and accounts. If the Pi was off then, it does that once it is on again.
+
+- **Not in a backup:** your photos and uploads, because they are on the NAS already, and previews, because Face can make them again. **So the NAS needs a backup of its own,** on another disk. If it breaks, the photos and the backups are gone together.
+- **Checked.** Each backup is read again before it gets its name. A name such as `face-nightly-2027-01-31-023000-utc.tar` holds the date and time in UTC.
+- **Old ones are deleted:** Face keeps those of the last 7 days, the last one of each of 4 weeks, and the last one of each of 6 months. It deletes only its own files, and only after a new backup has succeeded. So someone you delete from Face can still be in a backup for about 6 months.
+- **When something is wrong,** Face tells you on every page after you log in as the owner. It does so when the last backup failed, and when there was no good one for 36 hours. The "Storage" page always shows the last good backup, and how much space Face takes.
+
+To make a backup right now, on the Pi:
+
+```sh
+sudo k3s kubectl --namespace face create job --from=cronjob/backup backup-now
+sudo k3s kubectl --namespace face wait job/backup-now --for=condition=complete --timeout=30m
+sudo k3s kubectl --namespace face logs job/backup-now
+sudo k3s kubectl --namespace face delete job backup-now
+```
+
+## Restore a backup
+
+On your Mac, this shows the backups on the NAS:
+
+```sh
+make restore-pi PI=anna@raspberrypi.local
+```
+
+And this restores one of them:
+
+```sh
+make restore-pi PI=anna@raspberrypi.local FILE=face-nightly-2027-01-31-023000-utc.tar
+```
+
+1. Face checks the file. Nothing changes if it is damaged.
+2. If there is a library on the Pi, Face says what it holds and asks. The backup replaces all names, answers and accounts. What people did in Face after the backup is lost.
+3. Face is off while it restores. If something goes wrong, the old library stays as it was.
+4. Everyone has to log in again. The first account has the password from when the backup was made. Looking without a login is off.
+
+**No photo on the NAS is deleted.** Uploads from after the backup are still in the library and are scanned again. Only the owner can delete them, because Face no longer knows who uploaded them. A photo that someone deleted after the backup is listed again, but its file is gone.
+
+**Previews** that are missing are made again from the photos on the NAS. With many photos, that can take hours. Until then, their pictures are empty. Names, answers and faces do not change. If the original is gone too, there will be no preview.
+
+**After the SSD has failed,** set up the new one with the steps 2, 3 and 5 above, but do not create an account. Then restore the latest backup.
 
 ## Memory
 
@@ -158,7 +203,7 @@ k3s keeps the last two in `/var/lib/rancher/k3s/storage`. They stay there even w
 | Scanner | 1344 MiB | A photo with about 100 megapixels |
 | Database | 512 MiB | The whole library |
 
-Together that is 3.96 GB. A larger photo is skipped or refused, and nothing else stops. On a Pi with 16 GB you can allow more. Add this to the `patches` in `mine/kustomization.yaml`:
+Together that is 3.96 GB. For a few minutes each night, the backup takes up to 384 MiB more. A larger photo is skipped or refused, and nothing else stops. On a Pi with 16 GB you can allow more. Add this to the `patches` in `mine/kustomization.yaml`:
 
 ```yaml
   - target: { kind: Deployment, name: scanner }
@@ -170,7 +215,7 @@ Together that is 3.96 GB. A larger photo is skipped or refused, and nothing else
 
 ## Network rules
 
-k3s refuses every connection that Face does not need. The scanner and the database reach nothing outside, and the server only iam. The scanner does not start before it is really cut off. If `make deploy` says that it is not:
+k3s refuses every connection that Face does not need. The scanner, the backup and the database reach nothing outside, and the server only iam. The scanner does not start before it is really cut off. If `make deploy` says that it is not:
 
 - k3s must not run with `--disable-network-policy`.
 - A part of Linux may be missing. `sudo journalctl -u k3s | grep -A 3 "Aborting sync"` on the Pi then shows errors.
@@ -200,4 +245,5 @@ On the Pi:
 sudo k3s kubectl --namespace face get pods
 sudo k3s kubectl --namespace face logs deployment/server
 sudo k3s kubectl --namespace face logs deployment/scanner
+sudo k3s kubectl --namespace face logs --selector app=backup
 ```

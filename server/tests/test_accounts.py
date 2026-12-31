@@ -90,6 +90,8 @@ def test_what_needs_the_owner():
         "POST /api/folder/check",
         "POST /api/folder/remove",
         "POST /api/folder/forget",
+        "GET /api/backup",
+        "GET /api/space",
         "DELETE /api/people/{person_id}",
         "GET /api/helpers",
         "POST /api/helpers",

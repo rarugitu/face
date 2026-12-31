@@ -2,6 +2,7 @@ import errno
 import hashlib
 import io
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -24,7 +25,7 @@ from face.app import create_app
 from face.database import wait_for_other_changes
 from face.folders import PhotoFolders
 from face.recognition import FoundFace
-from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
+from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
 from face.settings import Settings
 from face.storage import Storage
 
@@ -271,6 +272,56 @@ def test_a_lost_preview_is_made_again(library: Library):
     library.scan_all()
     assert library.count("faces") == 1
     assert library.previews_fit()
+
+
+def test_lost_previews_come_back_without_a_new_scan(
+    library: Library, recognizer: FakeRecognizer, tmp_path: Path
+):
+    """R7: nightly backups do not hold previews. Names, answers and faces stay (P5)."""
+    library.add("one.png", picture(WHITE))
+    library.add("copy.png", picture(WHITE))
+    library.check()
+    library.upload(picture(WHITE, 1))
+    library.scan_all()
+    library.run("INSERT INTO people (name) VALUES ('Anna')")
+    library.run(
+        "INSERT INTO answers (face_id, person_id, answer) SELECT f.id, p.id, 'yes'"
+        " FROM faces f, people p"
+    )
+    tables = ("photos", "photo_files", "faces", "face_vectors", "people", "answers")
+    before = {name: library.ask(f"SELECT * FROM {name} ORDER BY 1") for name in tables}
+    look_through_previews(library.engine, library.storage)
+    assert {job[0] for job in library.jobs().values()} == {"done"}, "nothing was missing"  # type: ignore[index]
+
+    shutil.rmtree(library.storage.previews)
+    recognizer.seen = tmp_path / "seen"
+    look_through_previews(library.engine, library.storage)
+    assert {job[0] for job in library.jobs().values()} == {"waiting"}  # type: ignore[index]
+    (library.root / "copy.png").unlink()  # as if it was in a folder that is off now
+    library.scan_all()
+    assert library.previews_fit()
+    assert not recognizer.seen.exists(), "faces were looked for again"
+    assert {name: library.ask(f"SELECT * FROM {name} ORDER BY 1") for name in tables} == before
+
+
+def test_an_upload_without_its_file_does_not_wait_for_ever(library: Library):
+    library.upload(picture(RED))
+    library.scan_all()
+    shutil.rmtree(library.storage.previews)
+    shutil.rmtree(library.storage.uploads)
+    look_through_previews(library.engine, library.storage)
+    assert [job[0] for job in library.jobs().values()] == ["done"]  # type: ignore[index]
+    assert library.count("photos") == 1
+
+
+def test_the_space_for_previews_is_added_up(library: Library):
+    """R8"""
+    library.add("one.png", picture(RED))
+    library.check()
+    library.scan_all()
+    look_through_previews(library.engine, library.storage)
+    [preview] = [file for file in library.storage.previews.rglob("*") if file.is_file()]
+    assert library.ask("SELECT size FROM preview_space") == [(preview.stat().st_size,)]
 
 
 # A5: photos that cannot be scanned
@@ -591,7 +642,7 @@ def test_previews_without_a_photo_are_removed(library: Library):
     left = library.storage.preview(b"x" * 32)
     left.parent.mkdir(exist_ok=True)
     left.write_bytes(b"left behind")
-    remove_leftovers(library.engine, library.storage)
+    look_through_previews(library.engine, library.storage)
     assert not left.exists()
     assert library.previews_fit()
 

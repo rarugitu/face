@@ -1,0 +1,92 @@
+# Saves the database on the NAS every night. Only this job gets the folder with the backups, and
+# ../restore/pod.yaml while somebody restores one. So whoever takes over the server or the scanner
+# can neither read nor delete them.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: face-backups # counts for the whole k3s, see ../deploy.sh
+  labels: { app.kubernetes.io/part-of: face }
+spec:
+  storageClassName: ""
+  claimRef: { namespace: face, name: backups } # nobody else gets it
+  accessModes: [ReadWriteMany]
+  capacity:
+    storage: 1Ti # only a formality
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /mnt/face/backups # around "nas", which the Pi connects. See storage.yaml.
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backups
+spec:
+  storageClassName: ""
+  volumeName: face-backups
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 1Ti
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  # By the clock of the Pi, because there is no "timeZone" here. At this time no clock change makes
+  # the hour happen twice or not at all.
+  schedule: "30 3 * * *"
+  # If the Pi was off then, it catches up when it is on again. After 20 hours it waits for the next
+  # night instead.
+  startingDeadlineSeconds: 72000
+  concurrencyPolicy: Forbid
+  suspend: false # written down, so that "make deploy" ends a break that a failed restore has left
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    metadata:
+      labels: { app: backup }
+    spec:
+      backoffLimit: 2 # tries again twice
+      activeDeadlineSeconds: 14400
+      template:
+        metadata:
+          labels: { app: backup, uses-database: "yes" }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001 # "face" in the image
+            runAsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: face # ../deploy.sh says which one, and copies it to the Pi
+              imagePullPolicy: Never
+              # After a power cut, the database and the NAS may need a while.
+              command: [face-nightly-backup, --wait=600]
+              env:
+                - name: PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: database, key: password }
+                # As a number, see server.yaml
+                - name: FACE_DATABASE_URL
+                  value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+                - { name: FACE_BACKUPS_DIR, value: /backups/nas }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 384Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: backups, mountPath: /backups, mountPropagation: HostToContainer }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: backups
+              persistentVolumeClaim: { claimName: backups }
+            - name: tmp
+              emptyDir: { sizeLimit: 2Gi } # on the SSD, for one table at a time

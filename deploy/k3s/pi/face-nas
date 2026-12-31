@@ -56,8 +56,9 @@ user = face
 photos/Family = photo
 photos/Anna = homes/anna/Photos
 
-# Where Face saves what people upload
+# Where Face saves what people upload, and its nightly backups
 uploads = face-uploads
+backups = face-backups
 EXAMPLE
   echo "Fill in your folders, and run this again: sudo nano $settings"
   exit 0
@@ -142,7 +143,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
 done <"$settings"
 grep -q "^$top/photos/" "$work/places" || fail "there is no folder with photos in $settings"
-grep -qx "$top/uploads/nas" "$work/places" || fail "there is no folder for uploads in $settings"
+for folder in uploads backups; do
+  grep -qx "$top/$folder/nas" "$work/places" || fail "there is no folder for $folder in $settings"
+done
 
 # In a file that only root can read, and never in a command, where others could see it.
 again=no
@@ -181,7 +184,7 @@ for old in "$units"/mnt-face-*.mount; do
 done
 
 # Only root may write to these. Otherwise uploads could end up on the Pi while the NAS is off.
-(umask 022 && mkdir -p "$top/photos/nas" "$top/uploads")
+(umask 022 && mkdir -p "$top/photos/nas" "$top/uploads" "$top/backups")
 install -m 644 "$work"/units/* "$units/"
 systemctl daemon-reload
 

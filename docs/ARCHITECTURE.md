@@ -68,7 +68,9 @@ deploy/
     address/     puts the address of the website wherever it is needed
     example/     the settings of one home. The real ones are in `mine/`, which Git ignores.
     pi/          the program that connects the folders of the NAS on the Pi
+    restore/     the pod that restores a nightly backup
     deploy.sh    builds, copies and starts it, for "make deploy"
+    restore.sh   restores a nightly backup on the Pi, for "make restore-pi"
     test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
 prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
@@ -104,6 +106,8 @@ The details are in `server/src/face/tables.py`.
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
 | `leases` | A waiting file that a helper works on: a random key, when it ends, and the file as it was | Ends after 3 minutes, unless the helper says that it is still there. |
 | `places` | Town, country code, coordinates, number of people, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
+| `nightly_backup` | When the last nightly backup was tried, why it failed, and when the last good one was made | One row at most. See "Nightly backups". |
+| `preview_space` | The size of all previews, and when that was counted | One row at most. |
 
 **Rules**
 
@@ -134,6 +138,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. It is given back at once when the work ends, because Postgres notices a closed connection only a moment later. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
 - **Previews.** A preview gets its final name just before that transaction ends, so every photo has one. Previews are deleted under the same lock, and only when no photo needs them.
 - **Tidying up.** When it starts, and every 10 minutes, the scanner finishes deletions, and deletes previews without a photo, what a killed backup or restore has left, and files in `incoming/` that are older than a day. What cannot be deleted is tried again the next time.
+- **Lost previews.** When it tidies up, the scanner also looks for photos without a preview, for example after restoring a nightly backup. It puts all their files back on the waiting list, because one of them may be in a folder that is off. For a photo that is in the library already, only the preview is made: nobody looks for faces again, so faces, names and answers stay as they are (`P5`). An upload whose file is gone is left alone, or it would wait for ever. A helper does the whole work for such a photo, but only its preview is used.
 - **Stopping.** Reading and finding faces happen in one separate thread, always the same one, because the models must not be shared between threads. When asked to stop, the scanner abandons that work. If one photo takes more than 10 minutes, the scanner ends, and Docker starts it again.
 
 **Progress and previews**
@@ -642,7 +647,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 
 ## Backup
 
-`backup.py` makes, checks and restores backups (`R3`, `R4`). It is the program `face-backup` in the app's image, and works only with the standard input and output. `deploy/backup.sh` adds what needs the computer: the file, the question, and stopping and starting the app. The nightly backups of version 2 can use the same program.
+`backup.py` makes, checks and restores backups (`R3`, `R4`). It is the program `face-backup` in the app's image, and works only with the standard input and output. `deploy/backup.sh` adds what needs the computer: the file, the question, and stopping and starting the app. The nightly backups of version 2 use the same code, see "Nightly backups".
 
 **The file** is a tar file:
 
@@ -678,6 +683,30 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 - If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it tidies up. Uploads that a restore had already moved before it failed stay in the volume, unused. They are not deleted automatically, because a lost database would then also cost the uploads. Restoring the same backup again uses them.
 
 A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and restoring it 17 seconds.
+
+## Nightly backups
+
+On the Pi, `nightly.py` saves the database on the NAS every night (`R7`). It is the program `face-nightly-backup` in the app's image. The CronJob in `deploy/k3s/base/backup.yaml` starts it.
+
+- **The file** is the same as above, with `only_database` in `about.json`, and without uploads and previews. The first are on the NAS already, and the second take up to 6 GB and can be made again. An older version of Face would take such a file for a library that has lost its photos, but it refuses the newer database before that. Writing it needs no other image: `pg_dump` would have to fit the version of Postgres, and nothing could check its file without restoring it.
+- **Only that job sees the folder,** and the pod that restores. Someone who takes over the server or the scanner cannot read or delete backups. So the job writes the result into the database, and the website reads it there.
+- **Written safely.** The file ends in `.part` until it is complete, saved on the NAS, read again and checked. Between writing and reading, Linux is asked to forget what it holds in memory, so that the NAS has to send it. No file is ever replaced.
+- **Never on the Pi.** The job opens the folder once and makes sure that it is on another disk than the folder around it. After that it uses only the open folder, not its path. If the NAS goes away, the folder does too.
+- **Any network share will do.** Nothing here needs links, rights, exact times, or names that differ only in capital letters.
+- **Which ones stay** is decided from the names alone: all of the 7 newest days that have a backup, and the newest of each of the 4 newest weeks and 6 newest months. After a long break, the old ones therefore stay. The new one always stays, even if the clock was wrong. Files with any other name are never touched, except unfinished ones of our own.
+- **Warnings.** The website warns the owner when the last try failed, and when the last good backup is older than 36 hours. The second one also covers a job that never ran or did not reach the database. `FACE_NIGHTLY_BACKUPS` says that there should be backups at all, so Docker Compose never warns.
+- **The time** is that of the Pi, because k3s uses its clock when the job names no time zone. After a night that was missed, k3s starts the job up to 20 hours later. A lock in the database keeps two backups apart, also one by hand.
+
+With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbox on a MacBook, making it took 5 seconds and 136 MB of memory, and restoring it 2 seconds.
+
+**Restoring one** with `deploy/k3s/restore.sh`:
+
+- It starts a pod with the image of the server, checks the file, asks, pauses the nightly backups, stops the server and the scanner, and runs `face-backup restore` in the pod. Whatever happens, it removes the pod and starts Face again. If the computer that runs it is turned off halfway, `make deploy` starts Face again.
+- **Uploads are never deleted by it.** Those that the restored library does not know are added to it, and scanned as if they were new. They keep the names they came with if the old database still knows them. If a later upload has the path of one that the backup knows, it gets the next free number.
+- What people had deleted before the restore stays deleted, if the file was still waiting for that.
+- Missing previews come back as described under "Scanning". Previews that are still there are kept.
+
+**Space** (`R8`). The sizes of photos and uploads are in `photo_files`, and Postgres knows its own size. The scanner looks at all previews every 10 minutes anyway, and adds up their sizes then. So the "Storage" page never looks into a folder.
 
 ## Security
 
@@ -741,14 +770,14 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 
 **The NAS** (`D6`)
 
-- The Pi connects each folder with photos as `/mnt/face/photos/nas/<name>`, and the one for uploads as `/mnt/face/uploads/nas`. The pods get the folders around them, with `HostToContainer`, so they see it when the NAS comes or goes, or when the owner adds a folder. A volume for each would keep a pod from starting while the NAS is off, and every new folder would need a new start.
+- The Pi connects each folder with photos as `/mnt/face/photos/nas/<name>`, the one for uploads as `/mnt/face/uploads/nas`, and the one for backups as `/mnt/face/backups/nas`. The pods get the folders around them, with `HostToContainer`, so they see it when the NAS comes or goes, or when the owner adds a folder. A volume for each would keep a pod from starting while the NAS is off, and every new folder would need a new start.
 - **SMB, not NFS,** because NFS knows only the address of a computer. With SMB, the Pi logs in as a user of its own, who has rights only where the owner gives them.
 - `pi/face-nas` makes the units for systemd from the list in `/etc/face/nas-folders`, and explains every option it uses. To let Face write to a further folder, add its name next to `uploads` there.
 - `readOnly` of such a volume counts for the folder itself, but not for what is connected in it. So the photos are read-only because the Pi connects them with `ro`, and because the NAS allows nothing else. `deploy.sh` refuses to go on without `ro`.
 - systemd connects a folder when somebody looks into it. After 5 quick failures it would give up for good, so `face-nas` turns that off with `StartLimitIntervalSec=0`.
 - A NAS that has just gone keeps the scanner waiting for about half a minute. k3s starts it again only after 15 to 18 minutes without a sign of life.
 
-**Next to other things.** Everything is in the namespace `face`, except the StorageClass `face-ssd` and the volumes `face-photos` and `face-uploads`. These have the label `app.kubernetes.io/part-of: face`. `deploy.sh` stops if k3s has something with one of these names but without the label. It removes old images only if their names look exactly like those it makes.
+**Next to other things.** Everything is in the namespace `face`, except the StorageClass `face-ssd` and the volumes `face-photos`, `face-uploads` and `face-backups`. These have the label `app.kubernetes.io/part-of: face`. `deploy.sh` stops if k3s has something with one of these names but without the label. It removes old images only if their names look exactly like those it makes.
 
 **Rights.** The namespace enforces the level `restricted`: no root, no way to more rights, and only the usual calls to Linux. All files are read-only except the volumes and `/tmp`, and there is no key to k3s in any pod.
 
@@ -757,7 +786,7 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 | From | To |
 |---|---|
 | Traefik | the server |
-| the server and the scanner | the database |
+| the server, the scanner, the backup and what restores one | the database |
 | the server | iam, and the name server of k3s to find it |
 
 - Pods get the address of the database from k3s as a number (`DATABASE_SERVICE_HOST`). So the scanner needs no name server. Through one, someone who controls the scanner could send out data, hidden in the names it asks for.

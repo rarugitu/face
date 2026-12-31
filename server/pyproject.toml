@@ -21,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 face-backup = "face.backup:main"
+face-nightly-backup = "face.nightly:main"
 face-server = "face.app:main"
 face-scan-helper = "face.scan_helper:main"
 face-scanner = "face.scanner:main"

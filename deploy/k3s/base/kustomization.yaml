@@ -9,6 +9,7 @@ resources:
   - database.yaml
   - server.yaml
   - scanner.yaml
+  - backup.yaml
   - website.yaml
   - network.yaml
 configMapGenerator:
@@ -20,3 +21,4 @@ configMapGenerator:
       - FACE_PHOTO_FOLDERS_DIR=/photos/nas # each folder in it
       - FACE_UPLOADS_DIR=/uploads/nas
       - FACE_STORAGE_DIR=/storage
+      - FACE_NIGHTLY_BACKUPS=yes
