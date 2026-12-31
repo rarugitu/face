@@ -20,6 +20,7 @@ from PIL import ExifTags, Image
 from face import photos, reach
 from face.photos import TURNS
 from face.scan import is_off
+from face.times import same_time
 
 PART = 1024**2  # bytes to read and send at once
 
@@ -48,7 +49,7 @@ class Unavailable(Exception):  # noqa: N818  # normal when a disk or NAS is off
 class StoredFile:
     """A file as the scan saw it."""
 
-    root: Path | None  # empty when no folder is connected
+    root: Path | None  # empty when its folder is not connected any more
     can_be_off: bool  # because it is on a disk or NAS of its own
     path: str
     name: str  # what people see. The file of an upload is called something else.
@@ -110,7 +111,7 @@ def open_one(stored: StoredFile, content_hash: bytes) -> Original:
     try:
         found = os.fstat(file.fileno())
         same = found.st_size == stored.size
-        if same and found.st_mtime_ns != stored.modified_ns:
+        if same and not same_time(found.st_mtime_ns, stored.modified_ns):
             # Copying a library to another computer can change the times but not the photos.
             same = hashlib.file_digest(file, "sha256").digest() == content_hash
             file.seek(0)

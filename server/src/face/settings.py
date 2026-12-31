@@ -1,8 +1,9 @@
 """All settings come from environment variables that start with FACE_."""
 
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     database_url: SecretStr  # secret because it contains the password
     web_dir: Path | None = None  # the built web interface
     photos_dir: Path | None = None  # the connected folder, which is only ever read
+    # Instead of that one: every folder in this one is connected as a photo folder of its own.
+    photo_folders_dir: Path | None = None
     storage_dir: Path | None = None  # for uploads and previews, which the app may change
     uploads_dir: Path | None = None  # for uploads, when they are on another disk, such as a NAS
     # How often to look for new photos in the connected folder without being asked. 0 means never.
@@ -33,3 +36,9 @@ class Settings(BaseSettings):
     @classmethod
     def without_slash(cls, address: str | None) -> str | None:
         return address.rstrip("/") if address else None
+
+    @model_validator(mode="after")
+    def one_or_several_folders(self) -> Self:
+        if self.photos_dir and self.photo_folders_dir:
+            raise ValueError("only one of FACE_PHOTOS_DIR and FACE_PHOTO_FOLDERS_DIR can be set")
+        return self

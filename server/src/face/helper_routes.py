@@ -21,6 +21,7 @@ from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from face.folders import find_folders
 from face.helpers import LEASE, MOST_BYTES, Gone, Helpers, Lent, Refused, close
 from face.ids import Id
 from face.login import CurrentLogin, count_attempt, forget_failures, hash_token, helper_token
@@ -113,7 +114,8 @@ async def read_result(request: Request) -> bytes:
 
 def helper_routes(engine: Engine, settings: Settings, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api")
-    helpers = Helpers(engine, storage, settings.photos_dir) if storage else None
+    folders = find_folders(settings)
+    helpers = Helpers(engine, storage, folders) if storage else None
     # Threads of their own. If a NAS stops answering, or many results arrive at once, there are
     # still threads for the website.
     for_files = anyio.CapacityLimiter(8)
@@ -127,7 +129,7 @@ def helper_routes(engine: Engine, settings: Settings, storage: Storage | None) -
 
     def how_far() -> Left:
         with Session(engine) as session:
-            now = progress(session, connected=settings.photos_dir is not None)
+            now = progress(session, folders)
         return Left(
             **now.model_dump(include=set(Left.model_fields)),
             folder_off=lending().is_waiting_for_folder(),

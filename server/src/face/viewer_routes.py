@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, aliased
 
 from face import originals, photo_worker
 from face.apart import PersonLeft, ask
+from face.folders import UPLOADS, find_folders, shown_path
 from face.originals import Original, OriginalProblem, StoredFile, Unavailable
 from face.photos import SkippedPhoto, SkipReason
 from face.search_routes import LARGEST_ID
@@ -55,7 +56,9 @@ class PlaceDetails(BaseModel):
 
 class FileDetails(BaseModel):
     name: str  # of an upload, the one it came with
-    folder: str | None  # inside the connected folder, empty at its top. None for uploads.
+    # Inside the connected folder, empty at its top. With several, it starts with the name of the
+    # one it is in. None for uploads.
+    folder: str | None
     missing: bool  # since the last check of the folder
 
 
@@ -108,7 +111,7 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
         return None
     photo = row.Photo
     files = session.execute(
-        select(PhotoFile.path, UploadedFile.name, PhotoFile.missing_since, Source.kind)
+        select(shown_path(), UploadedFile.name, PhotoFile.missing_since, Source.kind)
         .join(Source, Source.id == PhotoFile.source_id)
         .outerjoin(UploadedFile)
         .where(PhotoFile.photo_id == photo_id)
@@ -168,10 +171,8 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
     # Converting a large photo takes hundreds of megabytes. Those who wait hold no thread, so the
     # rest of the website stays responsive.
     one_at_a_time = asyncio.Lock()
-    roots = {
-        SourceKind.FOLDER: settings.photos_dir,
-        SourceKind.UPLOADS: storage.uploads if storage else None,
-    }
+    folders = find_folders(settings)
+    uploads = {UPLOADS: storage.uploads} if storage else {}
     can_be_off = {
         SourceKind.FOLDER: True,
         SourceKind.UPLOADS: storage is not None and storage.apart,
@@ -191,19 +192,20 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             rows = session.execute(
                 select(
                     *(PhotoFile.path, UploadedFile.name),
-                    *(PhotoFile.size, PhotoFile.modified_ns, Source.kind),
+                    *(PhotoFile.size, PhotoFile.modified_ns, Source.kind, Source.name),
                 )
                 .join(Source, Source.id == PhotoFile.source_id)
                 .outerjoin(UploadedFile)
                 .where(PhotoFile.photo_id == photo_id)
                 .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
             ).all()
+        roots = {**uploads, **folders.now()}
         files = [
             StoredFile(
-                *(roots[kind], can_be_off[kind], path),
+                *(roots.get(source), can_be_off[kind], path),
                 *(name or PurePosixPath(path).name, size, modified_ns),
             )
-            for path, name, size, modified_ns, kind in rows
+            for path, name, size, modified_ns, kind, source in rows
         ]
         return originals.open_original(files, content_hash)
 

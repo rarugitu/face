@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from face import folder, recognition, scan, scanner
 from face.app import create_app
 from face.database import wait_for_other_changes
+from face.folders import PhotoFolders
 from face.recognition import FoundFace
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
@@ -60,7 +61,7 @@ class Library:
     def scanner(self, keep_going: Callable[[], None] = lambda: None) -> PhotoScanner:
         models = self.settings.models_dir
         assert models
-        return PhotoScanner(self.engine, self.storage, models, self.root, keep_going)
+        return PhotoScanner(self.engine, self.storage, models, PhotoFolders(self.root), keep_going)
 
     def add(self, name: str, data: bytes) -> None:
         path = self.root / name
@@ -810,6 +811,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "per_minute": None,
         "checking": False,
         "problem": None,
+        "problem_folders": [],
         "photos": 0,
         "faces": 0,
     }

@@ -22,9 +22,11 @@ from face.app import create_app
 from face.backup import Refused
 from face.database import wait_for_other_changes
 from face.folder import list_files
+from face.folders import PhotoFolders
 from face.scan import PhotoScanner
 from face.settings import Settings
 from face.storage import Storage
+from face.times import same_time
 from face.uploads import finish_deletions
 
 
@@ -171,6 +173,39 @@ def test_uploads_are_ordinary_files_on_the_nas(owner: TestClient, nas: Nas):
     assert owner.delete(f"/api/uploads/{answer.json()['id']}").status_code == 204
     assert nas.files(nas.nas) == []
     assert list(nas.storage.uploads.iterdir()) == [], "nor empty folders"
+
+
+@pytest.mark.parametrize("code", [errno.EOPNOTSUPP, errno.EACCES, errno.EPERM])
+def test_a_nas_that_refuses_links_still_overwrites_nothing(
+    owner: TestClient, nas: Nas, monkeypatch: pytest.MonkeyPatch, code: int
+):
+    def refuse(*_: object, **_more: object) -> None:
+        raise OSError(code, "no links")
+
+    monkeypatch.setattr(os, "link", refuse)
+    month = nas.nas / "uploads" / f"{datetime.now():%Y/%m}"
+    month.mkdir(parents=True)
+    (month / "beach.png").write_bytes(b"not one of ours")
+    assert upload(owner, picture()).status_code == 201
+    assert (month / "beach.png").read_bytes() == b"not one of ours"
+    assert (month / "beach-2.png").read_bytes() == picture()
+    assert len(nas.files(nas.nas)) == 2
+
+
+def test_the_time_of_an_upload_is_one_that_a_nas_does_not_round(owner: TestClient, nas: Nas):
+    upload(owner, picture())
+    [name] = nas.files(nas.nas)
+    changed = (nas.nas / name).stat().st_mtime_ns
+    assert changed % 10**9 == 0
+    assert nas.ask("SELECT modified_ns FROM photo_files") == changed
+
+
+def test_times_that_a_nas_rounds_are_no_change():
+    """SMB counts in steps of 100 nanoseconds."""
+    exact = 1_700_000_000_123_456_789
+    assert same_time(exact, exact // 100 * 100)
+    assert not same_time(exact, exact + 100)
+    assert not same_time(exact, exact - 100)
 
 
 def test_nothing_is_uploaded_while_the_nas_is_off(owner: TestClient, nas: Nas):
@@ -352,10 +387,10 @@ def test_no_backup_without_the_uploads(owner: TestClient, nas: Nas):
 def test_uploads_wait_until_the_nas_is_back(owner: TestClient, nas: Nas, tmp_path: Path):
     upload(owner, picture())
     nas.turn_off()
-    photos = PhotoScanner(nas.engine, nas.storage, tmp_path, None, lambda: None)
+    photos = PhotoScanner(nas.engine, nas.storage, tmp_path, PhotoFolders(), lambda: None)
     photos.recognizer = object()  # pyright: ignore[reportAttributeAccessIssue]  # never used
     photos.scan_next()
-    assert photos.later.kinds, "the whole disk is left alone for a while"
+    assert photos.later.sources, "the whole disk is left alone for a while"
     with Session(nas.engine) as session:
         row = session.execute(text("SELECT state, attempts FROM scan_jobs")).one()
     assert tuple(row) == ("waiting", 0)

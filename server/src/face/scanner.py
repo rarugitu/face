@@ -1,4 +1,4 @@
-"""The scanner: checks the connected folder regularly, and scans waiting photos one by one."""
+"""The scanner: checks the connected folders regularly, and scans waiting photos one by one."""
 
 import argparse
 import logging
@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from face import database, folder, logs, matching
 from face.backup import forget_interrupted
+from face.folders import find_folders
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
 from face.storage import Storage, find_storage
@@ -35,7 +36,8 @@ MAX_HEARTBEAT_AGE = 30
 def run(settings: Settings, stop: threading.Event) -> None:
     engine = database.connect(settings)
     was_reachable: bool | None = None
-    connected = False
+    connected: set[str] | None = None  # not known before the first round
+    folders = find_folders(settings)
     tidy_at = 0.0
     seconds_between_checks = settings.check_folder_minutes * 60 or math.inf
     check_at = time.monotonic() + seconds_between_checks
@@ -49,7 +51,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
     storage = find_storage(settings)
     photos = None
     if storage and settings.models_dir:
-        photos = PhotoScanner(engine, storage, settings.models_dir, settings.photos_dir, keep_going)
+        photos = PhotoScanner(engine, storage, settings.models_dir, folders, keep_going)
     else:
         log.warning("Cannot scan photos: FACE_STORAGE_DIR or FACE_MODELS_DIR is not set")
 
@@ -60,18 +62,20 @@ def run(settings: Settings, stop: threading.Event) -> None:
             was_reachable = reachable
         HEARTBEAT.touch()
         busy = False
-        doing = "Checking the photo folder"
+        doing = "Checking the photo folders"
         try:
             # After every photo, so that a request does not wait for the end of a long scan.
-            if reachable and settings.photos_dir:
-                if not connected:
-                    folder.connect(engine)
-                    connected = True
+            now = folders.now()
+            if reachable and now:
+                for name in now.keys() - (connected or set()):
+                    folder.connect(engine, name)
+                if connected is not None and (back := now.keys() - connected):
+                    folder.look_again(engine, back)
+                connected = set(now)
                 if time.monotonic() >= check_at:
-                    folder.look_again(engine)
+                    folder.look_again(engine, now)
                     check_at = time.monotonic() + seconds_between_checks
-                checked = folder.check_if_requested(engine, settings.photos_dir, keep_going)
-                if checked and photos:
+                if folder.check_all_requested(engine, now, keep_going) and photos:
                     photos.folder_was_checked()
             doing = "Scanning"
             if reachable and photos and storage:

@@ -1,36 +1,55 @@
-"""The connected folder: notices new, changed, moved and missing files. Never writes to it.
+"""A connected folder: notices new, changed, moved and missing files. Never writes to it.
 
 A check only looks at names, sizes and times. It reads a file only when that can show that it is a
-photo we already know. When in doubt it changes nothing: a photo is never removed here.
+photo we already know. When in doubt it changes nothing: a photo is never removed here, except by
+`forget`, when the owner asks for it.
+
+`folders.py` says which folders there are. Each is checked for itself.
 """
 
 import hashlib
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from sqlalchemy import Engine, delete, func, select, update
+from sqlalchemy import Engine, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from face.library import OTHER, Found, save_file
+from face import reach
+from face.database import wait_for_other_changes
+from face.folders import FOLDER, PhotoFolders
+from face.library import (
+    OTHER,
+    Found,
+    delete_needless_previews,
+    is_gone,
+    remove_gone_photos,
+    save_files,
+)
 from face.photos import sort_names
+from face.storage import Storage
 from face.tables import FolderProblem, Photo, PhotoFile, Source, SourceKind
+from face.times import same_time
 
 log = logging.getLogger("face.folder")
 
-FOLDER = "photos"  # the name of the source. Version 1 has one connected folder.
 # What a Synology NAS keeps for itself: small copies of the photos, deleted files, and old versions.
 FOLDERS_OF_THE_NAS = {"@eaDir", "#recycle", "#snapshot", "@tmp", "@sharebin"}
 CHECK_LOCK = 7_301  # any fixed number: only one check runs at a time
+AT_ONCE = 1000  # rows. More would be too many for one question to the database.
 
 
 class Unavailable(Exception):  # noqa: N818  # normal when a disk or NAS is off
     def __init__(self, problem: FolderProblem) -> None:
         super().__init__(problem.value)
         self.problem = problem
+
+
+class Connected(Exception):  # noqa: N818  # not an error
+    """The folder is still there, so the library does not forget it."""
 
 
 @dataclass
@@ -55,9 +74,9 @@ def list_files(root: Path, keep_going: Callable[[], None] = lambda: None) -> Lis
             folder, place = waiting.pop()
             try:
                 with os.scandir(folder) as entries:
-                    list_folder(list(entries), place, listing, waiting)
-            except OSError:
-                if folder == root:
+                    list_folder(root, list(entries), place, listing, waiting)
+            except OSError as error:
+                if folder == root or is_cut_off(error, root):
                     raise
                 listing.unreadable.add(str(place))
         after = root.stat()
@@ -68,7 +87,16 @@ def list_files(root: Path, keep_going: Callable[[], None] = lambda: None) -> Lis
     return listing
 
 
+def is_cut_off(error: OSError, root: Path) -> bool:
+    """Whether the whole folder is gone, and not only one thing in it. Trying each of the others
+    could then take hours."""
+    if isinstance(error, PermissionError | FileNotFoundError | NotADirectoryError):
+        return False
+    return not reach.answers(root)
+
+
 def list_folder(
+    root: Path,
     entries: list[os.DirEntry[str]],
     place: PurePosixPath,
     listing: Listing,
@@ -92,7 +120,9 @@ def list_folder(
                 details = files[name].stat(follow_symlinks=False)
             except FileNotFoundError:
                 continue  # removed a moment ago
-            except OSError:
+            except OSError as error:
+                if is_cut_off(error, root):
+                    raise
                 listing.unreadable.add(path)
                 continue
             # A name that is not proper text cannot be stored, so its file cannot be found again.
@@ -113,34 +143,53 @@ def hash_file(path: Path) -> bytes | None:
         return None
 
 
-def connect(engine: Engine) -> None:
+def connect(engine: Engine, name: str = FOLDER) -> None:
     """Notes that a folder is connected, and asks for the first check."""
     with Session(engine) as session, session.begin():
         session.execute(
             insert(Source)
-            .values(kind=SourceKind.FOLDER, name=FOLDER, check_requested_at=func.now())
+            .values(kind=SourceKind.FOLDER, name=name, check_requested_at=func.now())
             .on_conflict_do_nothing(index_elements=[Source.name])
         )
 
 
-def request_check(session: Session) -> bool:
+def request_check(session: Session, names: Iterable[str] = (FOLDER,)) -> bool:
     changed = session.execute(
         update(Source)
-        .where(Source.name == FOLDER)
+        .where(Source.name.in_(names), Source.kind == SourceKind.FOLDER)
         .values(check_requested_at=func.clock_timestamp())
         .returning(Source.id)
     )
     return changed.first() is not None
 
 
-def look_again(engine: Engine) -> None:
+def look_again(engine: Engine, names: Iterable[str]) -> None:
     """New photos appear without anyone asking for them (A11)."""
     with Session(engine) as session, session.begin():
-        request_check(session)
+        request_check(session, names)
+
+
+def is_checking(session: Session, names: Iterable[str]) -> bool:
+    asked = select(Source.id).where(Source.name.in_(names), Source.check_requested_at.is_not(None))
+    return session.scalar(select(asked.exists())) or False
+
+
+def check_all_requested(
+    engine: Engine, folders: Mapping[str, Path], keep_going: Callable[[], None] = lambda: None
+) -> bool:
+    """Checks one folder after the other. One that is off does not keep the others from it."""
+    with Session(engine) as session:
+        if is_checking(session, folders):
+            reach.wake(folders.values())
+    checked = [check_if_requested(engine, root, keep_going, name) for name, root in folders.items()]
+    return any(checked)
 
 
 def check_if_requested(
-    engine: Engine, root: Path, keep_going: Callable[[], None] = lambda: None
+    engine: Engine,
+    root: Path,
+    keep_going: Callable[[], None] = lambda: None,
+    name: str = FOLDER,
 ) -> bool:
     """Does the check that someone asked for. An interrupted check is done again later."""
     with engine.connect() as connection:
@@ -152,13 +201,15 @@ def check_if_requested(
             with Session(engine) as session:
                 source = session.scalar(
                     select(Source).where(
-                        Source.name == FOLDER, Source.check_requested_at.is_not(None)
+                        Source.name == name, Source.check_requested_at.is_not(None)
                     )
                 )
             if source is None:
                 return False
             try:
-                check(engine, source.id, root, keep_going)
+                # One of several was connected on purpose, so it should hold something. The only
+                # one of a computer can be new and still empty.
+                check(engine, source.id, root, keep_going, may_be_empty=name == FOLDER)
                 result = {"problem": None, "checked_at": func.now()}
             except Unavailable as error:
                 log.warning("Photo folder not checked: %s", error)
@@ -181,18 +232,32 @@ def check_if_requested(
 
 
 def check(
-    engine: Engine, source_id: int, root: Path, keep_going: Callable[[], None] = lambda: None
+    engine: Engine,
+    source_id: int,
+    root: Path,
+    keep_going: Callable[[], None] = lambda: None,
+    may_be_empty: bool = True,
 ) -> None:
-    listing = list_files(root, keep_going)
+    if not reach.answers(root, reach.LONG_PATIENCE, keep_going):
+        raise Unavailable(FolderProblem.UNAVAILABLE)
+    listing = look_through(root, keep_going)
     with Session(engine) as session:
+        # Not as objects, which would take several times the memory with very many files.
         known = {
-            file.path: file
-            for file in session.scalars(select(PhotoFile).where(PhotoFile.source_id == source_id))
+            row.path: row
+            for row in session.execute(
+                select(
+                    *(PhotoFile.path, PhotoFile.id, PhotoFile.size, PhotoFile.modified_ns),
+                    PhotoFile.missing_since.is_not(None).label("missing"),
+                ).where(PhotoFile.source_id == source_id)
+            )
         }
         known_sizes = set(
-            session.scalars(select(PhotoFile.size).where(PhotoFile.photo_id.is_not(None)))
+            session.scalars(
+                select(PhotoFile.size).where(PhotoFile.photo_id.is_not(None)).distinct()
+            )
         )
-    if not listing.files and any(file.missing_since is None for file in known.values()):
+    if not listing.files and not (may_be_empty and all(file.missing for file in known.values())):
         # What a folder looks like when its disk is not connected.
         raise Unavailable(FolderProblem.EMPTY)
 
@@ -202,63 +267,94 @@ def check(
         old = known.get(path)
         if old is None:
             new.append(path)
-        elif (old.size, old.modified_ns) != (found.size, found.modified_ns):
+        elif old.size != found.size or not same_time(old.modified_ns, found.modified_ns):
             changed.append(path)
 
     # Reading a changed file shows whether it still holds the same photo. A new file with the size
     # of a known photo is probably that photo, moved or copied.
+    to_read = [*changed, *(path for path in new if listing.files[path].size in known_sizes)]
+    to_read = [path for path in to_read if listing.files[path].supported]
     hashes: dict[str, bytes] = {}
-    for path in [*changed, *(path for path in new if listing.files[path].size in known_sizes)]:
-        keep_going()
-        if listing.files[path].supported:
-            content_hash = hash_file(root / path)
+    if to_read:
+        for path, content_hash in read_all(root, to_read, keep_going).items():
             if content_hash is not None:
                 hashes[path] = content_hash
             elif path in known:
                 listing.unreadable.add(path)  # keep what we know, and look again next time
 
     # If the disk was disconnected while reading, what we have is not to be trusted.
-    list_again = list_files(root, keep_going) if hashes or changed else listing
+    list_again = look_through(root, keep_going) if hashes or changed else listing
     if not list_again.files and listing.files:
         raise Unavailable(FolderProblem.EMPTY)
 
-    seen_again = [
-        file.id for path, file in known.items() if path in listing.files and file.missing_since
-    ]
+    seen_again = [file.id for path, file in known.items() if path in listing.files and file.missing]
     missing = [
         file.id
         for path, file in known.items()
-        if path not in listing.files and file.missing_since is None and not listing.may_hold(path)
+        if path not in listing.files and not file.missing and not listing.may_hold(path)
     ]
+    to_save = [path for path in [*new, *changed] if path not in listing.unreadable]
     with Session(engine) as session, session.begin():
-        photo_ids = {
-            photo.content_hash: photo.id
-            for photo in session.execute(
-                select(Photo.id, Photo.content_hash).where(
-                    Photo.content_hash.in_(set(hashes.values()))
-                )
+        photo_ids: dict[bytes, int] = {}
+        for some in in_parts(list(set(hashes.values()))):
+            keep_going()
+            rows = session.execute(
+                select(Photo.content_hash, Photo.id).where(Photo.content_hash.in_(some))
             )
-        }
-        for path in [*new, *changed]:
-            if path not in listing.unreadable:
-                photo_id = photo_ids.get(hashes.get(path, b""))
-                save_file(session, source_id, path, listing.files[path], photo_id)
+            photo_ids |= {row.content_hash: row.id for row in rows}
+        for some in in_parts(to_save):
+            keep_going()
+            files = {
+                path: (listing.files[path], photo_ids.get(hashes.get(path, b""))) for path in some
+            }
+            save_files(session, source_id, files)
         for ids, since in ((seen_again, None), (missing, func.now())):
-            for start in range(0, len(ids), 1000):
+            for some in in_parts(ids):
+                keep_going()
                 session.execute(
-                    update(PhotoFile)
-                    .where(PhotoFile.id.in_(ids[start : start + 1000]))
-                    .values(missing_since=since)
+                    update(PhotoFile).where(PhotoFile.id.in_(some)).values(missing_since=since)
                 )
-        forget_needless_files(session, source_id)
+        forget_needless_files(session)
     log.info(
         "Photo folder checked: %d files, %d new, %d changed, %d missing",
         *(len(listing.files), len(new), len(changed), len(missing)),
     )
 
 
-def forget_needless_files(session: Session, source_id: int) -> None:
-    """Forgets missing files that lose nothing: the photo is elsewhere, or was never read."""
+def in_parts[T](everything: list[T]) -> Iterable[list[T]]:
+    return (everything[start : start + AT_ONCE] for start in range(0, len(everything), AT_ONCE))
+
+
+def look_through(root: Path, keep_going: Callable[[], None]) -> Listing:
+    try:
+        return reach.work_on(root, lambda go_on: list_files(root, go_on), keep_going)
+    except reach.NoAnswer as error:
+        raise Unavailable(FolderProblem.UNAVAILABLE) from error
+
+
+def read_all(
+    root: Path, paths: list[str], keep_going: Callable[[], None]
+) -> dict[str, bytes | None]:
+    """The hash of each file, and None for one that cannot be read."""
+
+    def read(go_on: Callable[[], None]) -> dict[str, bytes | None]:
+        hashes: dict[str, bytes | None] = {}
+        for path in paths:
+            go_on()
+            hashes[path] = hash_file(root / path)
+        return hashes
+
+    try:
+        return reach.work_on(root, read, keep_going)
+    except reach.NoAnswer as error:
+        raise Unavailable(FolderProblem.UNAVAILABLE) from error
+
+
+def forget_needless_files(session: Session) -> None:
+    """Forgets missing files that lose nothing: the photo is elsewhere, or was never read.
+
+    In all folders, because a photo can have moved from one to another.
+    """
     elsewhere = (
         select(OTHER.id)
         .where(OTHER.photo_id == PhotoFile.photo_id, OTHER.missing_since.is_(None))
@@ -266,8 +362,64 @@ def forget_needless_files(session: Session, source_id: int) -> None:
     )
     session.execute(
         delete(PhotoFile).where(
-            PhotoFile.source_id == source_id,
-            PhotoFile.missing_since.is_not(None),
-            PhotoFile.photo_id.is_(None) | elsewhere,
+            PhotoFile.missing_since.is_not(None), PhotoFile.photo_id.is_(None) | elsewhere
         )
     )
+
+
+def only_here(source_id: int):
+    """A condition: no file outside this source holds this photo."""
+    elsewhere = select(OTHER.id).where(
+        OTHER.photo_id == Photo.id, OTHER.source_id != source_id, OTHER.missing_since.is_(None)
+    )
+    here = select(OTHER.id).where(OTHER.photo_id == Photo.id, OTHER.source_id == source_id)
+    return here.exists() & ~elsewhere.exists()
+
+
+def forget(engine: Engine, storage: Storage | None, source_id: int, folders: PhotoFolders) -> int:
+    """Removes a folder that the owner has disconnected on purpose, with its photos (A8).
+
+    Photos that are also in another folder or among the uploads stay. Raises Connected when the
+    folder is still there, and OSError when nobody can say. If this stops halfway, asking again
+    does the rest. Gives the number of photos removed.
+    """
+    with Session(engine) as session, session.begin():
+        wait_for_other_changes(session)
+        name = session.scalar(
+            select(Source.name).where(Source.id == source_id, Source.kind == SourceKind.FOLDER)
+        )
+        if name is None:
+            return 0
+        if name in folders.look():
+            raise Connected
+        session.execute(
+            update(PhotoFile)
+            .where(PhotoFile.source_id == source_id, PhotoFile.missing_since.is_(None))
+            .values(missing_since=func.now())
+        )
+        forget_needless_files(session)
+    count = 0
+    while True:
+        # In small steps, so that others can change something in between.
+        with Session(engine) as session, session.begin():
+            wait_for_other_changes(session)
+            of_this_folder = select(PhotoFile.photo_id).where(
+                PhotoFile.source_id == source_id, PhotoFile.missing_since.is_not(None)
+            )
+            photo_ids = list(
+                session.scalars(
+                    select(Photo.id)
+                    .where(Photo.id.in_(of_this_folder), is_gone())
+                    .order_by(Photo.id)
+                    .limit(AT_ONCE // 2)
+                )
+            )
+            removed = remove_gone_photos(session, photo_ids)
+            if not photo_ids:
+                # Unless the folder has just come back, and was checked already.
+                any_left = exists().where(PhotoFile.source_id == source_id)
+                session.execute(delete(Source).where(Source.id == source_id, ~any_left))
+                return count
+        if storage:
+            delete_needless_previews(engine, storage, removed)
+        count += len(removed)

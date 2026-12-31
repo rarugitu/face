@@ -12,12 +12,15 @@ from pathlib import Path, PurePosixPath
 
 from face import reach
 from face.settings import Settings
+from face.times import same_time
 
 log = logging.getLogger("face.storage")
 
 # Before version 0012 of the database, each upload had a folder named after its content.
 OLD_FOLDER = re.compile(r"[0-9a-f]{64}")
-NO_LINKS = {errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK}
+# What a disk or NAS can say instead of making a link. EACCES is among them, because with SMB that
+# is one of the ways to refuse links. If it is about the folder itself, the other way fails too.
+NO_LINKS = {errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK, errno.EACCES}
 
 
 class Storage:
@@ -131,7 +134,9 @@ def is_upload(file: Path, content_hash: bytes, size: int | None, modified_ns: in
         return False
     # The first one is what `place` or a power cut can leave. For the second, there is no need to
     # read the file, and it is also true for one that the disk has damaged.
-    if details.st_size == 0 or (details.st_size, details.st_mtime_ns) == (size, modified_ns):
+    if details.st_size == 0:
+        return True
+    if details.st_size == size and modified_ns and same_time(details.st_mtime_ns, modified_ns):
         return True
     return holds(file, content_hash)
 

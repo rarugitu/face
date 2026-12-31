@@ -47,10 +47,11 @@ RIGHTS = {
     "GET /api/accounts": Who.OWNER,
     "DELETE /api/accounts/{account_id}": Who.OWNER,
     "PUT /api/visitors": Who.OWNER,
-    # The connected folder. Its photos were added by the owner, so only the owner removes them.
+    # The connected folders. Their photos were added by the owner, so only the owner removes them.
     "GET /api/folder": Who.OWNER,
     "POST /api/folder/check": Who.OWNER,
     "POST /api/folder/remove": Who.OWNER,
+    "POST /api/folder/forget": Who.OWNER,
     # Photos
     "GET /api/uploads": Who.FAMILY,
     "POST /api/uploads": Who.FAMILY,

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from face import photo_worker, photos, reach
 from face.apart import PersonLeft, ask
 from face.database import wait_for_other_changes
+from face.folders import UPLOADS
 from face.ids import Id
 from face.library import (
     Found,
@@ -49,7 +50,6 @@ from face.upload_names import Wish, key, wish
 
 log = logging.getLogger("face.uploads")
 
-UPLOADS = "uploads"  # the name of the source
 LONGEST_LIST = 1000
 FORGET_INCOMING_AFTER = 24 * 60 * 60  # seconds, for uploads that were cut off by a crash
 # To give a photo that has arrived its name. After that, the scanner takes it for a leftover.
@@ -111,9 +111,15 @@ async def receive(request: Request, target: Path) -> bytes:
 
 
 def save_for_good(file: BufferedWriter) -> None:
-    """A NAS says only now whether it really has everything."""
+    """A NAS says only now whether it really has everything.
+
+    The time is set to a full second of this computer. Otherwise a NAS would replace it with its
+    own a moment later, or round it, and the file would look as if somebody had changed it.
+    """
     file.flush()
     os.fsync(file.fileno())
+    now = int(time.time())
+    os.utime(file.fileno(), (now, now))
 
 
 def find_source(session: Session) -> int:

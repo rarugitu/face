@@ -30,6 +30,7 @@ from test_scan import BLACK, BLUE, GREEN, RED, WHITE, Library, load_real_models,
 
 from face import helper_routes, helpers, matching, reach, recognition, scan, scan_helper
 from face.app import create_app, make_server
+from face.folders import PhotoFolders
 from face.helper_connection import Address, Face, Hopeless
 from face.login import hash_token
 from face.photos import SkipReason
@@ -846,7 +847,7 @@ def test_a_request_that_was_on_its_way_when_the_login_ended_gets_nothing(
     fill(library, 1)
     assert command.post("stop").status_code == 204
     with pytest.raises(helpers.Gone):
-        lending = helpers.Helpers(library.engine, library.storage, library.root)
+        lending = helpers.Helpers(library.engine, library.storage, PhotoFolders(library.root))
         lending.take(hash_token(command.token))
     assert library.count("leases") == 0
 

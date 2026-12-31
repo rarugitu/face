@@ -1,5 +1,6 @@
 """What is in the library: the files that hold photos, and removing photos for good."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -20,7 +21,7 @@ LEAST_FOR_SPEED = 4
 SPEED_WITHIN = timedelta(minutes=10)  # what came before was probably another scan
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Found:
     size: int
     modified_ns: int
@@ -30,30 +31,59 @@ class Found:
 def save_file(
     session: Session, source_id: int, path: str, found: Found, photo_id: int | None
 ) -> int:
-    """Stores what was found. A photo exists only once it has been scanned, so it needs no job."""
-    values = {
-        "photo_id": photo_id,
-        "size": found.size,
-        "modified_ns": found.modified_ns,
-        "missing_since": None,
-    }
-    file_id = session.execute(
-        insert(PhotoFile)
-        .values(source_id=source_id, path=path, **values)
-        .on_conflict_do_update(index_elements=[PhotoFile.source_id, PhotoFile.path], set_=values)
-        .returning(PhotoFile.id)
-    ).scalar_one()
-    if not found.supported:
-        job = {"state": JobState.SKIPPED, "reason": SkipReason.UNSUPPORTED.value}
-    else:
-        job = {"state": JobState.DONE if photo_id else JobState.WAITING, "reason": None}
-    job |= {"attempts": 0, "updated_at": func.now()}
-    session.execute(
-        insert(ScanJob)
-        .values(photo_file_id=file_id, **job)
-        .on_conflict_do_update(index_elements=[ScanJob.photo_file_id], set_=job)
+    return save_files(session, source_id, {path: (found, photo_id)})[path]
+
+
+def save_files(
+    session: Session, source_id: int, files: Mapping[str, tuple[Found, int | None]]
+) -> dict[str, int]:
+    """Stores what was found, for a few thousand files at most, with the photo if it is known.
+
+    A photo exists only once it has been scanned, so its file needs no job. Gives the id of each.
+    """
+    rows = insert(PhotoFile).values(
+        [
+            {
+                "source_id": source_id,
+                "path": path,
+                "photo_id": photo_id,
+                "size": found.size,
+                "modified_ns": found.modified_ns,
+                "missing_since": None,
+            }
+            for path, (found, photo_id) in files.items()
+        ]
     )
-    return file_id
+    stored = session.execute(
+        rows.on_conflict_do_update(
+            index_elements=[PhotoFile.source_id, PhotoFile.path],
+            set_={
+                name: rows.excluded[name]
+                for name in ("photo_id", "size", "modified_ns", "missing_since")
+            },
+        ).returning(PhotoFile.path, PhotoFile.id)
+    )
+    ids = {row.path: row.id for row in stored}
+    jobs = insert(ScanJob).values(
+        [  # in this order, so that they are scanned folder by folder
+            {"photo_file_id": ids[path], "attempts": 0, "updated_at": func.now(), **job}
+            for path, job in ((path, job_for(*file)) for path, file in files.items())
+        ]
+    )
+    columns = ("state", "reason", "attempts", "updated_at")
+    session.execute(
+        jobs.on_conflict_do_update(
+            index_elements=[ScanJob.photo_file_id],
+            set_={name: jobs.excluded[name] for name in columns},
+        )
+    )
+    return ids
+
+
+def job_for(found: Found, photo_id: int | None) -> dict[str, JobState | str | None]:
+    if not found.supported:
+        return {"state": JobState.SKIPPED, "reason": SkipReason.UNSUPPORTED.value}
+    return {"state": JobState.DONE if photo_id else JobState.WAITING, "reason": None}
 
 
 def photos_per_minute(session: Session) -> float | None:

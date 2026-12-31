@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
 from io import BufferedReader
-from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from PIL import Image
@@ -31,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from face import matching, photos, reach
 from face.database import limit_waiting
+from face.folders import PhotoFolders
 from face.originals import open_inside
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace
@@ -201,14 +201,14 @@ class Lent:
 class Helpers(WaitingList):
     """Used by many requests at once."""
 
-    def __init__(self, engine: Engine, storage: Storage, photo_folder: Path | None) -> None:
-        super().__init__(engine, storage, photo_folder)
+    def __init__(self, engine: Engine, storage: Storage, folders: PhotoFolders) -> None:
+        super().__init__(engine, storage, folders)
         self.lock = threading.Lock()  # for `later`
 
     def is_waiting_for_folder(self) -> bool:
         with self.lock:
             self.later.forget_past()
-            return bool(self.later.kinds)
+            return bool(self.later.sources)
 
     # Lending
 
@@ -219,9 +219,8 @@ class Helpers(WaitingList):
         """
         while lease := self.take(token_hash):
             key, job = lease
-            root = self.roots[job.kind]
             try:
-                file, details = self.open(root, job)
+                file, details = self.open(job)
             except (OSError, SkippedPhoto) as error:
                 self.cannot_read(key, job, error)
                 continue
@@ -272,9 +271,12 @@ class Helpers(WaitingList):
                 )
                 return str(values["key"]), Job(**row._mapping)  # pyright: ignore[reportPrivateUsage]  # public, despite its name
 
-    def open(self, root: Path, job: Job) -> tuple[BufferedReader, os.stat_result]:
-        if (root != self.storage.uploads or self.storage.apart) and not reach.answers(root):
-            raise OSError(errno.EHOSTDOWN, "the folder does not answer")
+    def open(self, job: Job) -> tuple[BufferedReader, os.stat_result]:
+        root = self.roots().get(job.source)
+        if root is None:  # disconnected a moment ago
+            raise reach.NoAnswer
+        if self.can_be_off(job) and not reach.answers(root):
+            raise reach.NoAnswer
         try:
             file = open_inside(root, job.path)
         except PermissionError as error:
@@ -293,8 +295,11 @@ class Helpers(WaitingList):
         return file, details
 
     def cannot_read(self, key: str, job: Job, error: OSError | SkippedPhoto) -> None:
-        root = self.roots[job.kind]
-        not_now = self.why_not_now(job, error, lambda: not reach.answers(root) or is_off(root))
+        def folder_is_off() -> bool:
+            root = self.roots().get(job.source)
+            return root is None or not reach.answers(root) or is_off(root)
+
+        not_now = self.why_not_now(job, error, folder_is_off)
         if not_now:
             with self.lock:
                 self.put_off(not_now.scope, job)
@@ -368,6 +373,7 @@ class Helpers(WaitingList):
                     ScanJob.attempts,
                     PhotoFile.id.label("file_id"),
                     PhotoFile.source_id,
+                    Source.name.label("source"),
                     Source.kind,
                     PhotoFile.path,
                 )

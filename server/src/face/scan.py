@@ -36,8 +36,9 @@ from sqlalchemy import (
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from face import confined, folder, photos, places, recognition
+from face import confined, folder, photos, places, reach, recognition
 from face.database import limit_waiting, wait_for_other_changes
+from face.folders import UPLOADS, PhotoFolders
 from face.library import delete_needless_previews
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
@@ -90,6 +91,7 @@ class Job:
     attempts: int  # including this one
     file_id: int
     source_id: int
+    source: str  # its name
     kind: SourceKind
     path: str
     size: int
@@ -118,16 +120,16 @@ class Later:
     """What to leave alone for now, and until when. Forgotten when the scanner restarts."""
 
     jobs: dict[int, float] = field(default_factory=dict[int, float])
-    kinds: dict[SourceKind, float] = field(default_factory=dict[SourceKind, float])
+    sources: dict[str, float] = field(default_factory=dict[str, float])
 
     def forget_past(self) -> None:
         now = time.monotonic()
         self.jobs = {job: until for job, until in self.jobs.items() if until > now}
-        self.kinds = {kind: until for kind, until in self.kinds.items() if until > now}
+        self.sources = {name: until for name, until in self.sources.items() if until > now}
 
     def clear(self) -> None:
         self.jobs.clear()
-        self.kinds.clear()
+        self.sources.clear()
 
 
 class Aside:
@@ -213,18 +215,30 @@ def is_lent(job_id: ColumnElement[int] | InstrumentedAttribute[int] | int):
 class WaitingList:
     """What the scanner and `helpers.py` have in common: which files wait, and storing photos."""
 
-    def __init__(self, engine: Engine, storage: Storage, photo_folder: Path | None) -> None:
+    def __init__(self, engine: Engine, storage: Storage, folders: PhotoFolders) -> None:
         self.engine = engine
         self.storage = storage
-        self.roots = {SourceKind.UPLOADS: storage.uploads}
-        if photo_folder:
-            self.roots[SourceKind.FOLDER] = photo_folder
+        self.folders = folders
         self.later = Later()
         self.asked_for_check = False
 
+    def roots(self) -> dict[str, Path]:
+        """Where the files of each source are now."""
+        return {UPLOADS: self.storage.uploads, **self.folders.now()}
+
+    def root(self, job: Job) -> Path:
+        """Raises NotNow when the owner has just disconnected its folder."""
+        root = self.roots().get(job.source)
+        if root is None:
+            raise NotNow(Scope.SOURCE)
+        return root
+
+    def can_be_off(self, job: Job) -> bool:
+        return job.kind is SourceKind.FOLDER or self.storage.apart
+
     def waiting(self, busy: list[int]):
         """The next job. Uploads come first, and photos that failed before come last."""
-        kinds = [kind for kind in self.roots if kind not in self.later.kinds]
+        sources = [name for name in self.roots() if name not in self.later.sources]
         leave = literal([*self.later.jobs, *busy], ARRAY(BigInteger))
         return (
             select(
@@ -232,6 +246,7 @@ class WaitingList:
                 ScanJob.attempts,
                 PhotoFile.id.label("file_id"),
                 PhotoFile.source_id,
+                Source.name.label("source"),
                 Source.kind,
                 PhotoFile.path,
                 PhotoFile.size,
@@ -242,7 +257,7 @@ class WaitingList:
             .where(
                 ScanJob.state == JobState.WAITING,
                 PhotoFile.missing_since.is_(None),
-                Source.kind.in_(kinds),
+                Source.name.in_(sources),
                 ScanJob.id != all_(leave),
                 ~is_lent(ScanJob.id).exists(),
             )
@@ -253,9 +268,9 @@ class WaitingList:
     def put_off(self, scope: Scope, job: Job | None = None) -> None:
         until = time.monotonic() + LOOK_AGAIN_AFTER
         if scope is Scope.EVERYTHING:
-            self.later.kinds |= dict.fromkeys(self.roots, until)
+            self.later.sources |= dict.fromkeys(self.roots(), until)
         elif job and scope is Scope.SOURCE:
-            self.later.kinds[job.kind] = until
+            self.later.sources[job.source] = until
         elif job:
             self.later.jobs[job.id] = until
 
@@ -271,26 +286,28 @@ class WaitingList:
         """What a file that cannot be read means. None when it is the file's own fault."""
         if isinstance(error, SkippedPhoto) and error.reason is not SkipReason.NO_ACCESS:
             return None
-        if (job.kind is SourceKind.FOLDER or self.storage.apart) and folder_is_off():
-            log.warning("The folder with the %s is not available", job.kind.value)
+        if self.can_be_off(job) and folder_is_off():
+            # Without its name, which is as private as the names of files.
+            what = "uploads" if job.kind is SourceKind.UPLOADS else "photos"
+            log.warning("A folder with %s is not available", what)
             if job.kind is SourceKind.FOLDER:
-                self.ask_for_check()
+                self.ask_for_check(job)
             return NotNow(Scope.SOURCE)
         if isinstance(error, SkippedPhoto):
             return None
         log.warning("A photo cannot be read now: %s", type(error).__name__)
         if job.kind is SourceKind.FOLDER and isinstance(error, FileNotFoundError):
-            self.ask_for_check()
+            self.ask_for_check(job)
         return NotNow(Scope.FILE)
 
-    def ask_for_check(self) -> None:
+    def ask_for_check(self, job: Job) -> None:
         """A check forgets files that are gone, and tells the owner when the folder is off.
 
         Happens rarely, because what caused it is put off for a while.
         """
         with Session(self.engine) as session, session.begin():
             limit_waiting(session)
-            self.asked_for_check = folder.request_check(session)
+            self.asked_for_check = folder.request_check(session, [job.source])
 
     def finish(self, job: Job, result: Scanned | SkipReason) -> None:
         picture = result.picture if isinstance(result, Scanned) else None
@@ -363,11 +380,12 @@ class PhotoScanner(WaitingList):
         engine: Engine,
         storage: Storage,
         models: Path,
-        photo_folder: Path | None,
+        folders: PhotoFolders,
         keep_going: Callable[[], None],
     ) -> None:
-        super().__init__(engine, storage, photo_folder)
+        super().__init__(engine, storage, folders)
         self.models = models
+        self.keep_going = keep_going
         self.aside = Aside(keep_going)
         self.recognizer: Recognizer | None = None
 
@@ -493,17 +511,31 @@ class PhotoScanner(WaitingList):
     def scan(self, job: Job, recognizer: Recognizer) -> Scanned | SkipReason:
         if job.attempts > MAX_ATTEMPTS:
             return SkipReason.FAILED  # the scanner did not survive the attempts before
-        root = self.roots[job.kind]
+        root = self.root(job)
         try:
-            data, content_hash = self.aside.do(lambda: read_file(root, job.path))
+            data, content_hash = self.read(root, job)
         except (OSError, SkippedPhoto) as error:
-            not_now = self.why_not_now(job, error, lambda: self.aside.do(lambda: is_off(root)))
+            not_now = self.why_not_now(job, error, lambda: self.is_off(root))
             if not_now is None:
                 raise
             raise not_now from error
         if self.is_known(content_hash):
             return Scanned(content_hash, None)
         return Scanned(content_hash, self.aside.do(lambda: look_at(data, recognizer)))
+
+    def read(self, root: Path, job: Job) -> tuple[bytes, bytes]:
+        """Not aside, because a folder that hangs must not keep the other photos waiting."""
+        if self.can_be_off(job) and not reach.answers(root, reach.LONG_PATIENCE, self.keep_going):
+            raise reach.NoAnswer
+        return reach.work_on(root, lambda _: read_file(root, job.path), self.keep_going)
+
+    def is_off(self, root: Path) -> bool:
+        if not reach.answers(root, keep_going=self.keep_going):
+            return True
+        try:
+            return reach.work_on(root, lambda _: is_off(root), self.keep_going)
+        except reach.NoAnswer:
+            return True
 
 
 def is_busy(error: OperationalError | InterfaceError) -> bool:
