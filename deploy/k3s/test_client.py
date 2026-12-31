@@ -107,7 +107,9 @@ def start() -> None:
         "/api/uploads?name=astronaut.jpg", (FIXTURES / "astronaut.jpg").read_bytes()
     )
     assert status == 201, f"an upload answers {status}"
+    # One of them is on the NAS as well, so there are three files with two photos.
     until("the photos are scanned", lambda: browser.get("/api/scan")["photos"] == 2)
+    until("all is scanned", lambda: browser.get("/api/scan")["done"] == 3)
     until("the upload is done", lambda: uploaded(browser)["astronaut.jpg"]["state"] == "done")
     assert browser.get("/api/scan")["faces"] >= 1
 
@@ -168,8 +170,43 @@ def scanned() -> None:
     until("the folder is checked", lambda: not browser.get("/api/folder")["checking"])
     until("all is scanned", lambda: browser.get("/api/scan")["waiting"] == 0, 300)
     skipped = browser.get("/api/folder")["skipped"]
-    assert [file["path"] for file in skipped] == ["too-large.jpg"], f"skipped: {skipped}"
+    assert [file["path"] for file in skipped] == ["Family/too-large.jpg"], f"skipped: {skipped}"
     assert uploaded(browser)["large.jpg"]["state"] == "done"
+
+
+def check_folders(browser: Browser) -> dict[str, dict[str, Any]]:
+    """Looks for new photos, and gives what the page says about each folder."""
+    assert browser.ask("/api/folder/check", {})[0] == 202
+    until("the folders are checked", lambda: not browser.get("/api/folder")["checking"])
+    return {folder["name"]: folder for folder in browser.get("/api/folder")["folders"]}
+
+
+ANNA = "Zdjęcia Anny"
+
+
+def one_is_off() -> None:
+    """A8: only that folder has a problem, and nothing of it counts as missing."""
+    browser = owner()
+    before = browser.get("/api/scan")["photos"]
+    folders = check_folders(browser)
+    problems = {name: folder["problem"] for name, folder in folders.items()}
+    assert problems == {"Family": None, ANNA: "empty", "Never": "empty"}, problems
+    assert (folders[ANNA]["files"], folders["Never"]["files"]) == (1, 0), folders
+    assert browser.get("/api/folder")["gone_count"] == 0
+    until("the new one is scanned", lambda: browser.get("/api/scan")["photos"] == before + 1)
+    assert browser.ask("/api/uploads?name=small.jpg", picture(1))[0] in {200, 201}
+
+
+def forget() -> None:
+    """The photo of Anna's folder was uploaded, too. So it stays, and only the folder goes."""
+    browser = owner()
+    before = browser.get("/api/scan")["photos"]
+    folders = check_folders(browser)
+    assert not folders[ANNA]["connected"] and folders[ANNA]["only_here"] == 0, folders[ANNA]
+    status, answer = browser.ask("/api/folder/forget", {"id": folders[ANNA]["id"]})
+    assert (status, answer) == (200, {"removed": 0}), f"{status} {answer}"
+    assert set(check_folders(browser)) == {"Family"}
+    assert browser.get("/api/scan")["photos"] == before
 
 
 STEPS: dict[str, Callable[[], None]] = {
@@ -178,6 +215,9 @@ STEPS: dict[str, Callable[[], None]] = {
     "nas-is-on": lambda: look(nas_is_on=True),
     "memory": memory,
     "scanned": scanned,
+    "one-is-off": one_is_off,
+    "forget": forget,
+    "make-small": lambda: sys.stdout.buffer.write(picture(3)) and None,
     "make-too-large": lambda: sys.stdout.buffer.write(picture(190)) and None,
 }
 

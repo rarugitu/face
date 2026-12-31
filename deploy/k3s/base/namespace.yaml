@@ -3,5 +3,6 @@ kind: Namespace
 metadata:
   name: face
   labels:
+    app.kubernetes.io/part-of: face # ../deploy.sh changes nothing that has this name without it
     # k3s refuses every container here that runs as root, or could get more rights.
     pod-security.kubernetes.io/enforce: restricted

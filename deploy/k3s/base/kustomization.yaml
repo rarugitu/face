@@ -17,6 +17,6 @@ configMapGenerator:
       - FACE_ADDRESS=https://face.example.com
       - FACE_IAM_CLIENT=face
       - FACE_CHECK_FOLDER_MINUTES=15
-      - FACE_PHOTOS_DIR=/photos/nas
+      - FACE_PHOTO_FOLDERS_DIR=/photos/nas # each folder in it
       - FACE_UPLOADS_DIR=/uploads/nas
       - FACE_STORAGE_DIR=/storage

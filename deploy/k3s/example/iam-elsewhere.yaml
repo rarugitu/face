@@ -9,7 +9,17 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        - ipBlock: { cidr: 192.0.2.20/32 } # the address of iam. "/32" means only this one.
+        # The address of iam. "/32" means only this one.
+        - ipBlock: { cidr: 192.0.2.20/32 }
+        # If iam is behind a service such as Cloudflare, the address belongs to that service and can
+        # change at any time. Then list all address ranges that the service publishes (only IPv4),
+        # one line for each, instead of the one above:
+        # - ipBlock: { cidr: 198.51.100.0/24 }
+        # - ipBlock: { cidr: 203.0.113.0/24 }
+        # What that means: someone who takes over the server of Face could then send photos to every
+        # website behind the same service, and not only to iam. The scanner and the database still
+        # reach nothing. If iam also has an address of its own in your network, and the name server
+        # of your home gives that one for the name of iam, use only that. It is safer.
       ports:
         - port: 443
     # To find the address of iam

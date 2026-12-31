@@ -46,20 +46,53 @@ on_pi "$k3s --version" >/dev/null \
   || fail "$pi has no k3s, or sudo asks for a password there. See \"Prepare the Pi\" in docs/PI.md"
 on_pi "$k3s kubectl get nodes" >/dev/null || fail "k3s does not answer on $pi"
 
-for folder in photos uploads; do
-  place=/mnt/face/$folder/nas
-  # Looking into it connects the NAS, if it is on. A NAS that is off does not stop us.
-  on_pi "timeout 60 ls $place" >/dev/null 2>&1 || true
-  mounts=$(on_pi "grep ' $place ' /proc/mounts" || true)
-  [ -n "$mounts" ] || fail "the Pi does not connect $place. See \"Connect the NAS\" in docs/PI.md"
-  # The last line is the NAS itself. "autofs" is the part of Linux that waits for it.
-  now=$(echo "$mounts" | tail -n 1)
-  case $now in
-    *" autofs "*) say "The NAS does not answer for $place now. Going on without it" ;;
-    *" ro,"* | *" ro "*) ;;
-    *) [ "$folder" = uploads ] || fail "the Pi could change your photos. $place must be read-only (ro)" ;;
+# These names count for the whole k3s. Whatever else runs there must not have one of them.
+label=app.kubernetes.io/part-of
+for thing in namespace/face storageclass/face-ssd pv/face-photos pv/face-uploads; do
+  owner=$(on_pi "$k3s kubectl get $thing --ignore-not-found --output \
+    jsonpath='{.kind} {.metadata.labels.app\.kubernetes\.io/part-of}'") \
+    || fail "k3s does not say whether there is a $thing"
+  case $owner in
+    "" | *" face") ;;
+    *) fail "k3s has a $thing that is not from here. If it belongs to something else, Face cannot run next to it. If it is from Face, say so on the Pi: k3s kubectl label $thing $label=face" ;;
   esac
 done
+
+nas_help="See \"Connect the NAS\" in docs/PI.md"
+# Every folder in this one is connected for itself. Looking into them connects the NAS, if it is on.
+# One that is off does not stop us.
+folders=$(on_pi "cd /mnt/face/photos/nas && ls -1") \
+  || fail "there is no folder /mnt/face/photos/nas on the Pi. $nas_help"
+[ -n "$folders" ] || fail "the Pi connects no folder with photos. $nas_help"
+# shellcheck disable=SC2016 # meant for the shell on the Pi
+on_pi 'for folder in /mnt/face/photos/nas/* /mnt/face/uploads/nas; do
+  timeout 60 ls "$folder" >/dev/null 2>&1 &
+done; wait' || true
+mounts=$(on_pi "cat /proc/mounts") || fail "the Pi does not say what is connected"
+
+# How a place is connected: "off", "ro", "rw", or nothing. The last line is the NAS itself, and
+# "autofs" is the part of Linux that waits for it.
+connected() {
+  echo "$mounts" | PLACE=$(printf '%s' "$1" | sed 's/ /\\040/g') awk '
+    $2 == ENVIRON["PLACE"] { how = $3 == "autofs" ? "off" : substr($4, 1, 2) } END { print how }'
+}
+[ -z "$(connected /mnt/face/photos/nas)" ] \
+  || fail "something is connected at /mnt/face/photos/nas itself. Each folder needs a name in it. $nas_help"
+# "fail" ends only the loop here, and "exit" after it the rest.
+echo "$folders" | while IFS= read -r folder; do
+  case $(connected "/mnt/face/photos/nas/$folder") in
+    ro) say "Photos: $folder" ;;
+    off) say "Photos: $folder, which does not answer now. Going on without it" ;;
+    rw) fail "the Pi could change your photos. \"$folder\" must be read-only (ro). $nas_help" ;;
+    *) fail "the Pi does not connect \"$folder\", so it would stay empty. $nas_help" ;;
+  esac
+done || exit 1
+case $(connected /mnt/face/uploads/nas) in
+  rw) ;;
+  off) say "The folder for uploads does not answer now. Going on without it" ;;
+  ro) fail "Face cannot save uploads. /mnt/face/uploads/nas is read-only. $nas_help" ;;
+  *) fail "the Pi does not connect /mnt/face/uploads/nas. $nas_help" ;;
+esac
 
 say "Building Face"
 if [ "${NEWEST:-yes}" = yes ]; then # with the newest security updates
@@ -169,12 +202,22 @@ on_pi "$kubectl wait certificate/website --for condition=Ready --timeout 3m" >/d
 # Asked again in the containers. When somebody makes the folder read-only later, that does not reach
 # those that run already.
 for part in server scanner; do
-  mounts=$(on_pi "$kubectl exec deployment/$part -- grep ' /photos/nas ' /proc/mounts" || true)
-  case $(echo "$mounts" | tail -n 1) in
-    "" | *" autofs "* | *" ro,"* | *" ro "*) ;;
-    *) fail "Face runs, but the $part could change your photos. Restart the Pi, and run this again" ;;
-  esac
+  mounts=$(on_pi "$kubectl exec deployment/$part --container $part -- cat /proc/mounts") \
+    || fail "Face runs, but does not say how the $part sees the NAS"
+  echo "$folders" | while IFS= read -r folder; do
+    case $(connected "/photos/nas/$folder") in
+      ro | off) ;;
+      rw) fail "Face runs, but the $part could change your photos. Restart the Pi, and run this again" ;;
+      *) fail "Face runs, but the $part does not see the folder \"$folder\". Restart the Pi, and run this again" ;;
+    esac
+  done || exit 1
 done
+# As Face itself, because the rights on the NAS count too
+if [ "$(connected /uploads/nas)" = rw ]; then
+  on_pi "$kubectl exec deployment/server --container server -- \
+    sh -c 'touch /uploads/nas/.face-test && rm /uploads/nas/.face-test'" >/dev/null 2>&1 \
+    || fail "Face runs, but cannot save uploads. The user on the NAS needs Read/Write for that folder"
+fi
 
 # This depends on how the Linux of the Pi was built.
 on_pi "$kubectl exec deployment/server --container server -- python -c \
@@ -183,7 +226,10 @@ on_pi "$kubectl exec deployment/server --container server -- python -c \
   || say "Note: this Linux has no Landlock, one of several protections against harmful photos"
 
 # Only after everything works. A running container keeps its image anyway.
-for old in $(on_pi "$k3s ctr images ls -q" | grep -E '^docker\.io/library/face(-database)?:'); do
+# And only names that this script makes, because k3s may have images of others.
+hex='[0-9a-f]'
+ours="^docker\.io/library/(face:$hex{10}(-changed)?-$hex{12}|face-database:$hex{12})\$"
+for old in $(on_pi "$k3s ctr images ls -q" | grep -E "$ours"); do
   case $old in
     "docker.io/library/$app" | "docker.io/library/$database") ;;
     *) on_pi "$k3s ctr images rm $old" >/dev/null || true ;;

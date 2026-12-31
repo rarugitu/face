@@ -2,7 +2,8 @@
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
-  name: face-ssd
+  name: face-ssd # these names count for the whole k3s, see ../deploy.sh
+  labels: { app.kubernetes.io/part-of: face }
 provisioner: rancher.io/local-path # part of k3s
 reclaimPolicy: Retain # deleting Face from k3s does not delete the library
 volumeBindingMode: WaitForFirstConsumer
@@ -18,13 +19,14 @@ spec:
     requests:
       storage: 20Gi # local-path does not enforce it
 ---
-# The Pi itself connects the two folders of the NAS, as "nas" in the folders below. Face gets the
-# folder around it, which is always there. So it also starts while the NAS is off, and sees the NAS
-# as soon as that is back. A volume of the kind "nfs" would do neither.
+# The Pi itself connects the folders of the NAS, below "nas" in the folders below, see
+# ../pi/face-nas. Face gets the folder around them, which is always there. So it also starts while
+# the NAS is off, and sees the NAS as soon as that is back. A volume for each would do neither.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: face-photos
+  labels: { app.kubernetes.io/part-of: face }
 spec:
   storageClassName: ""
   claimRef: { namespace: face, name: photos } # nobody else gets it
@@ -52,6 +54,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: face-uploads
+  labels: { app.kubernetes.io/part-of: face }
 spec:
   storageClassName: ""
   claimRef: { namespace: face, name: uploads }

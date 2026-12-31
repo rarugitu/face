@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts a k3s of its own in Docker, deploys Face to it as if it was the Pi, and tries it out.
-# The NAS is a disk that this script connects and disconnects. Real NFS is not part of the test.
+# The NAS is a few disks that this script connects and disconnects. Real SMB and ./pi/face-nas are not
+# part of the test.
 # With little space for Docker, TEST_DISK can name a file with an empty ext4 file system for k3s.
 set -eu
 cd "$(dirname "$0")"
@@ -84,18 +85,27 @@ docker run --detach --name "$name" --hostname pi --network "$name" --privileged 
       --kubelet-arg "eviction-hard=nodefs.available<1%,imagefs.available<1%"' >/dev/null
 address=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name")
 
-# The NAS. Its two folders are on disks of their own, as with NFS. The one with the photos is read-only
-# from the first moment, which only "overlay" can do here. Making it read-only a moment later would
-# count for the Pi, but not for the containers.
-turn_nas_on() {
-  on_node 'mount -t overlay -o ro,lowerdir=/nas/photos:/nas/empty overlay /mnt/face/photos/nas
-    mount --bind /nas/uploads /mnt/face/uploads/nas'
+# The NAS. Its folders are on disks of their own, as with SMB. Those with photos are read-only from the
+# first moment, which only "overlay" can do here. Making them read-only a moment later would count for
+# the Pi, but not for the containers.
+photos=/mnt/face/photos/nas
+connect() { # a folder on the NAS, and its name in Face
+  on_node "mkdir -p '$photos/$2' && mount -t overlay -o ro,lowerdir=/nas/$1:/nas/empty overlay '$photos/$2'"
 }
-turn_nas_off() { on_node 'umount /mnt/face/photos/nas /mnt/face/uploads/nas'; }
-on_node 'umask 022; mkdir -p /mnt/face/photos/nas /mnt/face/uploads/nas /nas/photos /nas/uploads /nas/empty
-  mount -t tmpfs photos /nas/photos; mount -t tmpfs uploads /nas/uploads
-  chmod 777 /nas/photos /nas/uploads' # even if the NAS would let Face change the photos
-on_node 'cat >/nas/photos/one.heic' <../../server/tests/fixtures/rotated.heic
+turn_nas_on() {
+  connect family Family
+  connect anna "Zdjęcia Anny"
+  on_node 'mount --bind /nas/uploads /mnt/face/uploads/nas'
+}
+turn_nas_off() { on_node "umount $photos/Family '$photos/Zdjęcia Anny' /mnt/face/uploads/nas"; }
+# shellcheck disable=SC2016 # meant for the shell there
+on_node 'umask 022; mkdir -p /mnt/face/photos/nas /mnt/face/uploads/nas /nas/empty
+  for folder in family anna uploads; do
+    mkdir /nas/$folder; mount -t tmpfs $folder /nas/$folder
+    chmod 777 /nas/$folder # even if the NAS would let Face change the photos
+  done'
+on_node 'cat >/nas/family/one.heic' <../../server/tests/fixtures/rotated.heic
+on_node 'mkdir /nas/anna/2023; cat >/nas/anna/2023/two.jpg' <../../server/tests/fixtures/astronaut.jpg
 turn_nas_on
 
 wait_for() { # what, a command
@@ -193,6 +203,22 @@ END
 chmod +x "$work/bin/ssh"
 
 deploy() { PATH="$work/bin:$PATH" HOME_FOLDER="$work/home" NEWEST=no ./deploy.sh owner@pi; }
+refuses() { # what it says, before it changes anything
+  if deploy >"$work/said" 2>&1; then fail "it should have refused: $1"; fi
+  grep -qF "$1" "$work/said" || { cat "$work/said" >&2; fail "it does not say: $1"; }
+}
+on_node "mount --bind /nas/anna $photos/Family"
+refuses "\"Family\" must be read-only"
+on_node "umount $photos/Family && mkdir $photos/Never"
+refuses "does not connect \"Never\""
+on_node "rmdir $photos/Never && umount /mnt/face/uploads/nas"
+refuses "does not connect /mnt/face/uploads/nas"
+on_node 'mount --bind /nas/uploads /mnt/face/uploads/nas'
+apply <<END
+{ apiVersion: storage.k8s.io/v1, kind: StorageClass, metadata: { name: face-ssd }, provisioner: other }
+END
+refuses "k3s has a storageclass/face-ssd that is not from here"
+kubectl delete storageclass face-ssd >/dev/null
 deploy || fail "the first start does not work"
 [ "$(kubectl get secret database --output jsonpath='{.data.password}' | wc -c | tr -d ' ')" = 64 ] \
   || fail "the database has no random password"
@@ -287,11 +313,11 @@ check_photos_are_safe() {
   for part in server scanner; do
     kubectl exec -i "deployment/$part" -- python - <<'END' || fail "the $part could change photos"
 import errno, pathlib
-assert pathlib.Path('/photos/nas/one.heic').read_bytes()
+assert (photos := pathlib.Path('/photos/nas/Family')) and (photos / 'one.heic').read_bytes()
 for change in (
-    lambda: pathlib.Path('/photos/nas/new').touch(),
-    lambda: pathlib.Path('/photos/nas/one.heic').open('ab'),
-    lambda: pathlib.Path('/photos/nas/one.heic').unlink(),
+    lambda: (photos / 'new').touch(),
+    lambda: (photos / 'one.heic').open('ab'),
+    lambda: (photos / 'one.heic').unlink(),
 ):
     try:
         change()
@@ -388,15 +414,24 @@ echo "$before" | grep -qv ' 0$' && fail "something had to start again: $before"
 
 step "The NAS goes away and comes back"
 turn_nas_off
-client make-too-large | on_node 'cat >/nas/photos/too-large.jpg'
+client make-too-large | on_node 'cat >/nas/family/too-large.jpg'
 client nas-is-off || fail "Face does not work without the NAS"
-for folder in /photos/nas /uploads/nas; do
+for folder in /photos/nas /photos/nas/Family /uploads/nas; do
   kubectl exec deployment/server -- sh -c "! touch $folder/lost 2>/dev/null" </dev/null \
     || fail "Face can write to $folder, below the NAS"
 done
 turn_nas_on
 client nas-is-on || fail "Face does not see that the NAS is back"
 check_photos_are_safe
+[ "$(pods)" = "$before" ] || fail "something had to start again: $(pods)"
+
+step "One folder goes away and comes back, and another is never connected"
+on_node "umount '$photos/Zdjęcia Anny'; mkdir $photos/Never"
+client make-small | on_node 'cat >/nas/family/new.jpg'
+client one-is-off || fail "a folder that is off is not handled for itself"
+connect anna "Zdjęcia Anny"
+on_node "rmdir $photos/Never"
+client nas-is-on || fail "Face does not see that the folder is back"
 [ "$(pods)" = "$before" ] || fail "something had to start again: $(pods)"
 
 step "Starting without the NAS"
@@ -421,6 +456,10 @@ newer=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.co
 [ "$(kubectl get secret database --output jsonpath='{.data.password}')" = "$password" ] \
   || fail "the password of the database has changed"
 client nas-is-on || fail "the new version does not know the old library"
+
+step "A folder is taken away for good"
+on_node "umount '$photos/Zdjęcia Anny' && rmdir '$photos/Zdjęcia Anny'"
+client forget || fail "the photos of a folder that was taken away cannot be removed"
 
 step "Done"
 echo "Face starts on k3s, works with and without the NAS, and reaches only what it needs"
