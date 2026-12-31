@@ -844,7 +844,7 @@ def test_the_speed_comes_from_the_last_photos(library: Library):
         assert 20 < speed < 30, "5 photos in about 11 seconds"
 
     # Only the last 30 count, and only while something is waiting.
-    finish("OFFSET 14 LIMIT 35", "((SELECT max(id) FROM scan_jobs) - id) * interval '0.1 seconds'")
+    finish("OFFSET 9 LIMIT 40", "((SELECT max(id) FROM scan_jobs) - id) * interval '0.1 seconds'")
     for speed in speeds():
         assert speed
         assert 300 < speed <= 600
