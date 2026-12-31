@@ -32,8 +32,12 @@ async function draw(page: Page, side: number, type: string): Promise<Buffer> {
 }
 
 test("a picture in two sizes is shown once", async ({ page }) => {
-  test.setTimeout(150_000); // the first scan has to open the face models
+  test.setTimeout(100_000); // the first scan has to open the face models
   await logIn(page);
+  // The one from the photo folder, which is always there.
+  await expect(page.locator(".photo-grid a")).toHaveCount(1, {
+    timeout: 60_000,
+  });
   const before = await countPhotos(page);
   const marks = page.locator(".photo-grid .copies-mark");
   const viewer = page.locator("dialog.viewer");
@@ -57,7 +61,7 @@ test("a picture in two sizes is shown once", async ({ page }) => {
     expect(await countPhotos(page)).toBe(before + 1);
     await expectAccessible(page);
 
-    await page.locator(".photo-grid a", { has: marks }).click();
+    await marks.click(); // it is part of the link
     await expect(viewer.getByText("large.png")).toBeVisible();
     await expect(viewer.getByText(text.shownOnce(1))).toBeVisible();
     await expect(viewer.getByText("small.jpg")).toBeVisible();
