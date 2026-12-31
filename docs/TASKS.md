@@ -179,4 +179,5 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
 - [x] **T39 Logging in through iam, and visitors:** `U9` `U10` `U4`. Replaces the family passwords of T34. T30 has to set `FACE_ADDRESS`, `FACE_IAM_ADDRESS` and the way to iam in the network policy.
 - [x] **T45 The owner's name from iam:** `U9`. The owner sees both names, such as `anna (Owner)`. Family members have only their name from iam.
+- [x] **T48 Polish:** the language row of the PRD. The website is in Polish and English. It follows the browser, and everyone can change it at the bottom of each page.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

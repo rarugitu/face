@@ -87,3 +87,5 @@ cd web && pnpm vitest run src/App.test.tsx
 ## Writing
 
 Interface text and docs use plain, short English. Say "people", "faces" and "photos", not "clusters", "embeddings" or "assets", in anything a user can see.
+
+The interface is in English and Polish. Every new text needs both, in `web/src/text/en.ts` and `web/src/text/pl.ts`. Write the Polish one as a good Polish app would say it, not word for word. Do not decline people's names, and do not guess whether someone is a man or a woman.
