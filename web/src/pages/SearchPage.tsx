@@ -153,7 +153,9 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
           onMove={viewer.move}
           onClose={viewer.close}
           onLoggedOut={props.onLoggedOut}
-          faceActions={(face) => <FaceLink face={face} />}
+          faceActions={(face, onChange) => (
+            <FaceLink face={face} onChange={onChange} />
+          )}
         />
       )}
     </Page>

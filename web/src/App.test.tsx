@@ -4,7 +4,8 @@ import { LICENCES } from "../licences";
 import { App } from "./App";
 import { text } from "./text/en";
 
-const owner = { name: "Owner", role: "owner" };
+const owner = { name: "Owner", role: "owner", must_choose_password: false };
+const eve = { name: "Eve", role: "family", must_choose_password: false };
 
 /** Answers each address with what the test gives, and fails for any other. */
 function serverAnswers(answers: Record<string, () => Response>) {
@@ -118,6 +119,7 @@ test("leads to the licences of the packages in it", async () => {
 });
 
 test("returns to the login page when the login has ended", async () => {
+  window.history.replaceState(null, "", "/folder");
   serverAnswers({
     "/api/session": session(false, owner),
     "/api/logout": () => new Response(null, { status: 401 }),
@@ -125,6 +127,8 @@ test("returns to the login page when the login has ended", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: text.logOut }));
   await screen.findByRole("heading", { name: text.loginTitle });
+  // Whoever logs in next does not start on the page of someone else.
+  expect(window.location.pathname).toBe("/");
 });
 
 test("says when logging out did not work", async () => {
@@ -150,4 +154,53 @@ test("can try again when the server cannot be reached", async () => {
   serverAnswers({ "/api/session": session(false, null) });
   fireEvent.click(screen.getByRole("button", { name: text.tryAgain }));
   await screen.findByRole("heading", { name: text.loginTitle });
+});
+
+test("whoever has a first password chooses another one before anything else", async () => {
+  window.history.replaceState(null, "", "/people");
+  let status = 409;
+  serverAnswers({
+    "/api/session": session(false, { ...eve, must_choose_password: true }),
+    "/api/password": () => new Response(null, { status }),
+  });
+  render(<App />);
+  const title = { name: text.choosePasswordTitle };
+  expect(await screen.findByRole("heading", title)).toHaveFocus();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  fill(text.newPassword, "the first password");
+  fill(text.repeatPassword, "the first password");
+  const save = screen.getByRole("button", { name: text.choosePassword });
+  fireEvent.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    text.stillFirstPassword,
+  );
+  status = 204;
+  fireEvent.click(save);
+  await screen.findByRole("heading", { name: text.people });
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/password",
+    expect.objectContaining({
+      body: JSON.stringify({ new: "the first password" }),
+    }),
+  );
+});
+
+test.each([
+  ["/folder", text.folder],
+  ["/accounts", text.accounts],
+])("tells family members that %s is not for them", async (address, title) => {
+  window.history.replaceState(null, "", address);
+  serverAnswers({ "/api/session": session(false, eve) });
+  render(<App />);
+  await screen.findByRole("heading", { name: title });
+  screen.getByText(text.onlyForOwner);
+  expect(screen.queryByRole("link", { name: title })).not.toBeInTheDocument();
+  expect(fetch).not.toHaveBeenCalledWith(`/api${address}`, expect.anything());
+});
+
+test("shows the owner the way to the accounts and the folder", async () => {
+  serverAnswers({ "/api/session": session(false, owner) });
+  render(<App />);
+  await screen.findByRole("link", { name: text.accounts });
+  screen.getByRole("link", { name: text.folder });
 });

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Account, ScanProgress, Upload } from "../api";
+import type { ScanProgress, Upload } from "../api";
 import { Messages } from "../parts/Messages";
 import { text } from "../text/en";
 import { PhotosPage } from "./PhotosPage";
@@ -38,7 +38,7 @@ beforeEach(() => {
 /** A small server that keeps what it is given, and refuses files as told. */
 function open(
   refuse: Record<string, number> = {},
-  role: Account["role"] = "owner",
+  isOwner = true,
   address = "/",
 ) {
   let uploads: Upload[] = [];
@@ -57,6 +57,7 @@ function open(
           taken_at: null,
           state: "waiting",
           reason: null,
+          may_delete: isOwner,
         });
       return Response.json({ id: 1, already_there });
     }
@@ -99,10 +100,7 @@ function open(
   render(
     <MemoryRouter initialEntries={[address]}>
       <Messages>
-        <PhotosPage
-          account={{ name: "Anna", role }}
-          onLoggedOut={onLoggedOut}
-        />
+        <PhotosPage onLoggedOut={onLoggedOut} />
       </Messages>
     </MemoryRouter>,
   );
@@ -174,13 +172,14 @@ test("deletes an upload only after asking", async () => {
   });
 });
 
-test("only the owner can delete", async () => {
-  open({}, "family");
+test("says why some photos cannot be deleted", async () => {
+  open({}, false);
   choose(photo("one.jpg"));
   await screen.findByText("one.jpg");
   expect(
     screen.queryByRole("button", { name: text.deletePhoto("one.jpg") }),
   ).not.toBeInTheDocument();
+  screen.getByText(text.deleteOnlyOwn);
 });
 
 test("returns to the login page when the login has ended", async () => {
@@ -315,7 +314,7 @@ test("opens a photo, moves across pages, and returns to the last one", async () 
 test("a photo opened by its address has neighbours too", async () => {
   library.photos = Array.from({ length: 130 }, (_, index) => 130 - index);
   library.progress = { ...quiet, total: 130, done: 130, photos: 130 };
-  open({}, "owner", "/photos/12");
+  open({}, true, "/photos/12");
   await expectOpen(12);
   await press("ArrowRight", 11);
   fireEvent.click(screen.getByRole("button", { name: text.close }));

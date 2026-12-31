@@ -2,6 +2,20 @@ const numberOf = (count: number) => count.toLocaleString("en");
 const photosOf = (count: number) =>
   count === 1 ? "1 photo" : `${numberOf(count)} photos`;
 const listOf = (names: string[]) => new Intl.ListFormat("en").format(names);
+const eitherOf = (names: string[]) =>
+  new Intl.ListFormat("en", { type: "disjunction" }).format(names);
+
+/** Who did something. The name is empty when that account was removed. */
+interface Who {
+  by: string | null;
+  by_you: boolean;
+}
+
+const nameOf = ({ by, by_you }: Who) =>
+  by_you ? "You" : (by ?? "Someone whose account was removed");
+/** The same in the middle of a sentence. */
+const doerOf = ({ by, by_you }: Who) =>
+  by_you ? "you" : (by ?? "someone whose account was removed");
 
 /** What a photo does not have, so that a search cannot judge it. */
 interface Lack {
@@ -65,6 +79,80 @@ export const text = {
   passwordChanged:
     "Your password was changed. Other browsers have been logged out.",
 
+  forgotPassword:
+    "Forgotten your password? The owner of this library can give you a new one.",
+  choosePasswordTitle: "Choose your own password",
+  choosePasswordExplanation:
+    "The owner knows your first password, so choose another one that only you know. You can change it again later.",
+  choosePassword: "Save and continue",
+  stillFirstPassword: "This is your first password. Choose a different one.",
+
+  accounts: "Family accounts",
+  accountsExplanation:
+    "Everyone with an account sees the same photos and people. Family members can search, add photos, and name or correct people. Only you can manage accounts and the photo folder, and delete photos that others have added.",
+  accountList: (count: number) => `Accounts (${String(count)})`,
+  accountStates: {
+    owner: "Owner",
+    family: "Family member",
+    new: "Has not chosen a password yet",
+  },
+  addAccount: "Add a family member",
+  createAccount: "Create account",
+  firstPassword: "First password",
+  firstPasswordHint:
+    "At least 10 characters. You can see it here, because you have to pass it on. It is replaced at the first login.",
+  accountCreated: (name: string) =>
+    `The account for ${name} was created. Tell them the name and the first password.`,
+  accountNameTaken: "There is already an account with this name.",
+  accountGone: "This account was already removed.",
+  resetPassword: "Reset password",
+  resetPasswordOf: (name: string) => `Reset password of ${name}`,
+  resetExplanation: (name: string) =>
+    `${name} is logged out everywhere, and has to choose a new password after logging in with this one.`,
+  passwordWasReset: (name: string) =>
+    `The password was reset. Tell ${name} the new first password.`,
+  removeAccount: "Remove account",
+  removeAccountOf: (name: string) => `Remove account of ${name}`,
+  removeAccountTitle: (name: string) => `Remove the account of ${name}?`,
+  removeAccountExplanation: (name: string) => [
+    `${name} is logged out everywhere and cannot log in any more. This cannot be undone.`,
+    `Everything ${name} added stays: photos, names and answers. Face forgets who added it, and only shows “${nameOf({ by: null, by_you: false })}”.`,
+    `Photos and faces of ${name} stay too. To delete those, use the pages Photos and People. Backups you made before still hold the account.`,
+  ],
+  accountRemoved: (name: string) => `The account of ${name} was removed.`,
+  onlyForOwner: "Only the owner of this library can use this page.",
+
+  faceHistory: "History",
+  faceHistoryTitle: "History of this face",
+  faceIsNow: (person: { name: string | null } | null, confirmed: boolean) => {
+    if (!person) return "This face does not belong to anyone at the moment.";
+    if (!person.name) return "This face is in a group without a name.";
+    return confirmed
+      ? `This is ${person.name}. Someone confirmed it.`
+      : `Face thinks that this is ${person.name}. Nobody has confirmed it.`;
+  },
+  noHistory: "Nobody has said anything about this face yet.",
+  whatWasSaid: (who: Who, yes: string[], no: string[], notSure: string[]) => {
+    const name = nameOf(who);
+    if (yes.length > 0)
+      return (
+        `${name} said that this is ${listOf(yes)}` +
+        (no.length > 0 ? `, and not ${eitherOf(no)}.` : ".")
+      );
+    if (no.length > 0) return `${name} said that this is not ${eitherOf(no)}.`;
+    return `${name} ${who.by_you ? "were" : "was"} not sure whether this is ${eitherOf(notSure)}.`;
+  },
+  someoneWithoutName: "someone without a name",
+  undoneBy: (who: Who, time: string) => `Undone by ${doerOf(who)}, ${time}`,
+  newerCounts: "A newer answer counts instead.",
+  undoWhat: (what: string) => `Undo: ${what}`,
+  undoExplanation:
+    "After undoing an answer, the one before it counts again. If there is none, Face decides by itself.",
+  undoOnlyOwn:
+    "You can undo your own answers. The owner can undo those of everyone.",
+  historyGone:
+    "This has changed in the meantime. Close the history and open it again.",
+
   photos: "Photos",
   noPhotos: "There are no photos yet. Add some below.",
   scanning: "Scanning photos",
@@ -103,6 +191,8 @@ export const text = {
   } as Record<number, string>,
   uploadedPhotos: (count: number) => `Uploaded photos (${String(count)})`,
   onlyNewest: (count: number) => `Only the newest ${String(count)} are shown.`,
+  deleteOnlyOwn:
+    "You can delete photos that nobody else has uploaded. For the others, ask the owner.",
   scanStates: {
     waiting: "Waiting to be scanned",
     done: "Scanned",

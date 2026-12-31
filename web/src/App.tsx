@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { type Account, getSession, type SessionState } from "./api";
+import { AccountsPage } from "./pages/AccountsPage";
+import { ChoosePasswordPage } from "./pages/ChoosePasswordPage";
 import { ExamplePage } from "./pages/ExamplePage";
 import { FolderPage } from "./pages/FolderPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OnlyOwnerPage } from "./pages/OnlyOwnerPage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PersonPage } from "./pages/PersonPage";
 import { PhotosPage } from "./pages/PhotosPage";
@@ -55,7 +58,16 @@ export function App() {
   }
   if (session.needs_setup) return <SetupPage onLoggedIn={logIn} />;
   if (!session.account) return <LoginPage onLoggedIn={logIn} />;
+  if (session.account.must_choose_password)
+    return (
+      <ChoosePasswordPage
+        account={session.account}
+        onChosen={logIn}
+        onLoggedOut={logOut}
+      />
+    );
 
+  const isOwner = session.account.role === "owner";
   const layout = <Layout account={session.account} onLoggedOut={logOut} />;
   return (
     <Messages>
@@ -63,11 +75,7 @@ export function App() {
         <Routes>
           <Route element={layout}>
             {/* One page for both, so that the list and uploads go on behind an open photo. */}
-            <Route
-              element={
-                <PhotosPage account={session.account} onLoggedOut={logOut} />
-              }
-            >
+            <Route element={<PhotosPage onLoggedOut={logOut} />}>
               <Route index element={null} />
               <Route path="photos/:photoId" element={null} />
             </Route>
@@ -91,7 +99,23 @@ export function App() {
             </Route>
             <Route
               path="folder"
-              element={<FolderPage onLoggedOut={logOut} />}
+              element={
+                isOwner ? (
+                  <FolderPage onLoggedOut={logOut} />
+                ) : (
+                  <OnlyOwnerPage title={text.folder} />
+                )
+              }
+            />
+            <Route
+              path="accounts"
+              element={
+                isOwner ? (
+                  <AccountsPage onLoggedOut={logOut} />
+                ) : (
+                  <OnlyOwnerPage title={text.accounts} />
+                )
+              }
             />
             <Route
               path="people"

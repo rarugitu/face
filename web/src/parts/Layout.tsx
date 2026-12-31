@@ -41,6 +41,8 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
         return;
       }
     }
+    // Someone else may log in next, and should not start on the page of this person.
+    window.history.replaceState(null, "", "/");
     props.onLoggedOut();
   }
 
@@ -57,7 +59,10 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
           <NavLink to="/search">{text.search}</NavLink>
           <NavLink to="/questions">{text.questionsLink(openQuestions)}</NavLink>
           {props.account.role === "owner" && (
-            <NavLink to="/folder">{text.folder}</NavLink>
+            <>
+              <NavLink to="/folder">{text.folder}</NavLink>
+              <NavLink to="/accounts">{text.accounts}</NavLink>
+            </>
           )}
         </nav>
         <span className="account">{props.account.name}</span>

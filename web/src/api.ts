@@ -2,6 +2,8 @@
 export interface Account {
   name: string;
   role: "owner" | "family";
+  /** The owner set the password. Until they choose another one, they can do nothing else. */
+  must_choose_password: boolean;
 }
 
 export interface SessionState {
@@ -36,6 +38,8 @@ export interface Upload {
   state: "waiting" | "done" | "skipped";
   /** Why it was skipped. */
   reason: string | null;
+  /** Family members may delete only what nobody else has uploaded. */
+  may_delete: boolean;
 }
 
 export interface Uploads {
@@ -241,6 +245,39 @@ export async function changePassword(
   password: string,
 ): Promise<void> {
   await post("/api/password", { current, new: password });
+}
+
+/** Replaces the first password, which was used a moment ago to log in. */
+export async function chooseOwnPassword(password: string): Promise<void> {
+  await post("/api/password", { new: password });
+}
+
+export interface ListedAccount extends Account {
+  id: number;
+}
+
+/** Everyone who can log in. Only for the owner, as are the three below. */
+export async function getAccounts(): Promise<ListedAccount[]> {
+  const response = await request("/api/accounts");
+  return ((await response.json()) as { accounts: ListedAccount[] }).accounts;
+}
+
+export async function createAccount(
+  name: string,
+  password: string,
+): Promise<void> {
+  await post("/api/accounts", { name, password });
+}
+
+export async function resetPassword(
+  id: number,
+  password: string,
+): Promise<void> {
+  await post(`/api/accounts/${String(id)}/password`, { password });
+}
+
+export async function removeAccount(id: number): Promise<void> {
+  await request(`/api/accounts/${String(id)}`, { method: "DELETE" });
 }
 
 export async function getFolder(): Promise<FolderState> {
@@ -599,4 +636,48 @@ export async function undoAnswer(
   const address = `/api/questions/answers/${String(id)}/undo`;
   const response = await post(address, { first });
   return (await response.json()) as Questions;
+}
+
+/** Who did something. The name is empty when that account was removed. */
+export interface Doer {
+  by: string | null;
+  by_you: boolean;
+  at: string;
+}
+
+/** What someone said about a face at one moment. Moving it says "no" and "yes" at once. */
+export interface HistoryAction extends Doer {
+  said: {
+    answer_id: number;
+    person: { id: number; name: string | null };
+    answer: AnswerKind;
+  }[];
+  undone: Doer | null;
+  /** Not undone, and no newer answer has taken its place. */
+  counts: boolean;
+  may_undo: boolean;
+}
+
+export interface FaceHistory {
+  /** Who the face is now, and whether a person confirmed that. */
+  person: { id: number; name: string | null } | null;
+  confirmed: boolean;
+  /** The newest first. */
+  actions: HistoryAction[];
+}
+
+const historyAddress = (face: number) => `/api/faces/${String(face)}/history`;
+
+export async function getHistory(face: number): Promise<FaceHistory> {
+  const response = await request(historyAddress(face));
+  return (await response.json()) as FaceHistory;
+}
+
+export async function undoAction(
+  face: number,
+  action: HistoryAction,
+): Promise<FaceHistory> {
+  const answers = action.said.map((said) => said.answer_id);
+  const response = await post(`${historyAddress(face)}/undo`, { answers });
+  return (await response.json()) as FaceHistory;
 }

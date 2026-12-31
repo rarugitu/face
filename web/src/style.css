@@ -680,6 +680,26 @@ select {
   gap: 0.25rem 1rem;
 }
 
+/* Family accounts, and the history of a face. */
+.history {
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.history small {
+  display: block;
+  color: var(--quiet);
+}
+
+.first-password input {
+  font-family: ui-monospace, monospace; /* tells similar letters apart */
+}
+
 /*
  * Phones and tablets. No computer window is as narrow as 30rem, and some phones with a pen say that
  * they have something more exact than a finger.

@@ -84,8 +84,8 @@ export function PhotoViewer(props: {
   onMove: (id: number) => void;
   onClose: () => void;
   onLoggedOut: () => void;
-  /** What people can do with a face, shown next to its name. */
-  faceActions?: (face: FaceDetails) => ReactNode;
+  /** What people can do with a face, shown next to its name. `onChange` looks at it again. */
+  faceActions?: (face: FaceDetails, onChange: () => void) => ReactNode;
 }) {
   const { id, previous, next, onMove, onClose, onLoggedOut } = props;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -320,7 +320,16 @@ export function PhotoViewer(props: {
         <p className="hint for-fingers">
           {full ? text.fullSizeFingers : text.viewerFingers}
         </p>
-        {photo && <PhotoFacts photo={photo} faceActions={props.faceActions} />}
+        {photo && (
+          <PhotoFacts
+            photo={photo}
+            faceActions={(face) =>
+              props.faceActions?.(face, () => {
+                setAttempt((before) => before + 1);
+              })
+            }
+          />
+        )}
       </section>
     </dialog>
   );

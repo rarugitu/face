@@ -28,6 +28,7 @@ export function LoginPage(props: { onLoggedIn: (account: Account) => void }) {
             maxLength={200}
           />
         </Form>
+        <p>{text.forgotPassword}</p>
       </Page>
     </main>
   );

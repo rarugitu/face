@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  type Account,
   deleteUpload,
   getNeighbours,
   getPhotos,
@@ -175,10 +174,7 @@ function useNeighbours(id: number | undefined, onLoggedOut: () => void) {
   return found && found.id === id ? found : undefined;
 }
 
-export function PhotosPage(props: {
-  account: Account;
-  onLoggedOut: () => void;
-}) {
+export function PhotosPage(props: { onLoggedOut: () => void }) {
   const { onLoggedOut } = props;
   const [uploads, setUploads] = useState<Uploads>();
   const [progress, setProgress] = useState<ScanProgress>();
@@ -315,12 +311,15 @@ export function PhotosPage(props: {
           {uploads.uploads.length < uploads.count && (
             <p>{text.onlyNewest(uploads.uploads.length)}</p>
           )}
+          {uploads.uploads.some((upload) => !upload.may_delete) && (
+            <p>{text.deleteOnlyOwn}</p>
+          )}
           <ul className="files">
             {uploads.uploads.map((upload) => (
               <li key={upload.id}>
                 <span className="path">{nameOf(upload)}</span>
                 <span>{describeState(upload)}</span>
-                {props.account.role === "owner" && (
+                {upload.may_delete && (
                   <button
                     type="button"
                     aria-label={text.deletePhoto(nameOf(upload))}
@@ -344,7 +343,9 @@ export function PhotosPage(props: {
           onMove={moveTo}
           onClose={viewer.close}
           onLoggedOut={onLoggedOut}
-          faceActions={(face) => <FaceLink face={face} />}
+          faceActions={(face, onChange) => (
+            <FaceLink face={face} onChange={onChange} />
+          )}
         />
       )}
       {deleting && (
