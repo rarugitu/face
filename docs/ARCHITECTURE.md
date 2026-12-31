@@ -687,6 +687,8 @@ On the Pi, `nightly.py` saves the database on the NAS every night (`R7`). It is 
 - **Warnings.** The website warns the owner when the last try failed, and when the last good backup is older than 36 hours. The second one also covers a job that never ran or did not reach the database. `FACE_NIGHTLY_BACKUPS` says that there should be backups at all, so Docker Compose never warns.
 - **The time** is that of the Pi, because k3s uses its clock when the job names no time zone. After a night that was missed, k3s starts the job up to 20 hours later. A lock in the database keeps two backups apart, also one by hand.
 
+With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbox on a MacBook, making it took 5 seconds and 136 MB of memory, and restoring it 2 seconds.
+
 **Restoring one** with `deploy/k3s/restore.sh`:
 
 - It starts a pod with the image of the server, checks the file, asks, pauses the nightly backups, stops the server and the scanner, and runs `face-backup restore` in the pod. Whatever happens, it removes the pod and starts Face again. If the computer that runs it is turned off halfway, `make deploy` starts Face again.
