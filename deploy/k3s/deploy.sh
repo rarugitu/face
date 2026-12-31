@@ -63,7 +63,7 @@ nas_help="See \"Connect the NAS\" in docs/PI.md"
 # One that is off does not stop us.
 folders=$(on_pi "cd /mnt/face/photos/nas && ls -1") \
   || fail "there is no folder /mnt/face/photos/nas on the Pi. $nas_help"
-[ -n "$folders" ] || fail "the Pi connects no folder with photos. $nas_help"
+[ -n "$folders" ] || say "No folder with photos is connected yet. Face only shows uploads until then"
 # shellcheck disable=SC2016 # meant for the shell on the Pi
 on_pi 'for folder in /mnt/face/photos/nas/* /mnt/face/uploads/nas /mnt/face/backups/nas; do
   timeout 60 ls "$folder" >/dev/null 2>&1 &
@@ -81,6 +81,7 @@ connected() {
   || fail "something is connected at /mnt/face/photos/nas itself. Each folder needs a name in it. $nas_help"
 # "fail" ends only the loop here, and "exit" after it the rest.
 printf '%s\n' "$folders" | while IFS= read -r folder; do
+  [ -n "$folder" ] || continue
   case $(connected "/mnt/face/photos/nas/$folder") in
     ro) say "Photos: $folder" ;;
     off) say "Photos: $folder, which does not answer now. Going on without it" ;;
@@ -208,6 +209,7 @@ for part in server scanner; do
   mounts=$(on_pi "$kubectl exec deployment/$part --container $part -- cat /proc/mounts") \
     || fail "Face runs, but does not say how the $part sees the NAS"
   printf '%s\n' "$folders" | while IFS= read -r folder; do
+    [ -n "$folder" ] || continue
     case $(connected "/photos/nas/$folder") in
       ro | off) ;;
       rw) fail "Face runs, but the $part could change your photos. Restart the Pi, and run this again" ;;

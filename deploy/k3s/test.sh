@@ -222,7 +222,13 @@ apply <<END
 END
 refuses "k3s has a storageclass/face-ssd that is not from here"
 kubectl delete storageclass face-ssd >/dev/null
-deploy || fail "the first start does not work"
+# Without any photos at first. Their folders come while Face is running.
+on_node "umount $photos/Family '$photos/Zdjęcia Anny' && rmdir $photos/*"
+deploy >"$work/said" || { cat "$work/said"; fail "the first start does not work"; }
+cat "$work/said"
+grep -q "No folder with photos" "$work/said" || fail "it does not say that there are no photos"
+connect family Family
+connect anna "Zdjęcia Anny"
 [ "$(kubectl get secret database --output jsonpath='{.data.password}' | wc -c | tr -d ' ')" = 64 ] \
   || fail "the database has no random password"
 password=$(kubectl get secret database --output jsonpath='{.data.password}')
@@ -530,7 +536,7 @@ newer=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.co
 client nas-is-on || fail "the new version does not know the old library"
 
 step "A folder is taken away for good"
-on_node "umount '$photos/Zdjęcia Anny' && rmdir '$photos/Zdjęcia Anny'"
+on_node "umount $photos/Family '$photos/Zdjęcia Anny' && rmdir '$photos/Zdjęcia Anny'"
 client forget || fail "the photos of a folder that was taken away cannot be removed"
 
 step "Done"
