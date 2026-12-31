@@ -44,7 +44,9 @@ async function makeRotated(page: Page, photo: Buffer): Promise<Buffer> {
 }
 
 const viewer = (page: Page) => page.locator("dialog.viewer");
-const preview = (page: Page) => viewer(page).locator('img[src$="/preview"]');
+/** The open photo, and not the ones beside it. */
+const open = (page: Page) => viewer(page).locator(".slide:not([aria-hidden])");
+const preview = (page: Page) => open(page).locator('img[src$="/preview"]');
 const fullSize = (page: Page) => viewer(page).locator('img[src$="/full"]');
 const inGrid = (page: Page) => page.locator(".photo-grid a");
 
@@ -57,7 +59,7 @@ const sizeOf = (image: Locator) =>
 
 /** Where the outline is on the photo: left, top, right and bottom, as fractions of the photo. */
 async function outlineOn(page: Page): Promise<number[]> {
-  const outline = viewer(page).locator(".outline");
+  const outline = open(page).locator(".outline");
   await expect(outline).toHaveCount(1);
   const face = await outline.boundingBox();
   const photo = await preview(page).boundingBox();
@@ -131,9 +133,9 @@ test("looking at photos in the viewer", async ({ page }) => {
       name: text.outlineFaces,
     });
     await button.click();
-    await expect(viewer(page).locator(".outline")).toHaveCount(0);
+    await expect(open(page).locator(".outline")).toHaveCount(0);
     await button.click();
-    await expect(viewer(page).locator(".outline")).toHaveCount(1);
+    await expect(open(page).locator(".outline")).toHaveCount(1);
   });
 
   await test.step("a rotated photo", async () => {
