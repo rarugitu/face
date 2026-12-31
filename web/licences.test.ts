@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { expect, test } from "vitest";
-import { withoutText } from "./licences";
+import { mapLicence, withoutText } from "./licences";
 
 test("names the packages without a licence text", () => {
   const list = [
@@ -13,4 +14,11 @@ test("names the packages without a licence text", () => {
 
 test("accepts a list in which every package has one", () => {
   expect(withoutText("# Licenses\n\n## good - 2.0.0\n\nMIT\n")).toEqual([]);
+});
+
+test("the map comes with its licence", () => {
+  const list = `# Licenses\n${mapLicence()}`;
+  expect(list).toContain("Natural Earth");
+  expect(list).toContain("Copyright 2013-2019 Michael Bostock");
+  expect(withoutText(list)).toEqual([]);
 });

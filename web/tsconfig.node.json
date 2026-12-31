@@ -12,5 +12,12 @@
     "noEmit": true,
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo"
   },
-  "include": ["*.config.ts", "licences.ts", "*.test.ts", "journeys", "src/text"]
+  "include": [
+    "*.config.ts",
+    "licences.ts",
+    "*.test.ts",
+    "journeys",
+    "src/text",
+    "tools"
+  ]
 }

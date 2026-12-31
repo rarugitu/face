@@ -10,6 +10,6 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: "./src/test-setup.ts",
-    include: ["src/**/*.test.tsx", "*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "*.test.ts"],
   },
 });

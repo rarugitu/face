@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
 
 /** The licences of all packages that end up in the web interface. The bottom of every page links to it. */
@@ -12,10 +13,25 @@ export function withoutText(list: string): string[] {
     .map((part) => part.trim());
 }
 
-/** Stops the build when a package has no licence text, because then we may not pass it on. */
+/** The map is not a package, so Vite does not know about it. */
+export const mapLicence = () =>
+  `\n## Natural Earth, the outlines of the map (public domain)\n\n${readFileSync(
+    new URL("src/map/LICENCE.txt", import.meta.url),
+    "utf8",
+  )}`;
+
+/** Adds the licence of the map. Stops the build when a package has no licence text, because then we may not pass it on. */
 export function needLicences(): Plugin {
   return {
     name: "need-licences",
+    generateBundle: {
+      order: "post",
+      handler(_, files) {
+        for (const file of Object.values(files))
+          if (file.type === "asset" && file.fileName === LICENCES)
+            file.source = file.source.toString() + mapLicence();
+      },
+    },
     writeBundle(_, files) {
       const list = Object.values(files).find(
         (file) => file.fileName === LICENCES,
