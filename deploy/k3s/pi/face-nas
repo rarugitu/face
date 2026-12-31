@@ -1,0 +1,235 @@
+#!/bin/sh
+# Connects the folders of the NAS to the Pi, over SMB. Runs on the Pi, as root. See docs/PI.md.
+#
+#   sudo face-nas            does what /etc/face/nas-folders says, and tries out every folder
+#   sudo face-nas password   the same, but asks for the password of the NAS user again
+#
+# It makes two systemd units for each folder: one waits until somebody looks into the folder, and
+# then the other one connects it. So the Pi starts without the NAS, and finds it again by itself.
+set -eu
+export LC_ALL=C # letters are only bytes here, so names in any language stay as they are
+
+settings=/etc/face/nas-folders
+password=/etc/face/nas-password
+units=/etc/systemd/system
+top=/mnt/face
+mark="# Made by face-nas from $settings. Change that file instead."
+
+# How a folder is connected
+# - vers=3,seal: SMB 3 or newer, encrypted. Nobody in the network can read or change anything.
+# - uid, gid, file_mode, dir_mode: on the Pi, only Face (10001) and root get in. What the user may do
+#   on the NAS counts as well.
+# - nosuid,nodev,noexec: files from the NAS are never programs or devices.
+# - soft,echo_interval=10: when the NAS is off, there is an error after about half a minute, and no
+#   endless waiting. The usual 60 would make it about three minutes.
+# - iocharset=utf8,mapposix: names in all languages, also with characters that SMB does not allow.
+# - serverino: files keep the number that the NAS gave them.
+common=vers=3,seal,uid=10001,gid=10001,forceuid,forcegid,nosuid,nodev,noexec,noatime
+common=$common,soft,echo_interval=10,iocharset=utf8,mapposix,serverino
+# actimeo=30: what the NAS says about all files of a folder at once counts for 30 seconds. With the
+# usual 1 second, Face would have to ask again for single files, and that takes long with many.
+photos=ro,file_mode=0400,dir_mode=0500,actimeo=30
+# Face alone writes here, and locks nothing. So there is no need for "nobrl".
+writable=rw,file_mode=0600,dir_mode=0700
+
+fail() {
+  echo "Failed: $1" >&2
+  exit 1
+}
+
+[ "$(id -u)" = 0 ] || fail "run it with sudo"
+command -v mount.cifs >/dev/null || fail "a program is missing: sudo apt install cifs-utils"
+
+mkdir -p /etc/face
+chmod 700 /etc/face
+if [ ! -e "$settings" ]; then
+  cat >"$settings" <<'EXAMPLE'
+# The folders of the NAS that Face uses. After a change, run: sudo face-nas
+
+# The address of the NAS, and the user that you have made there for Face
+nas = 192.0.2.10
+user = face
+
+# Your photos, only for reading. One line for each folder:
+#   photos/<its name in Face> = <shared folder on the NAS, and the folder in it if it is not all>
+# Do not change a name later. For Face it would be another folder.
+photos/Family = photo
+photos/Anna = homes/anna/Photos
+
+# Where Face saves what people upload
+uploads = face-uploads
+EXAMPLE
+  echo "Fill in your folders, and run this again: sudo nano $settings"
+  exit 0
+fi
+
+# First everything is read and checked, so that a mistake changes nothing.
+work=$(mktemp -d)
+trap 'stty echo 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+mkdir "$work/units"
+: >"$work/places"
+
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+in_unit() { printf '%s' "$1" | sed 's/%/%%/g'; } # "%" has a meaning in the files of systemd
+
+nas=
+user=
+number=0
+wrong() { fail "$settings, line $number: $1"; }
+add() { # its place on the Pi, its place on the NAS, options
+  unit=$(systemd-escape --path --suffix=mount "$1")
+  [ ! -e "$work/units/$unit" ] || wrong "there are two folders with this name"
+  {
+    echo "$mark"
+    printf '[Unit]\nDescription=Face: %s\n' "$(in_unit "$1")"
+    # Otherwise systemd gives up for good after 5 quick failures, and Face would not see the NAS again.
+    echo "StartLimitIntervalSec=0"
+    printf '[Mount]\nWhat=//%s/%s\nWhere=%s\n' "$nas" "$(in_unit "$2")" "$(in_unit "$1")"
+    printf 'Type=cifs\nTimeoutSec=30\nOptions=%s,%s,credentials=%s,username=%s\n' \
+      "$3" "$common" "$password" "$user"
+  } >"$work/units/$unit"
+  {
+    echo "$mark"
+    printf '[Unit]\nDescription=Face: connects %s when somebody looks\n' "$(in_unit "$1")"
+    printf '[Automount]\nWhere=%s\n[Install]\nWantedBy=multi-user.target\n' "$(in_unit "$1")"
+  } >"$work/units/${unit%.mount}.automount"
+  printf '%s\n' "$1" >>"$work/places"
+}
+
+while IFS= read -r line || [ -n "$line" ]; do
+  number=$((number + 1))
+  line=$(trim "$line")
+  case $line in
+    "" | "#"*) continue ;;
+    *=*) ;;
+    *) wrong "there is no \"=\"" ;;
+  esac
+  # A name on the left can hold no "=", and a folder on the NAS can.
+  key=$(trim "${line%%=*}")
+  value=$(trim "${line#*=}")
+  [ -n "$value" ] || wrong "there is nothing after the \"=\""
+  case $line in
+    *[[:cntrl:]]* | *\\* | *,*) wrong "commas, backslashes and tabs do not work" ;;
+  esac
+  case $key in
+    nas)
+      case $value in *[!A-Za-z0-9.-]*) wrong "this is not the address or name of a NAS" ;; esac
+      nas=$value
+      continue
+      ;;
+    user)
+      case $value in *[!A-Za-z0-9._-]*) wrong "choose a user name with plain letters and digits" ;; esac
+      user=$value
+      continue
+      ;;
+  esac
+  if [ -z "$nas" ] || [ -z "$user" ]; then wrong "\"nas\" and \"user\" have to come first"; fi
+  value=$(printf '%s' "$value" | sed 's|^/*||; s|/*$||')
+  case /$value/ in
+    // | *//* | */./* | */../*) wrong "this is not a folder on the NAS" ;;
+    /volume[0-9]*) wrong "leave out the volume. It starts with the name of the shared folder" ;;
+  esac
+  case $key in
+    photos/*)
+      name=${key#photos/}
+      case $name in "" | .* | */*) wrong "a name cannot be empty, start with a dot or hold a \"/\"" ;; esac
+      add "$top/photos/nas/$name" "$value" "$photos"
+      ;;
+    # A folder that Face may write to. For another one, add its name here.
+    uploads | backups) add "$top/$key/nas" "$value" "$writable" ;;
+    *) wrong "\"$key\" is not something to connect. Photos need a name, such as photos/Family" ;;
+  esac
+done <"$settings"
+grep -q "^$top/photos/" "$work/places" || fail "there is no folder with photos in $settings"
+grep -qx "$top/uploads/nas" "$work/places" || fail "there is no folder for uploads in $settings"
+
+# In a file that only root can read, and never in a command, where others could see it.
+again=no
+if [ ! -s "$password" ] || [ "${1:-}" = password ]; then
+  [ ! -t 0 ] || stty -echo
+  printf 'Password of the NAS user %s: ' "$user" >&2
+  IFS= read -r secret || [ -n "$secret" ] || fail "there is no password"
+  [ ! -t 0 ] || { stty echo && echo >&2; }
+  [ -n "$secret" ] || fail "there is no password"
+  (umask 077 && printf 'password=%s\n' "$secret" >"$password.new")
+  mv "$password.new" "$password"
+  secret=
+  again=yes
+fi
+
+stop() { # a .mount unit, and its place
+  systemctl disable --quiet --now "${1%.mount}.automount" 2>/dev/null || true
+  # Face may be reading in it. Then it goes as soon as nobody uses it any more.
+  systemctl stop "$1" 2>/dev/null || true
+  ! grep -qF " $(printf '%s' "$2" | sed 's/ /\\040/g') " /proc/mounts || umount --lazy "$2"
+}
+
+# What is not in the list any more, or has changed
+for old in "$units"/mnt-face-*.mount; do
+  grep -qsxF "$mark" "$old" || continue
+  unit=${old##*/}
+  if [ "$again" = no ] && cmp -s "$old" "$work/units/$unit"; then continue; fi
+  place=$(systemd-escape --unescape --path "${unit%.mount}")
+  stop "$unit" "$place"
+  if [ ! -e "$work/units/$unit" ]; then
+    rm -f "$old" "${old%.mount}.automount"
+    # Only if it is empty. This is what tells Face that the folder is gone on purpose.
+    rmdir "$place" || fail "$place is not empty, although nothing is connected there"
+    echo "Disconnected: $place"
+  fi
+done
+
+# Only root may write to these. Otherwise uploads could end up on the Pi while the NAS is off.
+(umask 022 && mkdir -p "$top/photos/nas" "$top/uploads")
+install -m 644 "$work"/units/* "$units/"
+systemctl daemon-reload
+
+problems=0
+explain() { # a .mount unit, and when this began
+  # Connected, but nobody may look into it: a folder with only "Traverse", for example.
+  if grep -q "Permission denied" "$work/why"; then
+    why=13
+  else
+    why=$(journalctl --unit "$1" --since "$2" --output cat 2>/dev/null \
+      | sed -n 's/.*mount error(\([0-9]*\)).*/\1/p' | tail -n 1)
+  fi
+  case $why in
+    13) echo "the NAS refuses. Check the password, and the rights of the user \"$user\" on this folder" ;;
+    2 | 6) echo "there is no such folder on the NAS, or the user \"$user\" may not see it" ;;
+    95 | 22) echo "the NAS does not offer SMB 3 with encryption" ;;
+    *) echo "the NAS does not answer. Is it on, and is its address $nas?" ;;
+  esac
+}
+while IFS= read -r place; do
+  unit=$(systemd-escape --path --suffix=mount "$place")
+  systemctl enable --quiet --now "${unit%.mount}.automount"
+  since=$(date "+%Y-%m-%d %H:%M:%S")
+  if ! timeout 60 ls "$place" >"$work/list" 2>"$work/why"; then
+    echo "PROBLEM: $place: $(explain "$unit" "$since")"
+    problems=$((problems + 1))
+    continue
+  fi
+  case $place in
+    "$top/photos/"*)
+      if [ -s "$work/list" ]; then
+        echo "Connected: $place"
+      else
+        echo "PROBLEM: $place is connected, but empty"
+        problems=$((problems + 1))
+      fi
+      ;;
+    *)
+      if (umask 077 && : >"$place/.face-test") 2>/dev/null && rm "$place/.face-test"; then
+        echo "Connected: $place"
+      else
+        echo "PROBLEM: $place is connected, but the user \"$user\" may not write there"
+        problems=$((problems + 1))
+      fi
+      ;;
+  esac
+done <"$work/places"
+[ "$problems" = 0 ] || {
+  echo "Folders with a problem are tried again whenever Face looks into them."
+  exit 1
+}

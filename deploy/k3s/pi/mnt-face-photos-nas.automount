@@ -1,8 +1,0 @@
-[Unit]
-Description=Face: the family photos on the NAS, only for reading, connected when somebody looks
-
-[Automount]
-Where=/mnt/face/photos/nas
-
-[Install]
-WantedBy=multi-user.target
