@@ -85,8 +85,9 @@ The details are in `server/src/face/tables.py`.
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
+| `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
 | `uploaders` | An uploaded file, and a user who uploaded it | Several people can upload the same photo. The user is empty once that account is removed. |
-| `unfinished_deletions` | Content hash of a deleted upload whose file may still be on the disk, time | Usually empty. See "Uploads". |
+| `unfinished_deletions` | A path below the uploads whose file has to go, what the file looked like, and when | Usually empty. New uploads are here for a moment too. See "Uploads". |
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
@@ -152,17 +153,30 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 **Uploads**
 
-- `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/<content hash>/<file name>` and `previews/`.
+- `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/` and `previews/`.
+- **The name of the file** is the date of the photo: `uploads/2026/03/202603121122.jpg` was taken on 12 March 2026 at 11:22, as the camera's clock showed it. `upload_names.py` makes these names, so that people can find photos without the app.
+  - More photos from the same minute get `-2`, `-3` and so on, even if one is a JPEG and the other a PNG.
+  - Without a date, a photo keeps its name, in the folder of the month of its upload. Names that differ only in capital letters count as the same, because many disks and network shares cannot tell them apart. Characters that Windows does not allow become `_`.
+  - The ending stays, in small letters. The content never changes.
+  - The date comes from the process that checks the upload, and is checked like any other input.
+- **The name a photo came with** is in `uploads`. The app shows that one in the list of uploads and next to the photo, and a downloaded file gets it.
+- **Uploads from before this** stay in `uploads/<content hash>/<file name>`. Nothing depends on the kind of path any more.
 - An upload is saved in `incoming/` first, and moved only after `photos.py` could open it, in a process of its own. The size limits are the same as for scanning. One upload is checked at a time. If its sender leaves before the end of the check, it is not kept.
 - Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
 - The owner can delete every upload. Family members can delete only photos that nobody else has uploaded, see "Family accounts".
-- **A deleted file is never forgotten.** The transaction that deletes an upload also writes its hash into `unfinished_deletions`. The file is deleted after that, and the row last. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
-- **Uploading the photo again** in the meantime wins: it replaces the old file and removes the row.
+- **A deleted file is never forgotten.** The transaction that deletes an upload also writes its path into `unfinished_deletions`. The file is deleted after that, and the row last. Month and year folders that are empty then go too. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
+- **Uploading the photo again** in the meantime works. It gets the same name if the old file can be deleted at that moment, and another one if not.
+- **No file is ever overwritten.** An upload takes these steps, and only the short ones in the database keep others waiting. So a NAS that hangs holds up nobody else.
+  1. Choose a name that neither the database nor the disk has, and write it into `unfinished_deletions`. From then on, no other upload can get it.
+  2. Give the file that name with a hard link, which fails if something is there already. Then the next name is tried.
+  3. In one transaction, add the upload to the library and remove the row.
+- If the server dies in between, the row is still there, and the scanner deletes the file after an hour.
+- **Before a file is deleted,** it must still be the one that was uploaded, by its size and time or by its content. If somebody has changed it or put another one there, it stays on the disk.
 - **Uploads that the database does not know** are never deleted for that reason alone, because a lost database would then also cost the uploads.
 
 **Uploads on another disk** (`A12`). With `FACE_UPLOADS_DIR`, uploads are in a folder of their own, such as on the NAS, and previews stay in `FACE_STORAGE_DIR`.
 
-- Each photo keeps its name and content, in a folder named after its content.
+- People can look through the folders of years and months there, without the app.
 - A file cannot move from one disk to another in one step. So `incoming/`, and the work folders of a backup, exist on both disks. `Storage.file` says what belongs where.
 - Without the NAS, its place is an empty folder. Nobody but root may write to that one, so that no upload ends up under it. Uploads are refused then, deletions are finished later, and a backup is refused instead of leaving them out.
 
@@ -584,7 +598,7 @@ Harmful image files are a known way to take over the program that decodes them. 
 - It can use 4 GB of memory. The largest photos that the app takes need less: 8 bytes for each pixel, and 15 for WebP, so 3 GB for 200 megapixels. Beyond the limit, the reason is "too large".
 - It lets others go first, and on Linux it is the first to be stopped when memory runs out.
 
-**The server** stops the process after 2 minutes, or when the person leaves. It checks the answer like any other input. A process that crashes, hangs or answers nonsense counts as a failed photo, and is logged without details.
+**The server** stops the process after 2 minutes, or when the person leaves. It checks the answer like any other input, also the date that gives an upload its name. A process that crashes, hangs or answers nonsense counts as a failed photo, and is logged without details.
 
 **Speed.** Starting a process takes about 0.1 seconds, longer than opening most photos. So while photos keep coming, two spare processes are started in advance, and end 30 seconds after the last photo. They have seen no photo, and each opens only one. Using a process again would be faster still, but then a harmful photo could change what happens to the photos after it.
 
@@ -625,6 +639,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 - **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
 - **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, also those of helpers, what they work on, failed logins, whether visitors may look, and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
 - **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
+- **New names of uploads** did not need a new number for the layout. An older version of Face would refuse such names as damage, but it refuses the newer database before that, with the right message. Backups from older versions bring their uploads back to the old places.
 - **The connected folder is not included,** and neither is `deploy/.env`.
 - **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.
 - The default folder is `~/face-backups`: outside the repo, and not in a folder that a Mac may copy to iCloud, such as Documents.
@@ -638,10 +653,12 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 **Restoring**
 
 - The app is stopped. The file is checked and unpacked into `restoring/` in the `storage` volume first.
-- One transaction then empties the database, creates the tables in the version of the backup, fills them, and applies the newer database changes. Just before it ends, the files move to their places. Their names contain the hash of the photo, so they can lie next to the old ones.
-- The end of that transaction decides which library there is. Before it, the old library is complete, and after it the new one. Files that the database does not know are deleted afterwards. The same transaction lists the old uploads in `unfinished_deletions`, so the scanner deletes them if this is interrupted.
+- One transaction then empties the database, creates the tables in the version of the backup, fills them, and applies the newer database changes. Just before it ends, the files move to their places, next to the old ones.
+- **Another photo can have the same path** in the old library. It stays, because the old library needs it if anything fails now. The restored photo then gets the next free number, and the same transaction writes that into the database.
+- The end of that transaction decides which library there is. Before it, the old library is complete, and after it the new one. The same transaction lists the old uploads in `unfinished_deletions`. They are deleted right afterwards, or by the scanner if this is interrupted. Previews that the database does not know are deleted too.
+- **Uploads that neither library knows** stay, because somebody may have put them there, or the database was lost. Only folders named after a hash go, because nobody but Face makes those.
 - Postgres writes no errors into its log during this, because they would show the rows.
-- If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it tidies up. Uploads that a restore had already moved before it failed stay in the volume, unused, until the next restore. They are not deleted automatically, because a lost database would then also cost the uploads.
+- If something kills a backup or restore, the scanner deletes `backup/` and `restoring/` when it tidies up. Uploads that a restore had already moved before it failed stay in the volume, unused. They are not deleted automatically, because a lost database would then also cost the uploads. Restoring the same backup again uses them.
 
 A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and restoring it 17 seconds.
 

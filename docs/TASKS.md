@@ -156,7 +156,7 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
-- [ ] **T41 Uploads named after their date:** `A12`. Such as `2026/03/202603121122.jpg`: year, month, day, hour and minute when the photo was taken, as the camera's clock showed it. After T40, and before the first real upload on the Pi.
+- [x] **T41 Uploads named after their date:** `A12`. Such as `2026/03/202603121122.jpg`: year, month, day, hour and minute when the photo was taken, as the camera's clock showed it. After T40, and before the first real upload on the Pi.
   - More photos from the same minute get `-2`, `-3` and so on. Nothing is ever overwritten.
   - A photo without a date keeps its name, in the folder of the month of its upload.
   - The database keeps the original name. The content of the file never changes.
