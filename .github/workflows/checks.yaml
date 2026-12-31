@@ -40,6 +40,19 @@ jobs:
         run: make install-web && cd web && pnpm exec playwright install --with-deps chromium-headless-shell webkit
       - run: make check-${{ matrix.part }}
 
+  # The one check that the rules for main wait for. It stands for all parts, so those rules stay the
+  # same when a part is added. Without "always", GitHub skips it after a failure, and takes that as
+  # a pass.
+  ci:
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.check.result }}
+
   images:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
