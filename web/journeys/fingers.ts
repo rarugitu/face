@@ -8,11 +8,14 @@ interface Point {
 const STEPS = 8;
 
 /**
- * Puts one or more fingers on the page, moves each of them, and lifts them. In Chromium these are
- * real touches, so the browser may also scroll or zoom as on a phone. Playwright cannot do that in
- * WebKit, so there the page gets the events that such touches cause.
+ * Puts one or more fingers on the page and moves each of them. What it returns lifts them. In
+ * Chromium these are real touches, so the browser may also scroll or zoom as on a phone. Playwright
+ * cannot do that in WebKit, so there the page gets the events that such touches cause.
  */
-export async function drag(page: Page, ...fingers: [from: Point, to: Point][]) {
+export async function pull(
+  page: Page,
+  ...fingers: [from: Point, to: Point][]
+): Promise<() => Promise<void>> {
   const at = (step: number) =>
     fingers.map(([from, to], id) => ({
       id,
@@ -28,17 +31,16 @@ export async function drag(page: Page, ...fingers: [from: Point, to: Point][]) {
         type: step === 0 ? "touchStart" : "touchMove",
         touchPoints,
       });
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
-    await session.detach();
-    // Right after a swipe, the browser takes a touch for stopping it and not for a button.
-    await page.waitForTimeout(500);
-    return;
+    return async () => {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await session.detach();
+    };
   }
 
-  await page.evaluate((moves) => {
+  const lift = await page.evaluateHandle((moves) => {
     // Phones send all events of a finger to where it came down.
     const targets = (moves[0] ?? []).map(({ x, y }) =>
       document.elementFromPoint(x, y),
@@ -54,6 +56,22 @@ export async function drag(page: Page, ...fingers: [from: Point, to: Point][]) {
     };
     send("pointerdown", 0);
     for (let step = 1; step < moves.length; step++) send("pointermove", step);
-    send("pointerup", -1);
+    return () => {
+      send("pointerup", -1);
+    };
   }, moves);
+  return async () => {
+    await lift.evaluate((up) => {
+      up();
+    });
+  };
+}
+
+/** Like `pull`, and lifts the fingers at once. */
+export async function drag(page: Page, ...fingers: [from: Point, to: Point][]) {
+  const lift = await pull(page, ...fingers);
+  await lift();
+  // Right after a swipe, Chromium takes a touch for stopping it and not for a button.
+  if (page.context().browser()?.browserType().name() === "chromium")
+    await page.waitForTimeout(500);
 }

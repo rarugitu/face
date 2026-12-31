@@ -108,14 +108,51 @@ dialog.viewer[open] {
 /* The size of this box is what the photo is fitted into. */
 .stage {
   grid-area: stage;
+  position: relative;
   container-type: size;
   display: grid;
-  overflow: hidden;
+  overflow: clip; /* unlike hidden, nothing can scroll to the photos beside it */
   touch-action: pan-y; /* the rest is in useTouch.ts */
 }
 
-.stage > * {
+/* The open photo is in sight, and those before and after it are beside it. strip.ts moves them all
+   at once, and `--at` says how many places they have moved without the page knowing. */
+.strip {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  overflow: clip; /* a long name next to a face must not reach into the photo beside it */
+  transform: translateX(
+    calc((var(--at, 0) + var(--side)) * (100% + var(--gap)))
+  );
+}
+
+.slide > * {
   margin: auto;
+}
+
+.slide[aria-hidden] {
+  pointer-events: none;
+}
+
+/* In full size, the photo itself is what scrolls. */
+.stage.full .strip,
+.stage.full .slide {
+  display: contents;
+}
+
+.stage.full .picture {
+  margin: auto;
+}
+
+.stage.full .slide[aria-hidden] {
+  display: none;
 }
 
 /* Never larger than the photo itself, and always with its proportions. */
@@ -123,6 +160,10 @@ dialog.viewer[open] {
   position: relative;
   width: min(100cqw, 100cqh * var(--width) / var(--height), var(--width) * 1px);
   aspect-ratio: var(--width) / var(--height);
+}
+
+.slide .picture {
+  background: var(--raised); /* until the picture is there */
 }
 
 .stage.full {

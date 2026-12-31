@@ -1,9 +1,22 @@
-import { type CSSProperties, type RefObject, useEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from "react";
 import { fullSizeAddress, type PhotoDetails, previewAddress } from "../api";
 import { text } from "../text/en";
 import { describeWithFaces } from "./describePhoto";
-import { startScale, type View, wholeScale } from "./gestures";
+import {
+  type Neighbours,
+  type Side,
+  startScale,
+  type View,
+  wholeScale,
+} from "./gestures";
 import { Outlines } from "./Outlines";
+import { GAP } from "./strip";
 import { showView, useTouch } from "./useTouch";
 
 function scrollTo(area: HTMLElement, left: number, top: number) {
@@ -11,12 +24,30 @@ function scrollTo(area: HTMLElement, left: number, top: number) {
   area.scrollTop = top;
 }
 
+/** The open photo, and those beside it. A neighbour whose number is not known yet is left out. */
+function slidesOf(id: number, { previous, next }: Neighbours) {
+  const slides: { id: number; side: 0 | Side }[] = [{ id, side: 0 }];
+  if (typeof previous === "number" && previous !== id)
+    slides.unshift({ id: previous, side: -1 });
+  if (typeof next === "number" && next !== id && next !== previous)
+    slides.push({ id: next, side: 1 });
+  return slides;
+}
+
 /**
  * The photo, as large as fits or in full size. The box around it always has the proportions of the
  * upright photo, so the outlines fit at every size.
+ *
+ * The photos before and after it are beside it, out of sight until a finger pulls them in. Going on
+ * to one of them keeps its element, so the browser has nothing to load or to draw again.
  */
 export function PhotoPicture(props: {
-  photo: PhotoDetails;
+  id: number;
+  neighbours: Neighbours;
+  /** What is known about a photo so far. */
+  detailsOf: (id: number) => PhotoDetails | undefined;
+  /** Shown while the open photo is not known. */
+  children: ReactNode;
   outlines: boolean;
   full: boolean;
   /** What scrolls in full size. */
@@ -24,16 +55,21 @@ export function PhotoPicture(props: {
   /** False when there is no original to show in full size. */
   canZoom: boolean;
   onFull: (full: boolean) => void;
-  onSwipe: (to: "previous" | "next") => void;
+  onSwipe: (id: number, side: Side) => void;
   onFullLoaded: () => void;
   onFullFailed: () => void;
 }) {
-  const { photo, full, area } = props;
-  const { width, height } = photo;
+  const { id, neighbours, detailsOf, full, area } = props;
+  const photo = detailsOf(id);
+  const { width = 1, height = 1 } = photo ?? {};
+  const strip = useRef<HTMLDivElement>(null);
   const zoomedTo = useRef<View>(undefined); // what two fingers chose for the full size
 
   useTouch({
     area,
+    strip,
+    id,
+    neighbours,
     photo,
     full,
     canZoom: props.canZoom,
@@ -98,7 +134,6 @@ export function PhotoPicture(props: {
     };
   }, [full, area, width, height]);
 
-  const size = { "--width": width, "--height": height };
   return (
     <div
       ref={area}
@@ -108,28 +143,74 @@ export function PhotoPicture(props: {
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={full ? 0 : undefined}
     >
-      <div className="picture" style={size as CSSProperties}>
-        <img
-          src={previewAddress(photo.id)}
-          alt={describeWithFaces(photo)}
-          draggable={false}
-        />
-        {full && (
-          <img
-            src={fullSizeAddress(photo.id)}
-            alt=""
-            draggable={false}
-            onLoad={props.onFullLoaded}
-            onError={props.onFullFailed}
-          />
-        )}
-        {props.outlines && (
-          <Outlines
-            faces={photo.faces}
-            names={photo.faces.map((face) => face.person?.name)}
-          />
-        )}
+      <div
+        ref={strip}
+        className="strip"
+        style={{ "--gap": `${String(GAP)}px` } as CSSProperties}
+      >
+        {slidesOf(id, neighbours).map((slide) => (
+          <div
+            key={slide.id}
+            className="slide"
+            style={{ "--side": slide.side } as CSSProperties}
+            aria-hidden={slide.side === 0 ? undefined : true}
+          >
+            <Slide
+              id={slide.id}
+              photo={detailsOf(slide.id)}
+              isOpen={slide.side === 0}
+              outlines={props.outlines}
+              full={full && slide.side === 0}
+              onFullLoaded={props.onFullLoaded}
+              onFullFailed={props.onFullFailed}
+            />
+            {slide.side === 0 && !photo && props.children}
+          </div>
+        ))}
       </div>
+    </div>
+  );
+}
+
+function Slide(props: {
+  id: number;
+  photo: PhotoDetails | undefined;
+  isOpen: boolean;
+  outlines: boolean;
+  full: boolean;
+  onFullLoaded: () => void;
+  onFullFailed: () => void;
+}) {
+  const { id, photo, isOpen } = props;
+  if (!photo) return null;
+  const size = { "--width": photo.width, "--height": photo.height };
+  return (
+    <div className="picture" style={size as CSSProperties}>
+      <img
+        src={previewAddress(id)}
+        alt={isOpen ? describeWithFaces(photo) : ""}
+        draggable={false}
+        fetchPriority={isOpen ? "auto" : "low"}
+        onLoad={(event) => {
+          // Ahead, so that a finger does not have to wait for it. A failure shows by itself.
+          if (!isOpen) event.currentTarget.decode().catch(() => undefined);
+        }}
+      />
+      {props.full && (
+        <img
+          src={fullSizeAddress(id)}
+          alt=""
+          draggable={false}
+          onLoad={props.onFullLoaded}
+          onError={props.onFullFailed}
+        />
+      )}
+      {props.outlines && (
+        <Outlines
+          faces={photo.faces}
+          names={photo.faces.map((face) => face.person?.name)}
+        />
+      )}
     </div>
   );
 }

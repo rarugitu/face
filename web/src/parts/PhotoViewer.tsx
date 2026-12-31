@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -17,6 +18,7 @@ import {
 } from "../api";
 import { text } from "../text/en";
 import { describePhoto, describeWithFaces } from "./describePhoto";
+import type { Side } from "./gestures";
 import { PhotoFacts } from "./PhotoFacts";
 import { PhotoPicture } from "./PhotoPicture";
 import { focusPhoto } from "./useViewer";
@@ -37,6 +39,11 @@ interface Answer {
   photo?: PhotoDetails;
   problem?: string;
 }
+
+const REMEMBERED = 6; // photos: the open one, those beside it, and a few that were just open
+
+const remember = (answers: Answer[], answer: Answer) =>
+  [...answers.filter(({ id }) => id !== answer.id), answer].slice(-REMEMBERED);
 
 const isLoggedOut = (error: unknown) =>
   error instanceof RequestFailed && error.status === 401;
@@ -87,12 +94,18 @@ export function PhotoViewer(props: {
   /** What people can do with a face, shown next to its name. `onChange` looks at it again. */
   faceActions?: (face: FaceDetails, onChange: () => void) => ReactNode;
 }) {
-  const { id, previous, next, onMove, onClose, onLoggedOut } = props;
+  const { id, onMove, onClose, onLoggedOut } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLElement>(null);
   const title = useId();
-  const [answer, setAnswer] = useState<Answer>();
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  // The page may need a moment to find out what is beside a photo, but this one is known.
+  const [cameFrom, setCameFrom] = useState<{
+    id: number;
+    before: number;
+    side: Side;
+  }>();
   const [original, setOriginal] = useState<{
     id: number;
     problem: OriginalProblem | "cannotBeShown" | null;
@@ -103,7 +116,15 @@ export function PhotoViewer(props: {
   const [fullId, setFullId] = useState<number>();
   const [loadedId, setLoadedId] = useState<number>();
 
-  const { photo, problem } = answer?.id === id ? answer : {};
+  const beside = (known: number | null | undefined, side: Side) =>
+    known === undefined && cameFrom?.id === id && cameFrom.side === side
+      ? cameFrom.before
+      : known;
+  const previous = beside(props.previous, -1);
+  const next = beside(props.next, 1);
+
+  const answerFor = (photo: number) => answers.find((one) => one.id === photo);
+  const { photo, problem } = answerFor(id) ?? {};
   const originalProblem = original?.id === id ? original.problem : null;
   const unavailable =
     originalProblem !== null && originalProblem !== "cannotBeShown";
@@ -132,7 +153,7 @@ export function PhotoViewer(props: {
     getPhoto(id).then(
       (found) => {
         if (!current) return;
-        setAnswer({ id, photo: found });
+        setAnswers((before) => remember(before, { id, photo: found }));
         // The list has only the copy that is shown.
         if (!found.shown) lastId.current = found.copies[0]?.id ?? id;
         ownTitle.current = text.pageTitle(describePhoto(found.taken_at));
@@ -141,7 +162,10 @@ export function PhotoViewer(props: {
       (error: unknown) => {
         if (!current) return;
         if (isLoggedOut(error)) onLoggedOut();
-        else setAnswer({ id, problem: explain(error) });
+        else
+          setAnswers((before) =>
+            remember(before, { id, problem: explain(error) }),
+          );
       },
     );
     // Apart, because a disk that is off can answer slowly. Without an answer, trying shows it.
@@ -155,6 +179,24 @@ export function PhotoViewer(props: {
       current = false;
     };
   }, [id, attempt, onLoggedOut]);
+
+  const isKnown = useEffectEvent((one: number) => Boolean(answerFor(one)));
+  useEffect(() => {
+    for (const one of [next, previous]) {
+      if (typeof one !== "number" || isKnown(one)) continue;
+      getPhoto(one).then(
+        (found) => {
+          setAnswers((before) =>
+            // Opening it asks again, and that answer is newer.
+            before.some((answer) => answer.id === one)
+              ? before
+              : remember(before, { id: one, photo: found }),
+          );
+        },
+        () => undefined, // opening it says why
+      );
+    }
+  }, [previous, next]);
 
   const lookAgain = () => {
     setAttempt((before) => before + 1);
@@ -185,8 +227,10 @@ export function PhotoViewer(props: {
     );
   }
 
-  function move(to: number | null | undefined) {
-    if (typeof to === "number") onMove(to);
+  function move(to: number | null | undefined, side: Side) {
+    if (typeof to !== "number") return;
+    setCameFrom({ id: to, before: id, side: side === 1 ? -1 : 1 });
+    onMove(to);
   }
 
   useKeys(dialog, (event) => {
@@ -203,9 +247,9 @@ export function PhotoViewer(props: {
       area.current.scrollLeft += right * STEP;
       area.current.scrollTop += down * STEP;
     } else if (event.key === "ArrowLeft") {
-      move(previous);
+      move(previous, -1);
     } else if (event.key === "ArrowRight") {
-      move(next);
+      move(next, 1);
     }
   });
 
@@ -227,7 +271,7 @@ export function PhotoViewer(props: {
           type="button"
           aria-disabled={typeof previous !== "number"}
           onClick={() => {
-            move(previous);
+            move(previous, -1);
           }}
         >
           {text.previousPhoto}
@@ -236,7 +280,7 @@ export function PhotoViewer(props: {
           type="button"
           aria-disabled={typeof next !== "number"}
           onClick={() => {
-            move(next);
+            move(next, 1);
           }}
         >
           {text.nextPhoto}
@@ -270,42 +314,37 @@ export function PhotoViewer(props: {
           {text.download}
         </a>
       </div>
-      {photo ? (
-        <PhotoPicture
-          key={id}
-          photo={photo}
-          outlines={outlines}
-          full={full}
-          area={area}
-          canZoom={!unavailable}
-          onFull={(wanted) => {
-            if (wanted !== full) toggleFull();
-          }}
-          onSwipe={(to) => {
-            move(to === "next" ? next : previous);
-          }}
-          onFullLoaded={() => {
-            setLoadedId(id);
-          }}
-          onFullFailed={() => void fullFailed()}
-        />
-      ) : (
-        <div className="stage">
-          {problem && (
-            <div>
-              <p role="alert">{problem}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setAttempt(attempt + 1);
-                }}
-              >
-                {text.tryAgain}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <PhotoPicture
+        id={id}
+        neighbours={{ previous, next }}
+        detailsOf={(one) => answerFor(one)?.photo}
+        outlines={outlines}
+        full={full && photo !== undefined}
+        area={area}
+        canZoom={photo !== undefined && !unavailable}
+        onFull={(wanted) => {
+          if (wanted !== full) toggleFull();
+        }}
+        onSwipe={move}
+        onFullLoaded={() => {
+          setLoadedId(id);
+        }}
+        onFullFailed={() => void fullFailed()}
+      >
+        {problem && (
+          <div>
+            <p role="alert">{problem}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setAttempt(attempt + 1);
+              }}
+            >
+              {text.tryAgain}
+            </button>
+          </div>
+        )}
+      </PhotoPicture>
       {/* Browsers need the tabIndex to scroll it with the keyboard. */}
       <section
         ref={side}
@@ -319,7 +358,8 @@ export function PhotoViewer(props: {
         </h2>
         {/* Read aloud after moving to another photo. */}
         <p role="status" className="only-read">
-          {photo && describeWithFaces(photo)}
+          {/* The key makes it news, also when the words are the same as for the photo before. */}
+          {photo && <span key={id}>{describeWithFaces(photo)}</span>}
         </p>
         <p role="status">
           {full && loadedId !== id && text.loadingFullSize}
@@ -334,6 +374,7 @@ export function PhotoViewer(props: {
         </p>
         {photo && (
           <PhotoFacts
+            key={id}
             photo={photo}
             faceActions={(face) => props.faceActions?.(face, lookAgain)}
             onOpen={(copy) => {

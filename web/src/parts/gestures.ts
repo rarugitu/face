@@ -19,20 +19,89 @@ export interface View {
 }
 
 const EDGE = 30; // where phones have their own swipe for going back
-const SHORTEST_SWIPE = 50;
+const FIRST_STEP = 6; // pixels until it is clear where a finger goes
+const FAR = 1 / 4; // of the width: a pull this long leads on, however slow
+const FAST = 0.4; // pixels for each millisecond: so does a pull this fast
+const SHORTEST_FLICK = 10;
+const MEASURED = 100; // milliseconds: a finger that rests before it lifts is not fast
+const LONGEST_GLIDE = 300; // milliseconds
+const SHORTEST_GLIDE = 150;
 const LARGEST_SCALE = 2;
 const CLEARLY = 1.1; // less than this can be an accident
 
 export const isAtEdge = (x: number, width: number) =>
   x < EDGE || x > width - EDGE;
 
-/** Pulling the photo to the left brings the next one, like turning a page. */
-export function swipeOf(from: Point, to: Point): "previous" | "next" | null {
-  const right = to.x - from.x;
-  const down = to.y - from.y;
-  if (Math.abs(right) < SHORTEST_SWIPE) return null;
-  if (Math.abs(right) < 2 * Math.abs(down)) return null;
-  return right > 0 ? "previous" : "next";
+/** The next photo is on the right, and the one before on the left. */
+export type Side = -1 | 1;
+
+/** The numbers of the photos beside the open one: null is nothing, and undefined is not known yet. */
+export interface Neighbours {
+  previous: number | null | undefined;
+  next: number | null | undefined;
+}
+
+/** Whether a finger moves the photo to a side. Null until that is clear. */
+export function goesSideways(from: Point, to: Point): boolean | null {
+  if (distance(from, to) < FIRST_STEP) return null;
+  return Math.abs(to.x - from.x) > Math.abs(to.y - from.y);
+}
+
+/** Follows less and less, and never reaches half of the way. */
+const resist = (pull: number, step: number) =>
+  Math.sign(pull) * (step / 2) * (1 - 1 / (Math.abs(pull) / step + 1));
+
+/**
+ * Where the photo is when a finger pulls it from one place. `step` is the way to the photo beside
+ * it, which is the farthest it goes. Without a photo there, it resists.
+ */
+export function pulledTo(
+  from: number,
+  moved: number,
+  { previous, next }: Neighbours,
+  step: number,
+): number {
+  const to = from + moved;
+  const [most, least] = [Math.max(from, 0), Math.min(from, 0)];
+  if (to > most && typeof previous !== "number")
+    return most + resist(to - most, step);
+  if (to < least && typeof next !== "number")
+    return least + resist(to - least, step);
+  return Math.min(Math.max(to, -step), step);
+}
+
+/** Pixels for each millisecond at the end of a movement, and negative to the left. */
+export function speedOf(points: { x: number; time: number }[]): number {
+  const last = points.at(-1);
+  const first = points.find(({ time }) => last && last.time - time <= MEASURED);
+  if (!last || !first) return 0;
+  return (last.x - first.x) / Math.max(last.time - first.time, 1);
+}
+
+/** To which photo a finger pulled, like turning a page. Null is back to the open one. */
+export function swipeTo(pull: {
+  /** How far the finger went. */
+  moved: number;
+  speed: number;
+  /** Where the photo is now. Not the same as `moved` when the finger caught it on its way. */
+  offset: number;
+  width: number;
+}): Side | null {
+  const { moved, speed, offset, width } = pull;
+  if (Math.abs(speed) >= FAST) {
+    // At the end, someone who changes their mind goes the other way.
+    const isFlick = Math.abs(moved) >= SHORTEST_FLICK && moved * speed > 0;
+    if (!isFlick) return null;
+    return speed < 0 ? 1 : -1;
+  }
+  if (Math.abs(offset) < width * FAR) return null;
+  return offset < 0 ? 1 : -1;
+}
+
+/** Milliseconds for the rest of the way. It starts about as fast as the finger was. */
+export function glideTime(way: number, speed: number): number {
+  const time = (3 * Math.abs(way)) / Math.abs(speed); // the easing starts 3 times as fast
+  return Math.min(Math.max(time, SHORTEST_GLIDE), LONGEST_GLIDE);
 }
 
 export const distance = (one: Point, other: Point) =>

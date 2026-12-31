@@ -1,33 +1,43 @@
-import { type RefObject, useEffect, useEffectEvent } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import {
   distance,
+  goesSideways,
   isAtEdge,
   isClearlyLarger,
   limitScale,
   middle,
+  type Neighbours,
   placeOnPhoto,
   type Point,
   scrollFor,
+  type Side,
   type Size,
-  swipeOf,
   type View,
   wholeScale,
 } from "./gestures";
+import { makeStrip, type Strip } from "./strip";
 
 const sizeOf = (area: HTMLElement): Size => ({
   width: area.clientWidth,
   height: area.clientHeight,
 });
 
-/** The photo inside the area, which is also the only thing in it. */
-const pictureIn = (area: HTMLElement) => area.firstElementChild as HTMLElement;
+/** The open photo inside the area, and not the ones beside it. */
+const pictureIn = (area: HTMLElement) =>
+  area.querySelector<HTMLElement>(".slide:not([aria-hidden]) > .picture");
 
 const scaleOf = (area: HTMLElement) =>
-  Number(pictureIn(area).style.getPropertyValue("--scale")) || 1;
+  Number(pictureIn(area)?.style.getPropertyValue("--scale")) || 1;
 
 /** Shows this part of a photo in full size. */
 export function showView(area: HTMLElement, view: View, photo: Size) {
-  pictureIn(area).style.setProperty("--scale", String(view.scale));
+  pictureIn(area)?.style.setProperty("--scale", String(view.scale));
   const { x, y } = scrollFor(view, photo, sizeOf(area));
   area.scrollLeft = x;
   area.scrollTop = y;
@@ -40,38 +50,68 @@ export function showView(area: HTMLElement, view: View, photo: Size) {
  */
 export function useTouch(props: {
   area: RefObject<HTMLElement | null>;
-  photo: Size;
+  /** What holds the open photo and the ones beside it. */
+  strip: RefObject<HTMLElement | null>;
+  id: number;
+  neighbours: Neighbours;
+  /** Undefined until it is known. */
+  photo: Size | undefined;
   full: boolean;
   /** False when there is no original to show in full size. */
   canZoom: boolean;
-  onSwipe: (to: "previous" | "next") => void;
+  onSwipe: (id: number, side: Side) => void;
   /** Starts the full size with this view. */
   onZoomIn: (view: View) => void;
   /** Someone made the full size as small as the whole photo. */
   onZoomOut: () => void;
 }) {
-  const { area, photo, full } = props;
-  const { width, height } = photo;
+  const { area, strip, id, full } = props;
+  const { previous, next } = props.neighbours;
+  const moving = useRef<Strip>(undefined);
   const swiped = useEffectEvent(props.onSwipe);
   const zoomedIn = useEffectEvent(props.onZoomIn);
   const zoomedOut = useEffectEvent(props.onZoomOut);
   const mayZoom = useEffectEvent(() => props.canZoom);
+  const getSize = useEffectEvent(
+    () => props.photo ?? { width: 1, height: 1 }, // nobody can zoom in on it yet
+  );
+  const getNeighbours = useEffectEvent(() => props.neighbours);
+
+  useLayoutEffect(() => {
+    if (!strip.current) return;
+    const made = makeStrip(strip.current, {
+      beside: () => getNeighbours(),
+      onMove: (to, side) => {
+        swiped(to, side);
+      },
+    });
+    moving.current = made;
+    return made.reset;
+  }, [strip]);
+
+  // Before the browser draws, because all photos have just changed their places.
+  useLayoutEffect(() => {
+    moving.current?.arrive(id);
+  }, [id]);
+
+  useEffect(() => {
+    moving.current?.goOn();
+  }, [id, previous, next]);
 
   useEffect(() => {
     const element = area.current;
     if (!element) return;
-    const size = { width, height };
-    const picture = pictureIn(element);
     const fingers = new Map<number, Point>();
-    let swipe: Point | undefined; // where it started
+    let swipe: { from: Point; isClear: boolean } | undefined;
     let pan: Point | undefined; // where the finger holds the photo in full size
+    let zoomed: HTMLElement | undefined; // the photo that two fingers make larger
     let pinch: { start: View; apart: number; now: View } | undefined;
 
     const inArea = ({ x, y }: Point): Point => {
       const { left, top } = element.getBoundingClientRect();
       return { x: x - left, y: y - top };
     };
-    const whole = () => wholeScale(size, sizeOf(element));
+    const whole = () => wholeScale(getSize(), sizeOf(element));
 
     /** From here on, not step by step, because browsers round how far they scroll. */
     function startPan(finger: Point) {
@@ -88,7 +128,13 @@ export function useTouch(props: {
       const at = inArea(middle(one, other));
       // Outside the full size, nothing in the area scrolls.
       const scroll = { x: element.scrollLeft, y: element.scrollTop };
-      const onPhoto = placeOnPhoto(at, scroll, scale, size, sizeOf(element));
+      const onPhoto = placeOnPhoto(
+        at,
+        scroll,
+        scale,
+        getSize(),
+        sizeOf(element),
+      );
       const start = { scale, onPhoto, inArea: at };
       pinch = { start, now: start, apart: Math.max(distance(one, other), 1) };
     }
@@ -103,9 +149,12 @@ export function useTouch(props: {
       const at = inArea(middle(one, other));
       pinch.now = { scale, onPhoto: start.onPhoto, inArea: at };
       if (full) {
-        showView(element, pinch.now, size);
+        showView(element, pinch.now, getSize());
         return;
       }
+      const picture = pictureIn(element);
+      if (!picture) return;
+      zoomed = picture;
       const { x, y } = start.onPhoto;
       picture.style.transformOrigin = `${String(x * start.scale)}px ${String(y * start.scale)}px`;
       picture.style.scale = String(scale / start.scale);
@@ -122,9 +171,10 @@ export function useTouch(props: {
     }
 
     /** Puts the photo back to where its styles want it. */
-    function letGo() {
+    function endZoom() {
       for (const name of ["transform-origin", "scale", "translate"])
-        picture.style.removeProperty(name);
+        zoomed?.style.removeProperty(name);
+      zoomed = undefined;
     }
 
     function down(event: PointerEvent) {
@@ -135,13 +185,16 @@ export function useTouch(props: {
       swipe = undefined;
       if (one && other) {
         if (fingers.size > 2) return;
-        letGo();
+        endZoom();
+        moving.current?.reset();
         startPinch(one, other);
       } else if (full) startPan(finger);
       else {
         // On a page that is zoomed in, people move around in it.
         const isZoomed = (window.visualViewport?.scale ?? 1) > 1.01;
-        if (!isZoomed && !isAtEdge(finger.x, window.innerWidth)) swipe = finger;
+        if (isZoomed || isAtEdge(finger.x, window.innerWidth)) return;
+        swipe = { from: finger, isClear: false };
+        moving.current?.hold();
       }
     }
 
@@ -154,15 +207,30 @@ export function useTouch(props: {
       else if (full && pan) {
         element.scrollLeft = pan.x - finger.x;
         element.scrollTop = pan.y - finger.y;
-      } else if (swipe)
-        picture.style.translate = `${String(finger.x - swipe.x)}px`;
+      } else if (swipe) moveSwipe(finger, event.timeStamp);
+    }
+
+    function moveSwipe(finger: Point, time: number) {
+      if (!swipe) return;
+      if (!swipe.isClear) {
+        const isSideways = goesSideways(swipe.from, finger);
+        if (isSideways === null) return;
+        if (!isSideways) {
+          swipe = undefined;
+          moving.current?.letGo();
+          return;
+        }
+        // From here on, so that the photo does not jump to the finger.
+        swipe = { from: finger, isClear: true };
+      }
+      moving.current?.pull(finger.x - swipe.from.x, time);
     }
 
     function up(event: PointerEvent) {
       if (!fingers.delete(event.pointerId)) return;
-      const from = swipe;
+      const last = swipe;
       swipe = undefined;
-      if (!full) letGo();
+      if (!full) endZoom();
       // The browser cancels a touch when it does something with it by itself.
       const isCancelled = event.type === "pointercancel";
       if (isCancelled) pinch = undefined;
@@ -170,9 +238,9 @@ export function useTouch(props: {
       // The other finger goes on alone.
       const [rest] = fingers.values();
       if (full && rest) startPan(rest);
-      if (!from || isCancelled) return;
-      const to = swipeOf(from, { x: event.clientX, y: event.clientY });
-      if (to) swiped(to);
+      if (last?.isClear && !isCancelled)
+        moving.current?.letGo(event.clientX - last.from.x, event.timeStamp);
+      else if (last) moving.current?.letGo();
     }
 
     /** Otherwise the browser can take two fingers for scrolling. */
@@ -180,6 +248,8 @@ export function useTouch(props: {
       if (event.touches.length > 1 && event.cancelable) event.preventDefault();
     }
 
+    // No finger from before counts here.
+    moving.current?.reset();
     const stop = new AbortController();
     const listen = { signal: stop.signal };
     element.addEventListener("pointerdown", down, listen);
@@ -192,7 +262,7 @@ export function useTouch(props: {
     });
     return () => {
       stop.abort();
-      letGo();
+      endZoom();
     };
-  }, [area, width, height, full]);
+  }, [area, full]);
 }

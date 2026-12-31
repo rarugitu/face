@@ -1,8 +1,8 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { Person } from "../src/api";
 import { text } from "../src/text/en";
 import { addPictures, expectAccessible, removeEverything } from "./faces";
-import { drag } from "./fingers";
+import { drag, pull } from "./fingers";
 import { problemsOnPhones } from "./layout";
 import { test } from "./offline";
 import { logIn } from "./owner";
@@ -38,18 +38,68 @@ async function nameEveryone(page: Page): Promise<number[]> {
   return people.map(({ id }) => id);
 }
 
+/** The open photo, and not the ones beside it. */
+const picture = (page: Page) =>
+  page.locator(".slide:not([aria-hidden]) .picture");
+
 /** How wide the photo is on the page, and how far it is scrolled in full size. */
 const look = (page: Page) =>
-  page.locator(".stage").evaluate((stage) => ({
-    width: stage.firstElementChild?.getBoundingClientRect().width ?? 0,
-    left: stage.scrollLeft,
+  picture(page).evaluate((element) => ({
+    width: element.getBoundingClientRect().width,
+    left: element.closest(".stage")?.scrollLeft ?? 0,
   }));
 
 /** The number of the open photo. The address can be a moment ahead of the page. */
 async function openPhoto(page: Page) {
-  const address = await page.locator(".stage img").first().getAttribute("src");
+  const address = await picture(page)
+    .locator("img")
+    .first()
+    .getAttribute("src");
   return Number(/\/photos\/(\d+)/.exec(address ?? "")?.[1]);
 }
+
+/** The preview of the photo that waits after the open one. */
+const nextPreview = (page: Page) =>
+  page.locator('.slide:not([aria-hidden]) + .slide img[src$="/preview"]');
+
+const isLoaded = (image: Locator) =>
+  image.evaluate(
+    (element: HTMLImageElement) => element.complete && element.naturalWidth > 0,
+  );
+
+/**
+ * Follows this photo in every picture that the browser draws, until it lies still in the middle.
+ * Returns how far from there it was, in pixels, and whether a loaded photo was open all the time.
+ */
+const follow = (image: Locator) =>
+  image.evaluateHandle((element: HTMLImageElement) => {
+    const stage = element.closest(".stage");
+    const ways: number[] = [];
+    const done = new Promise<{ ways: number[]; wasLoaded: boolean }>(
+      (resolve) => {
+        let wasLoaded = true;
+        const middleOf = (box: DOMRect) => box.left + box.width / 2;
+        const start = performance.now();
+        const look = () => {
+          const open = document.querySelector<HTMLImageElement>(
+            ".slide:not([aria-hidden]) img",
+          );
+          wasLoaded &&= Boolean(open?.complete && open.naturalWidth);
+          if (stage)
+            ways.push(
+              middleOf(element.getBoundingClientRect()) -
+                middleOf(stage.getBoundingClientRect()),
+            );
+          const isThere = Math.abs(ways.at(-1) ?? 0) < 0.5 && open === element;
+          if (isThere || performance.now() - start > 5000)
+            resolve({ ways, wasLoaded });
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      },
+    );
+    return { done };
+  });
 
 test.beforeEach(() => {
   test.setTimeout(150_000); // the first scan has to open the face models
@@ -146,6 +196,52 @@ test("finding a photo of two people on a phone", async ({ page }) => {
     }).toPass({ timeout: 15_000 });
   });
 
+  await test.step("the next photo comes in beside the open one", async () => {
+    await expect(async () => {
+      await button(page, text.previousPhoto).tap();
+      await expect.poll(() => openPhoto(page), { timeout: 2000 }).toBe(first);
+    }).toPass({ timeout: 15_000 });
+    const next = nextPreview(page);
+    await expect.poll(() => isLoaded(next)).toBe(true);
+    await expect(next).not.toBeInViewport();
+    const loads: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/preview")) loads.push(request.url());
+    });
+
+    // It stops halfway, with the finger still on the photo.
+    const lift = await pull(page, [beside(120), beside(-120)]);
+    const current = picture(page);
+    await expect(current).toBeInViewport();
+    await expect(next).toBeInViewport();
+    const [left, right] = [
+      await current.boundingBox(),
+      await next.boundingBox(),
+    ];
+    if (!left || !right) throw new Error("A photo is hidden");
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width + 15);
+    expect(await openPhoto(page)).toBe(first);
+
+    const element = await next.elementHandle();
+    const following = await follow(next);
+    await lift();
+    const { ways, wasLoaded } = await following.evaluate(({ done }) => done);
+    expect(wasLoaded).toBe(true);
+    // It glides there, without a jump back.
+    expect(ways.length).toBeGreaterThan(3);
+    for (const [index, way] of ways.entries())
+      expect(way).toBeLessThanOrEqual((ways[index - 1] ?? Infinity) + 1);
+    expect(Math.abs(ways.at(-1) ?? 9)).toBeLessThan(0.5);
+    // The photo that came in is the open one now, and nothing was loaded again.
+    expect(
+      await picture(page)
+        .locator("img")
+        .first()
+        .evaluate((open, before) => open === before, element),
+    ).toBe(true);
+    expect(loads).toEqual([]);
+  });
+
   await test.step("zooming with two fingers", async () => {
     const whole = await look(page);
     await drag(page, [beside(-30), beside(-90)], [beside(30), beside(90)]);
@@ -157,7 +253,7 @@ test("finding a photo of two people on a phone", async ({ page }) => {
       .poll(async () => (await look(page)).width / whole.width)
       .toBeCloseTo(3, 1);
     // Nothing is left of what the fingers did before the full size.
-    await expect(page.locator(".picture")).not.toHaveAttribute(
+    await expect(picture(page)).not.toHaveAttribute(
       "style",
       /translate|transform/,
     );
@@ -192,6 +288,22 @@ test("finding a photo of two people on a phone", async ({ page }) => {
   await expect(viewer(page)).toBeHidden();
   await expect(headline(page)).toHaveText(text.photosFound(2));
   await expect(inGrid(page).nth(1)).toBeInViewport();
+
+  await test.step("swiping on without waiting", async () => {
+    await page.getByRole("link", { name: text.photos, exact: true }).tap();
+    await expect(inGrid(page)).toHaveCount(4);
+    const ids = await inGrid(page).evaluateAll((links) =>
+      links.map((link) => Number(/\d+$/.exec(link.id)?.[0])),
+    );
+    await inGrid(page).first().tap();
+    await expect(viewer(page).getByText(text.photoDetails)).toBeVisible();
+    for (let count = 0; count < 3; count++) {
+      const lift = await pull(page, [beside(60), beside(-60)]);
+      await lift();
+    }
+    await expect.poll(() => openPhoto(page)).toBe(ids[3]);
+    await page.goto("/");
+  });
 
   await page.goto(`/people/${String(anna)}`);
   await expect(title(page)).toHaveText("Anna");
