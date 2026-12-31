@@ -4,7 +4,7 @@ COMPOSE = docker compose --file deploy/compose.yaml
 BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dockerfile | sort -u)
 
 .PHONY: help up update stop logs backup restore check check-server check-web check-prototype \
-	check-app check-backup check-updates face-models install-web format
+	check-app check-backup check-k3s check-updates deploy face-models install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -58,6 +58,13 @@ check-app: install-web ## Start a separate copy of the whole app and use it in t
 
 check-backup: ## Back up and restore separate copies of the app (needs Docker)
 	./deploy/backup-test.sh
+
+# Not part of "check", because it needs the internet and several minutes.
+check-k3s: ## Deploy to a k3s in Docker, and check version 2 there (needs Docker and the internet)
+	./deploy/k3s/test.sh
+
+deploy: ## Build Face, and start it on the Pi: make deploy PI=user@host
+	@./deploy/k3s/deploy.sh "$$PI"
 
 # Not part of "check", because it needs the internet, and can fail without any change here.
 check-updates: ## Look for known security problems in the packages that Face uses

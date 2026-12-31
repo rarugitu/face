@@ -1,0 +1,419 @@
+#!/bin/sh
+# Starts a k3s of its own in Docker, deploys Face to it as if it was the Pi, and tries it out.
+# The NAS is a disk that this script connects and disconnects. Real NFS is not part of the test.
+# With little space for Docker, TEST_DISK can name a file with an empty ext4 file system for k3s.
+set -eu
+cd "$(dirname "$0")"
+
+name=face-k3s-test
+k3s_image=rancher/k3s:v1.34.3-k3s1
+export FACE_IMAGE=face-k3s-test:local
+# The kind Certificate, from cert-manager v1.19.2
+certificates=https://raw.githubusercontent.com/cert-manager/cert-manager/v1.19.2/deploy/crds/cert-manager.io_certificates.yaml
+certificates_sha256=7c99af3441710ffb4c0988c87a36a1448b293d4c99bf4e5ca8d3adbfc1f63b3e
+
+work=$(mktemp -d /tmp/face-k3s-test.XXXXXX)
+
+clean_up() {
+  docker rm --force --volumes "$name" "$name-outside" "$name-client" >/dev/null 2>&1 || true
+  docker volume rm "$name" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null 2>&1 || true
+  docker image rm "$FACE_IMAGE" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+
+on_node() { docker exec -i "$name" sh -ec "$1"; }
+kubectl() { docker exec -i "$name" kubectl --namespace face "$@"; }
+apply() { docker exec -i "$name" kubectl apply "$@" --filename - >/dev/null; }
+step() { echo "--- $1 ($(($(date +%s) - started)) s)"; }
+
+fail() {
+  echo "Failed: $1" >&2
+  {
+    kubectl get pods --all-namespaces --output wide
+    kubectl get events --field-selector type=Warning --sort-by .lastTimestamp | tail -n 15
+    for part in server scanner; do kubectl logs "deployment/$part" --all-containers --tail 20; done
+  } </dev/null >&2 || true
+  exit 1
+}
+
+finish() {
+  [ -z "$certificates_come" ] || kill "$certificates_come" 2>/dev/null || true
+  [ "${KEEP:-no}" = yes ] || clean_up # KEEP=yes leaves it running, to look into it
+}
+certificates_come=
+trap finish EXIT
+trap 'exit 1' INT TERM
+started=$(date +%s)
+clean_up
+mkdir -p "$work/bin" "$work/certificate" "$work/home"
+
+step "Starting k3s"
+docker network create "$name" >/dev/null
+# The settings of a proxy and its certificates count here too, if this computer needs them. What
+# stays between the parts of k3s does not go through the proxy.
+trust=/etc/ssl/certs/ca-certificates.crt
+export NO_PROXY="${NO_PROXY:-localhost},127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
+set -- --env HTTP_PROXY --env HTTPS_PROXY --env NO_PROXY
+[ -z "${HTTPS_PROXY:-}" ] || [ ! -e "$trust" ] || set -- "$@" --volume "$trust:$trust:ro"
+[ -z "${TEST_DISK:-}" ] || set -- "$@" --volume "$TEST_DISK:/disk.img"
+# As systemd does it on the Pi, "rshared" passes on to the containers what is connected later. The
+# lines about "cgroup" let k3s limit its containers: that needs a group without processes in it.
+# Some computers hide the messages of Linux (kmsg) from Docker, and k3s wants to read them. Others
+# lack a part of Linux (nft_limit) without which k3s quietly ignores all network policies, unless it
+# uses the older "legacy" way.
+docker run --detach --name "$name" --hostname pi --network "$name" --privileged \
+  --tmpfs /run --tmpfs /var/run --tmpfs /nas:mode=755 \
+  --volume "$name:/var/lib/rancher/k3s" "$@" --entrypoint sh "$k3s_image" -c '
+    mount --make-rshared /
+    mkdir -p /sys/fs/cgroup/init
+    for process in $(cat /sys/fs/cgroup/cgroup.procs); do
+      echo "$process" >/sys/fs/cgroup/init/cgroup.procs || true
+    done 2>/dev/null
+    [ -e /dev/kmsg ] || ln -s /dev/null /dev/kmsg
+    if [ -e /disk.img ]; then
+      mount -o loop /disk.img /var/lib/rancher/k3s
+      mkdir -p /var/lib/rancher/k3s/kubelet /var/lib/kubelet
+      mount --bind /var/lib/rancher/k3s/kubelet /var/lib/kubelet
+    fi
+    iptables-nft --new-chain test
+    iptables-nft --append test --match limit --limit 10/m 2>/dev/null \
+      || xtables-set-mode.sh --mode legacy
+    iptables-nft --flush test; iptables-nft --delete-chain test
+    exec k3s server --disable metrics-server \
+      --kubelet-arg "eviction-hard=nodefs.available<1%,imagefs.available<1%"' >/dev/null
+address=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name")
+
+# The NAS. Its two folders are on disks of their own, as with NFS. The one with the photos is read-only
+# from the first moment, which only "overlay" can do here. Making it read-only a moment later would
+# count for the Pi, but not for the containers.
+turn_nas_on() {
+  on_node 'mount -t overlay -o ro,lowerdir=/nas/photos:/nas/empty overlay /mnt/face/photos/nas
+    mount --bind /nas/uploads /mnt/face/uploads/nas'
+}
+turn_nas_off() { on_node 'umount /mnt/face/photos/nas /mnt/face/uploads/nas'; }
+on_node 'umask 022; mkdir -p /mnt/face/photos/nas /mnt/face/uploads/nas /nas/photos /nas/uploads /nas/empty
+  mount -t tmpfs photos /nas/photos; mount -t tmpfs uploads /nas/uploads
+  chmod 777 /nas/photos /nas/uploads' # even if the NAS would let Face change the photos
+on_node 'cat >/nas/photos/one.heic' <../../server/tests/fixtures/rotated.heic
+turn_nas_on
+
+wait_for() { # what, a command
+  tries=0
+  what=$1
+  shift
+  until "$@" >/dev/null 2>&1 </dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 240 ] || {
+      docker logs "$name" 2>&1 | grep -E "level=(error|fatal)" | tail -n 10 >&2
+      fail "$what did not start"
+    }
+    sleep 1
+  done
+}
+wait_for k3s kubectl get serviceaccount default --namespace default
+
+# iam.example.com is the same computer, as in a home where iam runs in the same k3s.
+apply <<END
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: coredns-custom, namespace: kube-system }
+data:
+  test.server: |
+    example.com {
+      hosts {
+        $address iam.example.com
+      }
+    }
+END
+
+curl --fail --silent --show-error --location --max-time 60 --output "$work/certificates.yaml" \
+  "$certificates" || fail "cannot download $certificates"
+sum=$(openssl dgst -sha256 "$work/certificates.yaml")
+[ "${sum##* }" = "$certificates_sha256" ] || fail "$certificates has changed"
+apply --server-side <"$work/certificates.yaml"
+
+wait_for Traefik kubectl rollout status deployment/traefik --namespace kube-system --timeout 1s
+
+step "Deploying"
+cp example/* "$work/home/"
+cat >>"$work/home/kustomization.yaml" <<'END'
+  # Only for the test: the server trusts the certificate that the test has made.
+  - target: { kind: Deployment, name: server }
+    patch: |
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: { name: trust, configMap: { name: trust } }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: trust, mountPath: /trust }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: SSL_CERT_FILE, value: /trust/tls.crt }
+END
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Face test" \
+  -addext "subjectAltName=DNS:face.example.com,DNS:iam.example.com" \
+  -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+  -keyout "$work/certificate/tls.key" -out "$work/certificate/tls.crt" 2>/dev/null
+chmod 755 "$work" && chmod 644 "$work/certificate"/* # for the client, which is another user
+docker cp --quiet "$work/certificate" "$name:/certificate"
+
+# Takes the place of cert-manager, once Face asks for its certificate.
+(
+  until kubectl get namespace face; do sleep 1; done
+  kubectl create secret tls website-certificate \
+    --cert /certificate/tls.crt --key /certificate/tls.key
+  kubectl create configmap trust --from-file /certificate/tls.crt
+  until kubectl patch certificate website --subresource status --type merge --patch \
+    '{"status":{"conditions":[{"type":"Ready","status":"True","reason":"Test","message":"","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'; do
+    sleep 1
+  done
+) >/dev/null 2>&1 </dev/null &
+certificates_come=$!
+
+# In this image, k3s leaves out these two commands, because they are programs of their own.
+on_node 'mkdir -p /usr/local/bin; cat >/usr/local/bin/k3s; chmod +x /usr/local/bin/k3s' <<'END'
+#!/bin/sh
+case $1 in
+  kubectl | ctr) exec "$@" ;;
+  *) exec /bin/k3s "$@" ;;
+esac
+END
+
+# Takes the place of ssh: drops its options and the name of the Pi.
+cat >"$work/bin/ssh" <<END
+#!/bin/sh
+while [ "\$1" = -o ]; do shift 2; done
+[ "\$1" != -O ] || exit 0
+[ "\$1" = owner@pi ] || exit 255
+shift
+exec docker exec -i $name sh -c "\$*"
+END
+chmod +x "$work/bin/ssh"
+
+deploy() { PATH="$work/bin:$PATH" HOME_FOLDER="$work/home" NEWEST=no ./deploy.sh owner@pi; }
+deploy || fail "the first start does not work"
+[ "$(kubectl get secret database --output jsonpath='{.data.password}' | wc -c | tr -d ' ')" = 64 ] \
+  || fail "the database has no random password"
+password=$(kubectl get secret database --output jsonpath='{.data.password}')
+image=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.containers[0].image}')
+kubectl get certificate website --output jsonpath='{.spec.dnsNames[0]} {.spec.issuerRef.name}' \
+  | grep -qx 'face.example.com letsencrypt' || fail "the certificate is for something else"
+
+# iam, in the same k3s and behind the same Traefik. It also shows what a container can reach when
+# there is no network policy.
+kubectl create namespace iam >/dev/null
+kubectl create secret tls iam --namespace iam \
+  --cert /certificate/tls.crt --key /certificate/tls.key >/dev/null
+kubectl create configmap iam --namespace iam --from-file fake_iam.py=/dev/stdin \
+  <../../server/tests/fake_iam.py >/dev/null
+apply <<END
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: iam, namespace: iam }
+spec:
+  selector: { matchLabels: { app: iam } }
+  template:
+    metadata: { labels: { app: iam } }
+    spec:
+      containers:
+        - name: iam
+          image: $image
+          imagePullPolicy: Never
+          command: [python, /iam/fake_iam.py, "8000", "https://iam.example.com"]
+          volumeMounts: [{ name: iam, mountPath: /iam }]
+      volumes: [{ name: iam, configMap: { name: iam } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: iam, namespace: iam }
+spec: { selector: { app: iam }, ports: [{ port: 8000 }] }
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: { name: iam, namespace: iam }
+spec:
+  entryPoints: [websecure]
+  routes: [{ kind: Rule, match: Host(\`iam.example.com\`), services: [{ name: iam, port: 8000 }] }]
+  tls: { secretName: iam }
+END
+kubectl rollout status deployment/iam --namespace iam --timeout 60s >/dev/null || fail "no iam"
+
+client() {
+  docker run --rm --interactive --name "$name-client" --network "$name" \
+    --add-host "face.example.com:$address" --add-host "iam.example.com:$address" \
+    --volume "$PWD/test_client.py:/test_client.py:ro" \
+    --volume "$PWD/../../server/tests/fixtures:/fixtures:ro" \
+    --volume "$work/certificate:/certificate:ro" \
+    "$FACE_IMAGE" python /test_client.py "$1"
+}
+
+step "Setup, logging in, a photo from the NAS and an upload"
+client start || fail "using it does not work"
+on_node 'cat /nas/uploads/uploads/*/astronaut.jpg' | cmp -s - ../../server/tests/fixtures/astronaut.jpg \
+  || fail "the upload is not on the NAS"
+on_node 'cd /var/lib/rancher/k3s/storage && ls */previews/*/*.jpg */*previews*/previews/*/*.jpg 2>/dev/null' \
+  | grep -q . || fail "the previews are not on the SSD"
+on_node 'find /nas -name previews' | grep . && fail "previews are on the NAS"
+
+step "What each container can do"
+# As in ../smoke-test.sh: what someone could do who gets control of a container.
+# shellcheck disable=SC2016 # meant for the shell in the container
+limits='
+  for process in 1 self; do
+    grep -q "^NoNewPrivs:[[:space:]]*1$" /proc/$process/status || echo "can get new rights"
+    grep -q "^Seccomp:[[:space:]]*2$" /proc/$process/status || echo "can use all of Linux"
+    grep "^Cap.*:.*[1-9a-f]" /proc/$process/status
+    grep "^Uid:.*[[:space:]]0[[:space:]]" /proc/$process/status
+  done
+  [ ! -e /var/run/secrets/kubernetes.io ] || echo "can talk to k3s"
+  find / -path /proc -prune -o "(" -type d -o -type f ")" -writable -print -prune 2>/dev/null | sort
+'
+check_limits() { # part, what it may write to
+  found=$(kubectl exec "$1" -- sh -c "$limits" </dev/null | tr '\n' ' ')
+  [ "$found" = "$2" ] || fail "$1 can do or write more than it should, or less: $found"
+}
+app_writes="/dev/mqueue /dev/shm /dev/termination-log /storage /tmp"
+check_limits statefulset/database \
+  "/dev/mqueue /dev/shm /dev/termination-log /run/postgresql /tmp /var/lib/postgresql "
+check_limits deployment/server "$app_writes /uploads/nas "
+check_limits deployment/scanner "$app_writes /uploads/nas "
+
+check_photos_are_safe() {
+  for part in server scanner; do
+    kubectl exec -i "deployment/$part" -- python - <<'END' || fail "the $part could change photos"
+import errno, pathlib
+assert pathlib.Path('/photos/nas/one.heic').read_bytes()
+for change in (
+    lambda: pathlib.Path('/photos/nas/new').touch(),
+    lambda: pathlib.Path('/photos/nas/one.heic').open('ab'),
+    lambda: pathlib.Path('/photos/nas/one.heic').unlink(),
+):
+    try:
+        change()
+    except OSError as error:
+        assert error.errno == errno.EROFS, error
+    else:
+        raise SystemExit('written')
+END
+  done
+}
+check_photos_are_safe
+
+kubectl exec -i deployment/server -- python - <<'END' || fail "photo processes cannot limit themselves"
+import os, pathlib
+from face.confined import leave_no_trace, leave_others_alone, let_others_go_first
+let_others_go_first()
+leave_no_trace()
+assert leave_others_alone(), 'no Landlock'
+assert os.nice(0) >= 10
+assert pathlib.Path('/proc/self/oom_score_adj').read_text().strip() == '1000'
+END
+
+# "restricted" also refuses whatever else someone starts in this namespace.
+if kubectl run root --image "$image" --image-pull-policy Never >/dev/null 2>&1; then
+  fail "a container without limits can start"
+fi
+
+step "Who can reach whom"
+docker run --detach --name "$name-outside" --network "$name" --user root "$FACE_IMAGE" \
+  sh -c 'python -m http.server 8443 & exec python -m http.server 443' >/dev/null
+outside=$(docker inspect --format \
+  "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name-outside")
+of_service() { kubectl get service "$1" --namespace "$2" --output jsonpath='{.spec.clusterIP}'; }
+k3s_api=$(of_service kubernetes default)
+names=$(of_service kube-dns kube-system)
+traefik=$(of_service traefik kube-system)
+server=$(of_service server face)
+database=$(of_service database face)
+everything="$outside:443 $outside:8443 $address:6443 $address:10250 $k3s_api:443 $names:53 $traefik:443 $address:443 $server:8080 $database:5432"
+
+# Prints those of the given places that answer. In bash, because the database has no Python.
+# shellcheck disable=SC2016 # meant for the shell in the container
+reach='for place in "$@"; do
+  if timeout 3 bash -c "exec 3<>/dev/tcp/${place%:*}/${place#*:}" 2>/dev/null; then echo "$place"; fi
+done'
+check_reach() { # namespace, part, all that it may reach
+  # shellcheck disable=SC2086 # a list
+  found=$(kubectl exec --namespace "$1" "$2" -- bash -c "$reach" bash $everything </dev/null | tr '\n' ' ')
+  [ "$found" = "$3" ] || fail "$2 can reach other places than it should: $found"
+}
+# Without a policy, all of it answers. Otherwise the silence below would mean nothing. The server
+# and the database refuse even that one.
+check_reach iam deployment/iam "$outside:443 $outside:8443 $address:6443 $address:10250 $k3s_api:443 $names:53 $traefik:443 $address:443 "
+check_reach face statefulset/database ""
+check_reach face deployment/scanner "$database:5432 "
+check_reach face deployment/server "$names:53 $traefik:443 $address:443 $database:5432 "
+kubectl exec deployment/scanner -- timeout 5 getent hosts iam.example.com </dev/null >/dev/null 2>&1 \
+  && fail "the scanner can ask for names"
+
+# The other way to connect iam, on another computer.
+sed "s/192\.0\.2\.20/$outside/" example/iam-elsewhere.yaml | apply --namespace face
+sleep 5
+check_reach face deployment/server "$outside:443 $names:53 $database:5432 "
+apply --namespace face <example/iam-in-this-cluster.yaml
+
+step "Memory"
+total=0
+for part in statefulset/database deployment/server deployment/scanner; do
+  limit=$(kubectl exec "$part" -- cat /sys/fs/cgroup/memory.max </dev/null)
+  echo "$part may use $((limit / 1024 / 1024)) MiB"
+  total=$((total + limit))
+done
+[ "$total" -lt 4000000000 ] || fail "together they may use $total bytes, which is not under 4 GB"
+[ "$(kubectl exec deployment/server -- cat /sys/fs/cgroup/memory.oom.group </dev/null)" = 1 ] \
+  || echo "Note: k3s no longer stops a whole container that runs out of memory"
+client memory || fail "large photos do not work"
+show_most_memory() {
+  most=$(kubectl exec "deployment/$1" -- cat /sys/fs/cgroup/memory.peak </dev/null)
+  echo "The $1 has used up to $((most / 1024 / 1024)) MiB, with files that Linux keeps in memory"
+}
+show_most_memory server
+
+# Which containers run, and how often each was started again
+pods() {
+  kubectl get pods --output \
+    jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'
+}
+before=$(pods)
+echo "$before" | grep -qv ' 0$' && fail "something had to start again: $before"
+
+step "The NAS goes away and comes back"
+turn_nas_off
+client make-too-large | on_node 'cat >/nas/photos/too-large.jpg'
+client nas-is-off || fail "Face does not work without the NAS"
+for folder in /photos/nas /uploads/nas; do
+  kubectl exec deployment/server -- sh -c "! touch $folder/lost 2>/dev/null" </dev/null \
+    || fail "Face can write to $folder, below the NAS"
+done
+turn_nas_on
+client nas-is-on || fail "Face does not see that the NAS is back"
+check_photos_are_safe
+[ "$(pods)" = "$before" ] || fail "something had to start again: $(pods)"
+
+step "Starting without the NAS"
+turn_nas_off
+kubectl delete pod --selector 'app in (server, scanner)' >/dev/null
+for part in server scanner; do
+  kubectl rollout status "deployment/$part" --timeout 120s >/dev/null \
+    || fail "the $part does not start without the NAS"
+done
+client nas-is-off || fail "Face does not work without the NAS"
+before=$(pods)
+turn_nas_on
+client nas-is-on || fail "Face does not see that the NAS is back"
+client scanned || fail "not everything was scanned"
+[ "$(pods)" = "$before" ] || fail "something had to start again: $(pods)"
+show_most_memory scanner
+
+step "A new version"
+BUILD_OPTIONS="--label test=2" deploy || fail "a new version does not start"
+newer=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.containers[0].image}')
+[ "$newer" != "$image" ] || fail "the new version has the same name"
+[ "$(kubectl get secret database --output jsonpath='{.data.password}')" = "$password" ] \
+  || fail "the password of the database has changed"
+client nas-is-on || fail "the new version does not know the old library"
+
+step "Done"
+echo "Face starts on k3s, works with and without the NAS, and reaches only what it needs"
