@@ -68,9 +68,9 @@ deploy/
     address/     puts the address of the website wherever it is needed
     example/     the settings of one home. The real ones are in `mine/`, which Git ignores.
     pi/          the program that connects the folders of the NAS on the Pi
-    restore/     the pod that restores a nightly backup
+    restore/     the pod that restores a daily backup
     deploy.sh    builds, copies and starts it, for "make deploy"
-    restore.sh   restores a nightly backup on the Pi, for "make restore-pi"
+    restore.sh   restores a daily backup on the Pi, for "make restore-pi"
     test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
 prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
@@ -106,7 +106,7 @@ The details are in `server/src/face/tables.py`.
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
 | `leases` | A waiting file that a helper works on: a random key, when it ends, and the file as it was | Ends after 3 minutes, unless the helper says that it is still there. |
 | `places` | Town, country code, coordinates, number of people, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
-| `nightly_backup` | When the last nightly backup was tried, why it failed, and when the last good one was made | One row at most. See "Nightly backups". |
+| `nightly_backup` | When the last daily backup was tried, why it failed, and when the last good one was made | One row at most. See "Daily backups". |
 | `preview_space` | The size of all previews, and when that was counted | One row at most. |
 
 **Rules**
@@ -138,7 +138,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. It is given back at once when the work ends, because Postgres notices a closed connection only a moment later. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
 - **Previews.** A preview gets its final name just before that transaction ends, so every photo has one. Previews are deleted under the same lock, and only when no photo needs them.
 - **Tidying up.** When it starts, and every 10 minutes, the scanner finishes deletions, and deletes previews without a photo, what a killed backup or restore has left, and files in `incoming/` that are older than a day. What cannot be deleted is tried again the next time.
-- **Lost previews.** When it tidies up, the scanner also looks for photos without a preview, for example after restoring a nightly backup. It puts all their files back on the waiting list, because one of them may be in a folder that is off. For a photo that is in the library already, only the preview is made: nobody looks for faces again, so faces, names and answers stay as they are (`P5`). An upload whose file is gone is left alone, or it would wait for ever. A helper does the whole work for such a photo, but only its preview is used.
+- **Lost previews.** When it tidies up, the scanner also looks for photos without a preview, for example after restoring a daily backup. It puts all their files back on the waiting list, because one of them may be in a folder that is off. For a photo that is in the library already, only the preview is made: nobody looks for faces again, so faces, names and answers stay as they are (`P5`). An upload whose file is gone is left alone, or it would wait for ever. A helper does the whole work for such a photo, but only its preview is used.
 - **Stopping.** Reading and finding faces happen in one separate thread, always the same one, because the models must not be shared between threads. When asked to stop, the scanner abandons that work. If one photo takes more than 10 minutes, the scanner ends, and Docker starts it again.
 
 **Progress and previews**
@@ -168,7 +168,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 **A folder on a NAS** (`A10`, `A11`, `D6`)
 
-- The scanner looks for new photos every 15 minutes without being asked. `FACE_CHECK_FOLDER_MINUTES` changes that, and 0 turns it off. A NAS may not put its disks to sleep while someone looks that often.
+- The scanner looks for new photos every 15 minutes without being asked. `FACE_CHECK_FOLDER_MINUTES` changes that, and 0 turns it off. A NAS may not put its disks to sleep while someone looks that often. So `FACE_QUIET_HOURS`, such as `21:00-7:00`, says when it does not look, in the time zone `FACE_TIME_ZONE` (`quiet.py`). Whatever somebody asks for still happens, and waiting photos are still scanned. For the same reason, the scanner tidies up the uploads on a NAS only twice a day, and not in the quiet hours.
 - It skips the folders that a Synology NAS keeps for itself, such as `@eaDir` and `#recycle`.
 - A NAS that is off does not fail, but keeps everyone waiting. So the server asks `reach.py` first, which gives up after 3 seconds. Only one thread waits for each folder, however many people ask. Search and previews need nothing from the NAS.
 - **Times.** SMB counts in steps of 100 nanoseconds. So `times.py` compares them only that exactly. An upload gets the time of the server in full seconds, after it is closed. Otherwise the time that SMB shows first is not the one that the NAS keeps.
@@ -647,7 +647,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 
 ## Backup
 
-`backup.py` makes, checks and restores backups (`R3`, `R4`). It is the program `face-backup` in the app's image, and works only with the standard input and output. `deploy/backup.sh` adds what needs the computer: the file, the question, and stopping and starting the app. The nightly backups of version 2 use the same code, see "Nightly backups".
+`backup.py` makes, checks and restores backups (`R3`, `R4`). It is the program `face-backup` in the app's image, and works only with the standard input and output. `deploy/backup.sh` adds what needs the computer: the file, the question, and stopping and starting the app. The daily backups of version 2 use the same code, see "Daily backups".
 
 **The file** is a tar file:
 
@@ -684,9 +684,9 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 
 A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and restoring it 17 seconds.
 
-## Nightly backups
+## Daily backups
 
-On the Pi, `nightly.py` saves the database on the NAS every night (`R7`). It is the program `face-nightly-backup` in the app's image. The CronJob in `deploy/k3s/base/backup.yaml` starts it.
+On the Pi, `nightly.py` saves the database on the NAS every morning (`R7`). It is the program `face-nightly-backup` in the app's image. The CronJob in `deploy/k3s/base/backup.yaml` starts it.
 
 - **The file** is the same as above, with `only_database` in `about.json`, and without uploads and previews. The first are on the NAS already, and the second take up to 6 GB and can be made again. An older version of Face would take such a file for a library that has lost its photos, but it refuses the newer database before that. Writing it needs no other image: `pg_dump` would have to fit the version of Postgres, and nothing could check its file without restoring it.
 - **Only that job sees the folder,** and the pod that restores. Someone who takes over the server or the scanner cannot read or delete backups. So the job writes the result into the database, and the website reads it there.
@@ -695,13 +695,13 @@ On the Pi, `nightly.py` saves the database on the NAS every night (`R7`). It is 
 - **Any network share will do.** Nothing here needs links, rights, exact times, or names that differ only in capital letters.
 - **Which ones stay** is decided from the names alone: all of the 7 newest days that have a backup, and the newest of each of the 4 newest weeks and 6 newest months. After a long break, the old ones therefore stay. The new one always stays, even if the clock was wrong. Files with any other name are never touched, except unfinished ones of our own.
 - **Warnings.** The website warns the owner when the last try failed, and when the last good backup is older than 36 hours. The second one also covers a job that never ran or did not reach the database. `FACE_NIGHTLY_BACKUPS` says that there should be backups at all, so Docker Compose never warns.
-- **The time** is that of the Pi, because k3s uses its clock when the job names no time zone. After a night that was missed, k3s starts the job up to 20 hours later. A lock in the database keeps two backups apart, also one by hand.
+- **The time** is 7:30 in the time zone `FACE_TIME_ZONE`, after the quiet hours, because a backup wakes the disks of the NAS. After one that was missed, k3s starts the job up to 13 hours later, so not in the quiet hours. A lock in the database keeps two backups apart, also one by hand.
 
 With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbox on a MacBook, making it took 5 seconds and 136 MB of memory, and restoring it 2 seconds.
 
 **Restoring one** with `deploy/k3s/restore.sh`:
 
-- It starts a pod with the image of the server, checks the file, asks, pauses the nightly backups, stops the server and the scanner, and runs `face-backup restore` in the pod. Whatever happens, it removes the pod and starts Face again. If the computer that runs it is turned off halfway, `make deploy` starts Face again.
+- It starts a pod with the image of the server, checks the file, asks, pauses the daily backups, stops the server and the scanner, and runs `face-backup restore` in the pod. Whatever happens, it removes the pod and starts Face again. If the computer that runs it is turned off halfway, `make deploy` starts Face again.
 - **Uploads are never deleted by it.** Those that the restored library does not know are added to it, and scanned as if they were new. They keep the names they came with if the old database still knows them. If a later upload has the path of one that the backup knows, it gets the next free number.
 - What people had deleted before the restore stays deleted, if the file was still waiting for that.
 - Missing previews come back as described under "Scanning". Previews that are still there are kept.

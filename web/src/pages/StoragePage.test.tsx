@@ -66,12 +66,12 @@ test("says when nobody has counted the previews yet", async () => {
 
 test("every page warns the owner when the last backup failed", async () => {
   open("/people", { ...GOOD, warning: "failed", problem: "folder" });
-  const warning = await screen.findByText(/The last nightly backup failed/);
+  const warning = await screen.findByText(/The last daily backup failed/);
   expect(warning).toHaveTextContent(text.backupProblems.folder);
   expect(warning).toHaveTextContent("Last good backup: Dec 30, 2026");
   fireEvent.click(screen.getByRole("link", { name: text.aboutBackup }));
   await screen.findByRole("heading", { name: text.nightlyBackup });
-  expect(screen.getAllByText(/The last nightly backup failed/)).toHaveLength(1);
+  expect(screen.getAllByText(/The last daily backup failed/)).toHaveLength(1);
 });
 
 test("warns when there was never a backup", async () => {

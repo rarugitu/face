@@ -1,4 +1,4 @@
-# Saves the database on the NAS every night. Only this job gets the folder with the backups, and
+# Saves the database on the NAS every day. Only this job gets the folder with the backups, and
 # ../restore/pod.yaml while somebody restores one. So whoever takes over the server or the scanner
 # can neither read nor delete them.
 apiVersion: v1
@@ -34,12 +34,13 @@ kind: CronJob
 metadata:
   name: backup
 spec:
-  # By the clock of the Pi, because there is no "timeZone" here. At this time no clock change makes
-  # the hour happen twice or not at all.
-  schedule: "30 3 * * *"
-  # If the Pi was off then, it catches up when it is on again. After 20 hours it waits for the next
-  # night instead.
-  startingDeadlineSeconds: 72000
+  # In the morning, half an hour after the quiet hours that ../example/settings.env suggests, because
+  # this wakes the disks of the NAS. No clock change makes this hour happen twice or not at all.
+  schedule: "30 7 * * *"
+  timeZone: Etc/UTC # ../address puts FACE_TIME_ZONE here
+  # If the Pi was off then, it catches up when it is on again. After 13 hours, at 20:30, it waits for
+  # the next morning instead, so that it does not start in the quiet hours.
+  startingDeadlineSeconds: 46800
   concurrencyPolicy: Forbid
   suspend: false # written down, so that "make deploy" ends a break that a failed restore has left
   successfulJobsHistoryLimit: 1

@@ -143,7 +143,7 @@ To go back, get the old version of Face again and restore the backup you made be
 
 ## Run it on a Raspberry Pi
 
-Version 2 runs on a Raspberry Pi 5 with k3s, with the photos on a NAS. It is not finished. `docs/PI.md` explains how to set it up. It backs up its database to the NAS every night.
+Version 2 runs on a Raspberry Pi 5 with k3s, with the photos on a NAS. It is not finished. `docs/PI.md` explains how to set it up. It backs up its database to the NAS every day.
 
 ## Work on it
 

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { LICENCES } from "../licences";
 import { App } from "./App";
@@ -187,7 +193,9 @@ test.each([
   });
   render(<App />);
   expect(await screen.findByRole("alert")).toHaveTextContent(explanation ?? "");
-  expect(window.location.search).toBe("");
+  await waitFor(() => {
+    expect(window.location.search).toBe("");
+  });
 });
 
 const VISITORS = { iam: "iam.example.com", visitors_may_look: true };

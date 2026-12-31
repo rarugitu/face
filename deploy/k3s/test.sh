@@ -457,7 +457,7 @@ for part in server scanner; do
   kubectl exec "deployment/$part" -- sh -c '[ ! -e /backups ] && ! grep -i backup /proc/mounts' </dev/null \
     || fail "the $part can see the backups"
 done
-[ "$(kubectl get cronjob backup --output jsonpath='{.spec.schedule} {.spec.suspend}')" = "30 3 * * * false" ] \
+[ "$(kubectl get cronjob backup --output jsonpath='{.spec.schedule} {.spec.timeZone} {.spec.suspend}')" = "30 7 * * * Europe/Berlin false" ] \
   || fail "there is no backup each night"
 
 job_by_hand() { # name, changes for sed. Does not wait long for the NAS, and does not try again.

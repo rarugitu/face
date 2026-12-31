@@ -547,15 +547,15 @@ export const text = {
   },
 
   storage: "Storage",
-  nightlyBackup: "Nightly backup",
+  nightlyBackup: "Daily backup",
   noNightlyBackup:
-    "There are no nightly backups on this installation. The README says how to make a backup yourself.",
+    "There are no daily backups on this installation. The README says how to make a backup yourself.",
   backupExplanation:
-    "Every night, Face saves its database on your NAS: names, answers, faces and accounts. Your photos are not in it.",
+    "Every day, Face saves its database on your NAS: names, answers, faces and accounts. Your photos are not in it.",
   backupWarnings: {
-    failed: "The last nightly backup failed.",
-    old: "There was no nightly backup for more than a day.",
-    never: "There is no nightly backup yet.",
+    failed: "The last daily backup failed.",
+    old: "There was no daily backup for more than a day.",
+    never: "There is no daily backup yet.",
   },
   backupProblems: {
     folder:

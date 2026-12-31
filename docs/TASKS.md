@@ -160,10 +160,11 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [x] **T42 Several NAS folders, with one NAS user:** `A1` `A7` `A8` `A11` `A12` `D6`. Each folder is connected over SMB, checked and scanned for itself. `docs/PI.md` explains `face-nas`, which connects them.
   - Tried in a virtual ARM64 computer with Debian 13 and Samba on the same machine: connecting, names, rights, links, times, and the NAS going off and coming back.
   - Not tried: a real Synology NAS, the Linux of the Pi with k3s and SMB together, and the time a check of all photos takes over the real network. T30 and T37 do that.
-- [x] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule. Only the database, because photos and uploads are on the NAS already, and previews can be made again. `docs/PI.md` explains it, and `make check-k3s` tries it out with a disk in place of the NAS. Not tested yet:
+- [x] **T33 Daily backups:** `R7` `R8`, and deleting old ones on a schedule. Only the database, because photos and uploads are on the NAS already, and previews can be made again. `docs/PI.md` explains it, and `make check-k3s` tries it out with a disk in place of the NAS. Not tested yet:
   - a real NAS, also one that is turned off during a backup
-  - the start at 3:30 by itself, and catching up after the Pi was off
+  - the start at 7:30 by itself, and catching up after the Pi was off
   - time and memory with 20,000 photos, also for making all previews again
+- [x] **T43 Quiet hours:** `A11`. Face does not look for new photos between 21:00 and 7:00, or at other hours from the settings. The daily backup runs at 7:30, after that.
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
 - [x] **T41 Uploads named after their date:** `A12`. Such as `2026/03/202603121122.jpg`: year, month, day, hour and minute when the photo was taken, as the camera's clock showed it. After T40, and before the first real upload on the Pi.

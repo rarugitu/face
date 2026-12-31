@@ -4,6 +4,7 @@ import errno
 import hashlib
 import io
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -24,6 +25,7 @@ from face.backup import Refused
 from face.database import wait_for_other_changes
 from face.folder import list_files
 from face.folders import PhotoFolders
+from face.quiet import QuietHours
 from face.scan import PhotoScanner
 from face.settings import Settings
 from face.storage import Storage
@@ -159,6 +161,109 @@ def test_new_photos_are_noticed_without_being_asked(
 
     run_scanner(settings, second_is_there)
     assert known() == (2 if found else 1)
+
+
+def test_quiet_hours_only_stop_what_nobody_asked_for(
+    nas: Nas, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(scanner, "HEARTBEAT", tmp_path / "heartbeat")
+    monkeypatch.setattr(scanner, "SECONDS_BETWEEN_ROUNDS", 0.02)
+    monkeypatch.setattr(scanner, "SECONDS_BETWEEN_TIDYING", 0)
+    left = [nas.nas / "incoming" / "left", nas.nas / "backup" / "left"]
+    left_on_ssd = nas.ssd / "backup" / "left"
+    for file in [*left, left_on_ssd]:
+        file.parent.mkdir()
+        file.touch()
+        os.utime(file, (0, 0))
+    tidied: list[float] = []
+    tidy_nas = scanner.tidy_nas
+
+    def count_tidying(engine: Engine, storage: Storage) -> None:
+        tidied.append(0)
+        tidy_nas(engine, storage)
+
+    monkeypatch.setattr(scanner, "tidy_nas", count_tidying)
+    touched: list[str] = []
+
+    def watch(event: str, arguments: tuple[object, ...]) -> None:
+        if event in {"open", "os.listdir", "os.scandir", "os.mkdir", "shutil.rmtree"}:
+            place = str(arguments[0])
+            if watching and place.startswith(str(nas.nas)):
+                touched.append(f"{event} {place}")
+
+    watching = True
+    sys.addaudithook(watch)  # which stays until Python ends
+    rounds: list[float] = []
+    reachable = scanner.database.is_reachable
+
+    def count(engine: Engine) -> bool:
+        rounds.append(0)
+        return reachable(engine)
+
+    monkeypatch.setattr(scanner.database, "is_reachable", count)
+    is_quiet = True
+
+    def include(_hours: QuietHours, _moment: datetime) -> bool:
+        return is_quiet
+
+    monkeypatch.setattr(QuietHours, "include", include)
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "first.jpg").touch()
+    settings = nas.settings.model_copy(
+        update={
+            "photos_dir": photos,
+            "check_folder_minutes": 0.0001,
+            "quiet_hours": "21:00-7:00",
+            "time_zone": "Europe/Berlin",
+            "models_dir": tmp_path,  # nothing is scanned here, but it tidies up
+        }
+    )
+    monkeypatch.setattr(scanner, "PhotoScanner", NothingToScan)
+
+    def known(number: int) -> bool:
+        return nas.ask("SELECT count(*) FROM photo_files") == number
+
+    step = 0
+
+    def done() -> bool:
+        nonlocal step, is_quiet
+        if step == 0 and known(1):  # a new folder is still looked through
+            (photos / "second.jpg").touch()
+            rounds.clear()
+            step = 1
+        elif step == 1 and len(rounds) > 20:
+            assert known(1)
+            assert not left_on_ssd.exists()
+            assert all(file.exists() for file in left)
+            # Nobody has looked into the NAS, whatever it is that would wake its disks
+            assert touched == []
+            with Session(nas.engine) as session, session.begin():
+                folder.request_check(session)  # as the button does
+            step = 2
+        elif step == 2 and known(2):
+            (photos / "third.jpg").touch()
+            is_quiet = False
+            step = 3
+        return step == 3 and known(3)
+
+    try:
+        run_scanner(settings, done)
+    finally:
+        watching = False
+    assert len(tidied) == 1  # and not at every tidying
+    assert not any(file.exists() for file in left)
+
+
+class NothingToScan:
+    def __init__(self, *_: object) -> None:
+        pass
+
+    def scan_next(self) -> bool:
+        return False
+
+    def folder_was_checked(self) -> None:
+        pass
 
 
 # A12: uploads on the NAS

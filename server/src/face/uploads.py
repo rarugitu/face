@@ -396,14 +396,13 @@ def discard(arrived: Path) -> None:
         arrived.unlink(missing_ok=True)
 
 
-def clear_incoming(storage: Storage) -> None:
-    for folder in {storage.new_previews, storage.incoming}:
-        folder.mkdir(parents=True, exist_ok=True)
-        for file in folder.iterdir():
-            # Others move and delete their files at any moment.
-            with contextlib.suppress(FileNotFoundError):
-                if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
-                    file.unlink()
+def clear_incoming(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for file in folder.iterdir():
+        # Others move and delete their files at any moment.
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
+                file.unlink()
 
 
 def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
@@ -478,7 +477,7 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
             raise HTTPException(503, "the disk for uploads is off")
         arrived = storage.incoming / uuid.uuid4().hex
         try:
-            await run_in_threadpool(clear_incoming, storage)
+            await run_in_threadpool(clear_incoming, storage.incoming)
             digest = await receive(request, arrived)
             taken_at = await check(request, arrived)
             result = await run_in_threadpool(

@@ -28,7 +28,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -277,8 +277,8 @@ class Workspace:
     def file(self, name: str) -> Path:
         return self.storage.file(name, self.name)
 
-    def remove(self) -> None:
-        for folder in self.folders:
+    def remove(self, disks: Iterable[Path] | None = None) -> None:
+        for folder in self.folders if disks is None else {disk / self.name for disk in disks}:
             shutil.rmtree(folder, ignore_errors=True)
 
     def __enter__(self) -> Workspace:
@@ -294,11 +294,16 @@ class Workspace:
 BACKUP, RESTORING = "backup", "restoring"
 
 
-def forget_interrupted(engine: Engine, storage: Storage) -> None:
-    """Deletes what a killed backup or restore left, so that no deleted photo lives on there."""
+def forget_interrupted(
+    engine: Engine, storage: Storage, disks: Iterable[Path] | None = None
+) -> None:
+    """Deletes what a killed backup or restore left, so that no deleted photo lives on there.
+
+    On all disks of the storage, or only on these.
+    """
     with contextlib.suppress(Refused), only_one(engine):
         for name in (BACKUP, RESTORING):
-            Workspace(storage, name).remove()
+            Workspace(storage, name).remove(disks)
 
 
 def driver(connection: Connection) -> psycopg.Connection:
