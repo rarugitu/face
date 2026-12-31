@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Person, SearchChoices, SearchPage } from "../api";
 import { App } from "../App";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const person = (id: number, name: string | null): Person => ({
   ...{ id, name, hidden: false },

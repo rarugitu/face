@@ -1,8 +1,9 @@
 import { type Account, setUp } from "../api";
 import { Field, Form } from "../parts/Form";
 import { NewPasswordFields, readNewPassword } from "../parts/NewPassword";
+import { LanguageChoice } from "../parts/LanguageChoice";
 import { Page } from "../parts/Page";
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** The very first page, where the owner makes their account. */
 export function SetupPage(props: { onLoggedIn: (account: Account) => void }) {
@@ -28,6 +29,7 @@ export function SetupPage(props: { onLoggedIn: (account: Account) => void }) {
           <NewPasswordFields label={text.password} />
         </Form>
       </Page>
+      <LanguageChoice />
     </main>
   );
 }

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useId, useState } from "react";
 import { Link } from "react-router";
 import { faceAddress, type Person } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** Without accents and capitals, so that "lukasz" finds "Łukasz". */
 const simplify = (name: string) =>

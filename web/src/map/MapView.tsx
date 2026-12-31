@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Area, type Circle, previewAddress } from "../api";
 import type { Size } from "../parts/gestures";
-import { text } from "../text/en";
+import { text } from "../text";
 import { MapCanvas } from "./MapCanvas";
 import "./map.css";
 import { useMapMoves } from "./useMapMoves";

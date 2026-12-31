@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Area, Circle, MapPlaces } from "../api";
 import { App } from "../App";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const KRAKOW = { x: 0.5554, y: 0.3388 };
 const LISBON = { x: 0.4746, y: 0.3819 };

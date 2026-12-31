@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { type BackupState, getBackup } from "../api";
-import { text } from "../text/en";
+import { language, text } from "../text";
 
 /** What is wrong with the nightly backups, and when the last good one was made. */
 export function describeBackup(backup: BackupState): string {
@@ -10,7 +10,7 @@ export function describeBackup(backup: BackupState): string {
   if (warning) parts.push(text.backupWarnings[warning]);
   if (problem) parts.push(text.backupProblems[problem]);
   if (good_at) {
-    const time = new Date(good_at).toLocaleString("en", {
+    const time = new Date(good_at).toLocaleString(language, {
       dateStyle: "medium",
       timeStyle: "short",
     });

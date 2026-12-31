@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import type { FaceDetails, PhotoDetails } from "../api";
-import { text } from "../text/en";
+import { language, text } from "../text";
 import { describeFolder } from "./describePhoto";
 import { PhotoCopies } from "./PhotoCopies";
 
 function describeDate(takenAt: string | null): string {
   if (!takenAt) return text.withoutDate;
-  return new Date(takenAt).toLocaleString("en", {
+  return new Date(takenAt).toLocaleString(language, {
     dateStyle: "long",
     timeStyle: "short",
   });
@@ -16,7 +16,7 @@ function describePlace(photo: PhotoDetails): string {
   if (!photo.place)
     return photo.has_location ? text.noTownNearby : text.noLocation;
   const { town, city, country } = photo.place;
-  const countries = new Intl.DisplayNames("en", { type: "region" });
+  const countries = new Intl.DisplayNames(language, { type: "region" });
   return text.near([
     town,
     ...(city ? [city] : []),

@@ -12,7 +12,7 @@ import { Dialog } from "../parts/Dialog";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** Where the owner sees and removes the accounts of the family, and lets visitors look. */
 export function AccountsPage(props: {

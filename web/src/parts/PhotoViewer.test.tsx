@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FaceDetails, OriginalProblem, PhotoDetails } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { PhotoViewer } from "./PhotoViewer";
 
 const anna = { id: 7, name: "Anna <b>" };

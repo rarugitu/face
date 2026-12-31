@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { RequestFailed, undoAnswers } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { Messaging, type ShowMessage } from "./useMessage";
 
 /**

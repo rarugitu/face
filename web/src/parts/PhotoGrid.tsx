@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, type To } from "react-router";
-import { text } from "../text/en";
+import { text } from "../text";
 import { describePhoto } from "./describePhoto";
 import { FROM_LIST, linkId } from "./useViewer";
 

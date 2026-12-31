@@ -7,11 +7,11 @@ import {
   RequestFailed,
   undoAction,
 } from "../api";
-import { text } from "../text/en";
+import { language, text } from "../text";
 import { Dialog } from "./Dialog";
 
 const timeOf = (at: string) =>
-  new Date(at).toLocaleString("en", {
+  new Date(at).toLocaleString(language, {
     dateStyle: "medium",
     timeStyle: "short",
   });

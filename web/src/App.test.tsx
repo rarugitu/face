@@ -8,7 +8,7 @@ import {
 import { beforeEach, expect, test, vi } from "vitest";
 import { LICENCES } from "../licences";
 import { App } from "./App";
-import { text } from "./text/en";
+import { text } from "./text";
 
 const owner = { name: "Owner", role: "owner" };
 const eve = { name: "Eve", role: "family" };

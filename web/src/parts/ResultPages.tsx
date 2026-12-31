@@ -1,4 +1,4 @@
-import { text } from "../text/en";
+import { text } from "../text";
 
 export const PHOTOS_ON_A_PAGE = 60; // what the server gives
 

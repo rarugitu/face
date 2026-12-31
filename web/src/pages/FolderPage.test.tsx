@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { FolderState, OneFolder } from "../api";
 import { Messages } from "../parts/Messages";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FolderPage } from "./FolderPage";
 
 const quiet: FolderState = {

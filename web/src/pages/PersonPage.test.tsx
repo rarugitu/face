@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "../App";
 import { FakePeople } from "../test-people";
-import { text } from "../text/en";
+import { text } from "../text";
 
 let server: FakePeople;
 beforeEach(() => {

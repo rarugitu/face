@@ -1,5 +1,5 @@
 import type { OneFolder } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 
 function describeProblem(folder: OneFolder): string | undefined {
   if (!folder.problem || folder.checking) return undefined;

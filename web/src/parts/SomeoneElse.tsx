@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { getPeople, type Person, type Question } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { Dialog } from "./Dialog";
 import { FacePicture } from "./FacePicture";
 import { NameForm } from "./NameForm";
@@ -62,7 +62,7 @@ export function SomeoneElse(props: {
       </div>
       <p>{text.someoneElseHint}</p>
       <NameForm
-        label={text.name}
+        label={text.personName}
         button={text.saveName}
         people={people.filter((one) => one.id !== question.person.id)}
         onPerson={(person) => {

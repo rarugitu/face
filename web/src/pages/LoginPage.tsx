@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { type Account, logIn, type SessionState } from "../api";
 import { Field, Form } from "../parts/Form";
+import { LanguageChoice } from "../parts/LanguageChoice";
 import { Page } from "../parts/Page";
-import { text } from "../text/en";
+import { text } from "../text";
 
 function PasswordForm(props: { onLoggedIn: (account: Account) => void }) {
   return (
@@ -33,8 +34,8 @@ function PasswordForm(props: { onLoggedIn: (account: Account) => void }) {
 /** Why someone came back from iam without a login. The server puts it into the address. */
 function readProblem(): string | undefined {
   const problem = new URLSearchParams(window.location.search).get("problem");
-  if (window.location.pathname !== "/login" || !problem) return undefined;
-  return text.iamProblems[problem] ?? text.iamProblems.failed;
+  if (window.location.pathname !== "/login") return undefined;
+  return problem ?? undefined;
 }
 
 /** The page that someone wanted to open, if the server can lead back there. It knows only this one. */
@@ -59,7 +60,7 @@ export function LoginPage(props: {
       <Page title={text.loginTitle}>
         {problem && (
           <p className="problem" role="alert">
-            {problem}
+            {text.iamProblems[problem] ?? text.iamProblems.failed}
           </p>
         )}
         {iam ? (
@@ -85,6 +86,7 @@ export function LoginPage(props: {
           </p>
         )}
       </Page>
+      <LanguageChoice />
     </main>
   );
 }

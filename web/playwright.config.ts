@@ -14,6 +14,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.FACE_ADDRESS ?? "http://127.0.0.1:18080",
     trace: "retain-on-failure",
+    locale: "en-US", // the journeys look for the English texts, except for the one in Polish
   },
   projects: [
     { name: "setup", testMatch: "setup.ts", use: devices["Desktop Safari"] },

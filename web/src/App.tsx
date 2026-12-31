@@ -20,9 +20,12 @@ import { StoragePage } from "./pages/StoragePage";
 import { Layout } from "./parts/Layout";
 import { MayChange } from "./parts/mayChange";
 import { Messages } from "./parts/Messages";
-import { text } from "./text/en";
+import { useLanguage } from "./parts/useLanguage";
+import { text } from "./text";
 
 export function App() {
+  // Draws every page again when the language changes, and keeps what someone is doing there.
+  useLanguage();
   const [session, setSession] = useState<SessionState | "loading" | "problem">(
     "loading",
   );

@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { ScanProgress } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { useMayChange } from "./mayChange";
 
 /** How far the scan is, and what it has found so far. */

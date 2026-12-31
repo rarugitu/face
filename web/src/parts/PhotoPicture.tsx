@@ -1,6 +1,6 @@
 import { type CSSProperties, type RefObject, useEffect, useRef } from "react";
 import { fullSizeAddress, type PhotoDetails, previewAddress } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { describeWithFaces } from "./describePhoto";
 import { startScale, type View, wholeScale } from "./gestures";
 import { Outlines } from "./Outlines";

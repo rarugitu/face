@@ -16,7 +16,7 @@ import { useResultNeighbours } from "../parts/useResultNeighbours";
 import { useSearch } from "../parts/useSearch";
 import { useSearchChoices } from "../parts/useSearchChoices";
 import { useViewer } from "../parts/useViewer";
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** Finds photos. The web address holds the whole search, so that it can be opened again. */
 export function SearchPage(props: { onLoggedOut: () => void }) {

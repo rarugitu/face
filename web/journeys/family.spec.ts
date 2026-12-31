@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 import { addPictures, expectAccessible, removeEverything } from "./faces";
 import { test } from "./offline";
 import { comesNext, logInThroughIam } from "./iam";

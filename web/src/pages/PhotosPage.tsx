@@ -27,7 +27,7 @@ import { useDroppedFiles } from "../parts/useDroppedFiles";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
 import { useViewer } from "../parts/useViewer";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const PHOTOS_ON_A_PAGE = 60; // what the server gives
 

@@ -6,7 +6,7 @@ import {
   type Person,
   type SearchChoices,
 } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 
 interface Loaded {
   choices: SearchChoices;
@@ -50,10 +50,9 @@ export function useSearchChoices(wanted: number[]) {
       getPerson(id).then(
         (person) => {
           if (isOld) return;
-          const name = person.name ?? text.personWithoutName;
           setOthers((known) => [
             ...known.filter((one) => one.id !== id),
-            { ...person, name },
+            person,
           ]);
         },
         () => {
@@ -66,9 +65,11 @@ export function useSearchChoices(wanted: number[]) {
   }, [missingIds]);
 
   const people = [
-    ...missing.map(
-      (id) => others.find((person) => person.id === id) ?? nameless(id),
-    ),
+    ...missing.map((id) => {
+      const person = others.find((one) => one.id === id);
+      if (!person) return nameless(id);
+      return { ...person, name: person.name ?? text.personWithoutName };
+    }),
     ...(ready?.named ?? []),
   ];
   const nameOf = (id: number) =>

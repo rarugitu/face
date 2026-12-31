@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { BackupState, Space } from "../api";
 import { App } from "../App";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const GOOD: BackupState = {
   nightly: true,

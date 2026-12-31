@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FaceHistory as History, HistoryAction } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { FaceHistory } from "./FaceHistory";
 
 const anna = { id: 7, name: "Anna" };

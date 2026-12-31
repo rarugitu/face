@@ -18,7 +18,7 @@ import { PhotoViewer } from "../parts/PhotoViewer";
 import { PlacesList } from "../parts/PlacesList";
 import { countryName, isCountry, lastOf } from "../parts/searchAddress";
 import { useViewer } from "../parts/useViewer";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const QUIET = 400; // milliseconds. Safari refuses to write the history much more often.
 

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
-import { text } from "../text/en";
+import { text } from "../text";
 import { PhotoGrid } from "./PhotoGrid";
 
 test("every photo is a link that says what it is", () => {

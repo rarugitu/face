@@ -1,4 +1,4 @@
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** Goes through the pages of a long list. */
 export function Pages(props: {

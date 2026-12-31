@@ -38,8 +38,9 @@ function lackOf({ date, place }: Lack): string {
 }
 
 /** Every text a user can see. Components never contain text themselves. */
-export const text = {
+export const en = {
   appName: "Face",
+  language: "Language",
   loading: "Loading…",
   close: "Close",
   cancel: "Cancel",
@@ -60,6 +61,7 @@ export const text = {
       : `Too many failed attempts. Try again in ${String(Math.ceil(seconds / 60))} minutes.`,
 
   name: "Name",
+  personName: "Name",
   password: "Password",
   newPassword: "New password",
   repeatPassword: "Repeat the password",

@@ -4,8 +4,9 @@ import { type AnswerKind, faceAddress, type Question } from "../api";
 import { SomeoneElse } from "../parts/SomeoneElse";
 import { Page } from "../parts/Page";
 import { useKeys } from "../parts/useKeys";
+import { useLanguage } from "../parts/useLanguage";
 import { useQuestions } from "../parts/useQuestions";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const ANSWERS: AnswerKind[] = ["yes", "no", "not sure"];
 const LOAD_AHEAD = 3;
@@ -133,25 +134,27 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
     return { give, takeBack };
   }, [answer, canUndo, turn, undo]);
 
+  useLanguage(); // each one has other keys
+  const letters = text.keys;
   const keys = useMemo(
     () =>
       withKeys
         ? {
             ...Object.fromEntries(
               ANSWERS.map((kind) => [
-                text.keys[kind],
+                letters[kind],
                 () => {
                   act.give(kind);
                 },
               ]),
             ),
-            [text.keys.someoneElse]: () => {
+            [letters.someoneElse]: () => {
               askWho(question);
             },
-            [text.keys.undo]: act.takeBack,
+            [letters.undo]: act.takeBack,
           }
         : {},
-    [act, askWho, question, withKeys],
+    [act, askWho, letters, question, withKeys],
   );
   useKeys(keys);
 

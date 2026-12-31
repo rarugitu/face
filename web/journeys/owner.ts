@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 
 export const owner = { name: "Owner", password: "a long password" };
 

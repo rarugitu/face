@@ -33,7 +33,7 @@ export const noTextInComponents = defineConfig({
         ]),
       ].map((selector) => ({
         selector,
-        message: "Put text that people see in src/text/en.ts.",
+        message: "Put text that people see in src/text/, in every language.",
       })),
     ],
   },

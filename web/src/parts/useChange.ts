@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RequestFailed } from "../api";
-import { text } from "../text/en";
+import { text } from "../text";
 import { useMessage } from "./useMessage";
 
 function explain(error: RequestFailed): string {

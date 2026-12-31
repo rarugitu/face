@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import type { Person } from "../src/api";
-import { text } from "../src/text/en";
+import { en as text } from "../src/text/en";
 import { addPictures, expectAccessible, removeEverything } from "./faces";
 import { drag } from "./fingers";
 import { problemsOnPhones } from "./layout";

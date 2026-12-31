@@ -10,7 +10,7 @@ import { Field, Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
-import { text } from "../text/en";
+import { text } from "../text";
 
 /** Where the owner allows a command on another computer to help with scanning, and ends that. */
 export function HelpScanPage(props: {

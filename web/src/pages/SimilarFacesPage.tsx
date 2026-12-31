@@ -9,7 +9,7 @@ import { lastOf } from "../parts/searchAddress";
 import { SimilarPhotos } from "../parts/SimilarPhotos";
 import { useUndone } from "../parts/useMessage";
 import { WhoIsFace } from "../parts/WhoIsFace";
-import { text } from "../text/en";
+import { text } from "../text";
 import { NotFoundPage } from "./NotFoundPage";
 
 /** Photos with faces that look like one in the library. The address holds the whole search. */

@@ -1,4 +1,4 @@
-import { text } from "../text/en";
+import { text } from "../text";
 import { Field, FormProblem } from "./Form";
 
 /** Asks twice, because a forgotten password cannot be recovered. */

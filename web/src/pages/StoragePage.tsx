@@ -8,7 +8,7 @@ import {
 } from "../api";
 import { describeBackup } from "../parts/BackupWarning";
 import { Page } from "../parts/Page";
-import { text } from "../text/en";
+import { text } from "../text";
 
 const PARTS = ["folder", "uploads", "previews", "database"] as const;
 

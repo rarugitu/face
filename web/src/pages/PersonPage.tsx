@@ -30,7 +30,7 @@ import { useChange } from "../parts/useChange";
 import { useGiveFaces } from "../parts/useGiveFaces";
 import { useMessage, useUndone } from "../parts/useMessage";
 import { FROM_LIST } from "../parts/useViewer";
-import { text } from "../text/en";
+import { text } from "../text";
 import { NotFoundPage } from "./NotFoundPage";
 
 const FACES_ON_A_PAGE = 60; // what the server gives
@@ -70,7 +70,7 @@ function MergeDialog(props: {
     <Dialog title={text.mergeTitle(props.name)} onClose={props.onClose}>
       <p>{text.mergeHint(props.name)}</p>
       <NameForm
-        label={text.name}
+        label={text.personName}
         button={text.next}
         people={props.people}
         problem={problem}
@@ -535,7 +535,7 @@ function OnePerson(props: {
             extraButton={<CancelButton onClick={closeDialog} />}
           >
             <Field
-              label={text.name}
+              label={text.personName}
               name="name"
               autoComplete="off"
               maxLength={100}
@@ -555,7 +555,7 @@ function OnePerson(props: {
       {dialog === "move" && (
         <Dialog title={text.moveTitle} onClose={closeDialog}>
           <NameForm
-            label={text.name}
+            label={text.personName}
             button={text.move}
             people={others}
             onPerson={(other) => {

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { Page } from "../parts/Page";
-import { text } from "../text/en";
+import { text } from "../text";
 
 export function NotFoundPage() {
   return (
