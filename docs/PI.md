@@ -7,55 +7,69 @@ How to run Face on a Raspberry Pi 5 with k3s, with the photos on a Synology NAS 
 **You need**
 
 - a Raspberry Pi 5 with 8 or 16 GB, a 64-bit Raspberry Pi OS and an SSD that it starts from
-- k3s on it, with Traefik, which k3s brings along, and [cert-manager](https://cert-manager.io) with an issuer for your certificates
+- k3s on it, which may run other things too, with Traefik, which k3s brings along, and [cert-manager](https://cert-manager.io) with an issuer for your certificates
 - a name for Face, such as `face.example.com`, that leads to the address of the Pi in your home network
 - an ARM64 computer with Docker and `ssh`, such as a Mac with Apple silicon. It builds Face and copies it to the Pi. No online service gets a copy.
 
 ## 1. Prepare the NAS
 
-In DSM 7, as an administrator:
-
-1. **Turn on NFS.** Control Panel > File Services > NFS: turn it on, and choose NFSv4.1 as the maximum.
-2. **Make a folder for uploads.** Control Panel > Shared Folder > Create: `face-uploads`. Face keeps its uploads there as ordinary files.
-3. **Let the Pi read the photos.** Choose the shared folder with your photos, then Edit > NFS Permissions > Create:
-   - Hostname or IP: the address of the Pi, and nothing wider
-   - Privilege: **Read-Only**
-   - Squash: Map all users to admin
-4. **Let the Pi write uploads.** The same for `face-uploads`, but with the privilege **Read/Write**.
-
-"Map all users to admin" is needed because the NAS does not know the user that Face runs as. The Pi can still only do what the privilege says.
-
-Give the Pi and the NAS fixed addresses in your router. DSM shows the full path of each folder, such as `/volume1/photos`, at the bottom of the NFS Permissions page.
+`docs/NAS.md` explains it step by step: one user on the NAS for Face, who may read your photo folders and write to `face-uploads`. Come back with the address of the NAS, the names of the folders and the password of that user.
 
 ## 2. Connect the NAS
 
-The Pi connects the two folders itself, not k3s. So Face also starts while the NAS is off, and sees it as soon as it is back.
+The Pi connects the folders itself, not k3s. So Face also starts while the NAS is off, and sees it as soon as it is back. A small program, `face-nas`, sets this up from a list of folders. On your Mac:
 
 ```sh
-scp deploy/k3s/pi/* anna@raspberrypi.local:/tmp/
+scp deploy/k3s/pi/face-nas anna@raspberrypi.local:/tmp/
 ssh anna@raspberrypi.local
 ```
 
 Then on the Pi:
 
 ```sh
-sudo apt install nfs-common
-sudo mkdir -p /mnt/face/photos/nas /mnt/face/uploads/nas
-sudo cp /tmp/mnt-face-* /etc/systemd/system/
-sudo nano /etc/systemd/system/mnt-face-photos-nas.mount     # the line "What="
-sudo nano /etc/systemd/system/mnt-face-uploads-nas.mount    # the line "What="
-sudo systemctl daemon-reload
-sudo systemctl enable --now mnt-face-photos-nas.automount mnt-face-uploads-nas.automount
+sudo apt install cifs-utils
+sudo install -m 755 /tmp/face-nas /usr/local/sbin/face-nas
+sudo face-nas                               # makes the list, with examples
+sudo nano /etc/face/nas-folders             # fill in your NAS and your folders
+sudo face-nas                               # asks for the password, and connects them
 ```
 
-Try it out. The first command shows your folders, and the second one has to fail:
+The list looks like this:
+
+```
+nas = 192.0.2.10
+user = face
+
+photos/Family = photo
+photos/Anna = homes/anna/Photos
+
+uploads = face-uploads
+```
+
+- **Left:** `photos/` and the name that Face shows for this folder. It can hold spaces and letters of any language. **Do not change it later**, because Face would take it for another folder.
+- **Right:** the shared folder on the NAS, and the folder inside it if you do not want all of it. Leave out `/volume1`. Commas do not work.
+
+At the end, `face-nas` tries out every folder and says what is wrong. It is right when each line says "Connected". Then try this, which has to fail:
 
 ```sh
-ls /mnt/face/photos/nas
-sudo touch /mnt/face/photos/nas/test
+sudo touch "/mnt/face/photos/nas/Family/test"
 ```
 
-- **Keep `ro` in the file for the photos.** It is what stops Face from changing them. `make deploy` refuses to go on without it.
+**Later changes**
+
+| You want to | Do this on the Pi |
+|---|---|
+| Add a folder | Give the user `face` the right to read it on the NAS, add a line to the list, and run `sudo face-nas`. Face finds it by itself. The other folders stay connected. |
+| Take a folder away | Delete its line, and run `sudo face-nas`. Its photos stay in the library. The "Photo folder" page then shows it under "No longer connected". There you can remove its photos from the library, with the names of the faces. |
+| Change the password | Change it on the NAS, then run `sudo face-nas password`. |
+
+**Good to know**
+
+- **The password** is only in `/etc/face/nas-password`, which only root can read. It never gets to k3s or to Face.
+- **The Pi connects photos read-only**, whatever the rights on the NAS are. `make deploy` refuses to go on without that.
+- **Everything between the Pi and the NAS is encrypted.** The NAS must allow SMB 3 and encryption for that.
+- **Moving photos from one folder to another** keeps their faces and names, once Face has looked through both folders.
+- **An empty folder is reported as a problem**, because that is also what a folder looks like when it is not connected. If you have emptied one on purpose, take it off the list.
 - **Do not change who may write to `/mnt/face`.** Only root may. Otherwise uploads could end up below the NAS, on the Pi, while the NAS is off.
 
 ## 3. Prepare the Pi
@@ -81,9 +95,11 @@ Git ignores the folder `mine`, so your addresses stay with you. Keep a copy of i
 | `settings.env` | The address of Face, and of [iam](https://github.com/rarugitu/iam) if you use it. The README says what to enter in iam, under "Add your family". |
 | `kustomization.yaml` | The name and kind of your issuer. Also which of the two files below counts. |
 | `iam-in-this-cluster.yaml` | Nothing. It is for an iam in the same k3s. |
-| `iam-elsewhere.yaml` | The address of the computer that iam runs on. |
+| `iam-elsewhere.yaml` | The address of the computer that iam runs on. The file also says what to do if iam is behind a service such as Cloudflare. |
 
 There is no password to fill in. The first `make deploy` makes one for the database and keeps it in k3s.
+
+**Other things in your k3s** stay as they are. Face uses only its own namespace `face`, and three names that count for the whole k3s: the StorageClass `face-ssd` and the volumes `face-photos` and `face-uploads`. If something else has one of these names, `make deploy` stops before it changes anything. Face also has its own Postgres, and does not touch another one.
 
 ## 5. Start it
 
@@ -110,8 +126,11 @@ Changes to your settings also need `make deploy`.
 
 With many photos, the first scan can take the Pi very long. Your Mac can help: see "Let your Mac help with a long scan" in the README.
 
+**With very many photos:** Face first makes a list of all files. 100,000 files take seconds for Face itself, and longer for the NAS to answer. Scanning starts after that.
+
 ## When the NAS is off
 
+- The "Photo folder" page says which folder is not available. The others are checked and scanned as always.
 - Searching, names and previews work as always. They are on the SSD of the Pi.
 - Originals cannot be opened, and Face says so. Uploads are refused.
 - Nothing is removed from the library. New photos are found once the NAS is back. There is nothing to restart. It can take a few minutes, or press the button on the "Photo folder" page.

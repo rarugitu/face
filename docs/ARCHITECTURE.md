@@ -67,7 +67,7 @@ deploy/
     base/        everything that is the same in each home
     address/     puts the address of the website wherever it is needed
     example/     the settings of one home. The real ones are in `mine/`, which Git ignores.
-    pi/          how the Pi connects the folders of the NAS
+    pi/          the program that connects the folders of the NAS on the Pi
     deploy.sh    builds, copies and starts it, for "make deploy"
     test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
 prototype/       model comparison for T01 to T03, removed once version 1 ships
@@ -88,7 +88,7 @@ The details are in `server/src/face/tables.py`.
 | `helper_logins` | Hash of the token of such a command, user, when it started and ends | Never good for the website. |
 | `visitor_access` | Whether people may look without a login | One row at most. Without it, they may not. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
-| `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
+| `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. The only folder of a computer is called `photos`, and one of several `photos/<its name>`. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
@@ -150,13 +150,23 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - A changed file is hashed at once, and so is a new file with the same size as a known photo. This recognises moved, renamed and copied photos without scanning them again (`A7`).
 - A photo is missing when no file holds it any more. It stays in the library, with its faces and answers, until the owner removes it (`A8`).
 - When the folder cannot be read, or suddenly holds no files, nothing changes. Files below a subfolder that cannot be read do not count as missing.
+- What a check finds is stored 1,000 files at a time, in one transaction. On a computer like the Mac, the first check of 100,000 files takes 15 seconds, and a later one less than 2, with about 210 MiB for the whole scanner.
 - Hidden files and links are ignored. A link could lead out of the folder.
+
+**Several folders** (`A1`, `A8`). With `FACE_PHOTO_FOLDERS_DIR` instead of `FACE_PHOTOS_DIR`, every folder in that one is a photo folder of its own. `folders.py` says which there are now, and `sources` has a row for each.
+
+- **Each is checked for itself,** with its own time and its own problem. So a folder that is off, empty or no longer allowed keeps all of its photos, and the others go on.
+- **An empty one is always a problem,** even if it never held a photo. A folder that is not connected is an empty one on the disk of the Pi.
+- **A folder that hangs** cannot be interrupted. So the scanner looks through a folder, and reads photos, in a thread of its own (`reach.work_on`). It asks every few seconds whether the folder still answers, and leaves the thread behind after 30 seconds without an answer.
+- **A photo that moves from one folder to another** keeps its faces, as within one folder. In between, it can look as if it was gone. So missing photos cannot be removed until all folders are checked.
+- **Folders come and go while Face runs.** When a folder is no longer there at all, the owner has disconnected it. Nothing happens to its photos. The "Photo folder" page then offers to remove them (`folder.forget`), except those that are also somewhere else. That works only while the folder is not there.
 
 **A folder on a NAS** (`A10`, `A11`, `D6`)
 
 - The scanner looks for new photos every 15 minutes without being asked. `FACE_CHECK_FOLDER_MINUTES` changes that, and 0 turns it off. A NAS may not put its disks to sleep while someone looks that often.
 - It skips the folders that a Synology NAS keeps for itself, such as `@eaDir` and `#recycle`.
 - A NAS that is off does not fail, but keeps everyone waiting. So the server asks `reach.py` first, which gives up after 3 seconds. Only one thread waits for each folder, however many people ask. Search and previews need nothing from the NAS.
+- **Times.** SMB counts in steps of 100 nanoseconds. So `times.py` compares them only that exactly. An upload gets the time of the server in full seconds, because a NAS would otherwise put its own there a moment later.
 
 **Uploads**
 
@@ -720,7 +730,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - `phone.spec.ts` runs with the screen, touches and browser name of an Android phone in Chromium and of an iPhone in WebKit, and the other journeys run only as on computers. `layout.ts` measures every box on phones of four widths, upright and sideways: nothing may stick out, be covered, or be too small to read or to touch. In WebKit, Playwright cannot swipe or use two fingers, so `fingers.ts` sends the page the events of such touches. How the real Safari shares touches with the page has to be tried on an iPhone.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
 
-- `make check-k3s` starts k3s in Docker and runs the real `deploy.sh` against it, with a stand-in for `ssh`. A disk that it connects and disconnects takes the place of the NAS, and `fake_iam.py` the place of iam. It tries out what `docs/ARCHITECTURE.md` says under "On k3s". Not covered: real NFS, cert-manager itself, and the Linux of the Pi.
+- `make check-k3s` starts k3s in Docker and runs the real `deploy.sh` against it, with a stand-in for `ssh`. Disks that it connects and disconnects take the place of the NAS, and `fake_iam.py` the place of iam. It tries out what `docs/ARCHITECTURE.md` says under "On k3s". Not covered: real SMB, `face-nas`, cert-manager itself, and the Linux of the Pi.
 - `make check-backup` makes a library in one copy of the app, backs it up and restores it into an empty one, with the same commands that people use. It chooses the copy with `use`, which asks Docker Compose for the names of everything it would touch, and stops unless all of them belong to the test. `test_backup.py` covers damaged files, failures halfway and backups from every older version.
 
 ## On k3s
@@ -731,10 +741,14 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 
 **The NAS** (`D6`)
 
-- The Pi connects the two folders with NFS as `/mnt/face/photos/nas` and `/mnt/face/uploads/nas`. The pods get the folders around them, with `HostToContainer`, so they see it when the NAS comes or goes. A volume of the kind `nfs` would keep a pod from starting while the NAS is off.
+- The Pi connects each folder with photos as `/mnt/face/photos/nas/<name>`, and the one for uploads as `/mnt/face/uploads/nas`. The pods get the folders around them, with `HostToContainer`, so they see it when the NAS comes or goes, or when the owner adds a folder. A volume for each would keep a pod from starting while the NAS is off, and every new folder would need a new start.
+- **SMB, not NFS,** because NFS knows only the address of a computer. With SMB, the Pi logs in as a user of its own, who has rights only where the owner gives them.
+- `pi/face-nas` makes the units for systemd from the list in `/etc/face/nas-folders`, and explains every option it uses. To let Face write to a further folder, add its name next to `uploads` there.
 - `readOnly` of such a volume counts for the folder itself, but not for what is connected in it. So the photos are read-only because the Pi connects them with `ro`, and because the NAS allows nothing else. `deploy.sh` refuses to go on without `ro`.
-- systemd connects a folder when somebody looks into it. After 5 quick failures it would give up for good, so the files in `pi/` turn that off with `StartLimitIntervalSec=0`.
-- A NAS that has just gone can keep the scanner waiting for minutes. k3s starts it again only after 15 to 18 minutes without a sign of life.
+- systemd connects a folder when somebody looks into it. After 5 quick failures it would give up for good, so `face-nas` turns that off with `StartLimitIntervalSec=0`.
+- A NAS that has just gone keeps the scanner waiting for about half a minute. k3s starts it again only after 15 to 18 minutes without a sign of life.
+
+**Next to other things.** Everything is in the namespace `face`, except the StorageClass `face-ssd` and the volumes `face-photos` and `face-uploads`. These have the label `app.kubernetes.io/part-of: face`. `deploy.sh` stops if k3s has something with one of these names but without the label. It removes old images only if their names look exactly like those it makes.
 
 **Rights.** The namespace enforces the level `restricted`: no root, no way to more rights, and only the usual calls to Linux. All files are read-only except the volumes and `/tmp`, and there is no key to k3s in any pod.
 

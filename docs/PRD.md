@@ -20,7 +20,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 |---|---|---|
 | **For** | The owner | The owner and their family |
 | **Runs on** | MacBook M4, with Docker Compose | One Raspberry Pi 5 (8 or 16 GB, SSD), with k3s |
-| **Photos** | A folder on the Mac, and uploads | A Synology NAS folder, and uploads |
+| **Photos** | A folder on the Mac, and uploads | Folders on a Synology NAS, and uploads |
 | **Library size** | Up to 1,000 photos | Up to 20,000 photos |
 | **Reached from** | The same Mac | Home network, or a VPN when away |
 | **Devices** | Computers | Computers, plus phones for search and viewing |
@@ -95,14 +95,14 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 
 | ID | Requirement | Version | Priority |
 |---|---|---|---|
-| A1 | Scan a folder connected to the server, including its subfolders. Access is read-only, so the app cannot change these files. | 1 | Must |
+| A1 | Scan a folder connected to the server, including its subfolders. In version 2, this can be several folders. Access is read-only, so the app cannot change these files. | 1 | Must |
 | A2 | Upload photos through the browser by drag and drop or a file picker. | 1 | Must |
 | A3 | Read JPEG, PNG, WebP and HEIC. | 1 | Must |
 | A4 | Respect the rotation stored in the photo file. | 1 | Must |
 | A5 | Skip unreadable or unsupported files, and list them with the reason. The video half of an Apple Live Photo is skipped silently. | 1 | Must |
 | A6 | Rescan a folder on request, handling only new and changed photos. | 1 | Must |
 | A7 | Recognise a photo that was added twice, moved or renamed, and keep its faces and names. | 1 | Must |
-| A8 | When a photo is gone from the folder, mark it as missing and ask the owner before removing it. If the whole folder is unavailable, change nothing. | 1 | Must |
+| A8 | When a photo is gone from the folder, mark it as missing and ask the owner before removing it. If the whole folder is unavailable, change nothing. With several folders, this counts for each one. When the owner disconnects a folder for good, its photos stay until the owner removes them. | 1 | Must |
 | A9 | Delete an uploaded photo, including its preview and face data. | 1 | Must |
 | A10 | Ignore the NAS's own folders, such as Synology's `@eaDir` thumbnails and `#recycle` bin. | 2 | Must |
 | A11 | Notice new photos in the folder without being asked, by checking regularly. | 2 | Must |
@@ -277,7 +277,7 @@ LFW is an easy test, so our own photos decide. SFace is the default unless AuraF
 | **Machine** | MacBook M4 | Raspberry Pi 5, 8 or 16 GB, with an SSD |
 | **Started with** | Docker Compose | k3s, with manifests in this repo |
 | **Address** | `localhost` | A private web address through Traefik, which k3s includes, with HTTPS |
-| **Photo folder** | A folder on the Mac, read-only | A Synology folder shared over NFS, read-only |
+| **Photo folder** | A folder on the Mac, read-only | Synology folders shared over SMB, read-only |
 | **Uploads** | A Docker volume | A separate, writable Synology folder |
 | **Previews** | A Docker volume | The Pi's SSD, so browsing stays quick |
 | **Database** | A Postgres container | One Postgres instance on the Pi's SSD |
