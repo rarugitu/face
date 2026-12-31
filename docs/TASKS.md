@@ -156,6 +156,7 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
+- [ ] **T41 Uploads in folders by year and month:** `A12`. Such as `2026/2026-12/IMG_1234.jpg`, so that they are easy to browse without the app. After T40, and before the first real upload on the Pi.
 - [ ] **T40 The Mac helps with scanning:** `S6`
 - [ ] **T36 Resized and converted copies:** `A13`
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
