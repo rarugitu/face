@@ -609,7 +609,7 @@ cleanup | grep -q "Only the HTTPS certificate" || fail "it does not notice that 
 [ "$(certificate)" = "$first" ] || fail "the certificate is gone after a second clean-up"
 
 step "Starting again with the old certificate"
-on_node "umount $photos/Family 2>/dev/null; rmdir $photos/Family"
+on_node "rmdir $photos/Family" # not connected any more
 kubectl create configmap trust --from-file /certificate/tls.crt >/dev/null
 deploy || fail "Face does not start again after a clean-up"
 [ "$(certificate)" = "$first" ] || fail "the old certificate is not used again"
