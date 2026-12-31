@@ -297,7 +297,7 @@ def test_the_processes_share_the_memory_of_a_container_that_is_stopped_as_a_whol
     # An upload, a photo in the viewer and an example, all at once.
     parts = (confined.PART_FOR_PHOTO, confined.PART_FOR_PHOTO, confined.PART_FOR_EXAMPLE)
     together = sum(confined.most_memory(part) for part in parts)
-    assert together + confined.LEAVE_FREE == 2 * 1024**3
+    assert together + confined.LEAVE_FREE == pytest.approx(2 * 1024**3, abs=10)
     (tmp_path / "memory.max").write_text("max\n")
     assert confined.most_memory(confined.PART_FOR_PHOTO) == everything
 

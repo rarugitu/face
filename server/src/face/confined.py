@@ -23,9 +23,10 @@ CONTAINER = Path("/sys/fs/cgroup")  # what Linux allows the container
 LEAVE_FREE = 256 * 1024**2  # of that, for the server itself and the processes it keeps ready
 LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
 # Where all of them have to share, see `limit_of_all`. The server checks one upload, converts one
-# photo and looks at one example at a time, and only the last one needs the face models.
-PART_FOR_EXAMPLE = 1 / 2
-PART_FOR_PHOTO = 1 / 4
+# photo and looks at one example at a time, and only the last one needs the face models. With 48
+# megapixels, the largest that iPhones take, an example needs 650 MB, and the others 430 MB.
+PART_FOR_EXAMPLE = 0.4
+PART_FOR_PHOTO = 0.3
 
 may_use = MOST_MEMORY  # by this process, see `allow`
 
