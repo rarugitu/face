@@ -73,13 +73,14 @@ mounts=$(on_pi "cat /proc/mounts") || fail "the Pi does not say what is connecte
 # How a place is connected: "off", "ro", "rw", or nothing. The last line is the NAS itself, and
 # "autofs" is the part of Linux that waits for it.
 connected() {
-  echo "$mounts" | PLACE=$(printf '%s' "$1" | sed 's/ /\\040/g') awk '
+  # "echo" would turn "\040" into a space in some shells.
+  printf '%s\n' "$mounts" | PLACE=$(printf '%s' "$1" | sed 's/ /\\040/g') awk '
     $2 == ENVIRON["PLACE"] { how = $3 == "autofs" ? "off" : substr($4, 1, 2) } END { print how }'
 }
 [ -z "$(connected /mnt/face/photos/nas)" ] \
   || fail "something is connected at /mnt/face/photos/nas itself. Each folder needs a name in it. $nas_help"
 # "fail" ends only the loop here, and "exit" after it the rest.
-echo "$folders" | while IFS= read -r folder; do
+printf '%s\n' "$folders" | while IFS= read -r folder; do
   case $(connected "/mnt/face/photos/nas/$folder") in
     ro) say "Photos: $folder" ;;
     off) say "Photos: $folder, which does not answer now. Going on without it" ;;
@@ -204,7 +205,7 @@ on_pi "$kubectl wait certificate/website --for condition=Ready --timeout 3m" >/d
 for part in server scanner; do
   mounts=$(on_pi "$kubectl exec deployment/$part --container $part -- cat /proc/mounts") \
     || fail "Face runs, but does not say how the $part sees the NAS"
-  echo "$folders" | while IFS= read -r folder; do
+  printf '%s\n' "$folders" | while IFS= read -r folder; do
     case $(connected "/photos/nas/$folder") in
       ro | off) ;;
       rw) fail "Face runs, but the $part could change your photos. Restart the Pi, and run this again" ;;
