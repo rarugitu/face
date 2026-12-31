@@ -142,7 +142,7 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Needs: all tasks above except T03
   - Build: run the version 1 list in section 10 of the PRD with 1,000 real photos, in Chrome, Edge and Safari.
   - Done when: every item passes and the owner accepts version 1.
-  - The owner accepted version 1 on 2026-12-31, after a trial with about 200 photos. The trial with 1,000 photos had not been reported by then. The owner did not try it offline, but `make check-app` proves that part.
+  - The owner accepted version 1 on 2026-12-31, after a trial with about 200 photos. Later that day, the owner reported that the trial with 1,000 photos passed too, without giving times or numbers. The owner did not try it offline, but `make check-app` proves that part.
 
 ## Version 2
 
