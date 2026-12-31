@@ -787,15 +787,21 @@ def test_a_killed_helper_costs_nothing(website: Website, library: Library, tmp_p
     in_background(helper.run)
     wait_until(lambda: library.count("leases WHERE content_hash IS NOT NULL") >= 2)
     helper.stop.set()  # without helper.leave()
-    held = library.count("leases")
-    assert held >= 2
     photos = library.scanner()
     while photos.scan_next():
         pass
+    # Counted only now, because a request that was on its way could still get a photo.
+    held = library.count("leases")
+    assert held >= 2
     assert library.count("scan_jobs WHERE state = 'waiting'") == held
-    library.run("UPDATE leases SET ends_at = now()")
-    while photos.scan_next():
-        pass
+
+    def scan_after_the_leases() -> bool:
+        library.run("UPDATE leases SET ends_at = now()")  # such a request can make one longer
+        while photos.scan_next():
+            pass
+        return library.count("scan_jobs WHERE state = 'waiting'") == 0
+
+    wait_until(scan_after_the_leases)
     assert set(library.jobs().values()) == {("done", 1, None)}
     for worker in list(helper.workers):
         helper.end(worker)
