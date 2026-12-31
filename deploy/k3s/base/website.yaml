@@ -1,0 +1,49 @@
+# How the browser gets to the server: through Traefik, which is part of k3s, and only with HTTPS.
+# ../address puts the name from FACE_ADDRESS in place of "face.example.com".
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: website
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`face.example.com`)
+      services:
+        - { name: server, port: 8080 }
+  tls:
+    secretName: website-certificate
+---
+# Without HTTPS, it only leads to the right address.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: to-https
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`face.example.com`)
+      middlewares:
+        - name: to-https
+      services:
+        - { name: noop@internal, kind: TraefikService }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: to-https
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: website
+spec:
+  secretName: website-certificate
+  dnsNames: [face.example.com]
+  issuerRef: # each home has its own, see ../example
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: change-me

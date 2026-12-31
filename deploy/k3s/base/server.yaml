@@ -1,0 +1,107 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+spec:
+  selector: { app: server }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # an old version must not meet a changed database
+  selector:
+    matchLabels: { app: server }
+  template:
+    metadata:
+      labels: { app: server, uses-database: "yes" }
+      annotations: { kubectl.kubernetes.io/default-container: server }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # "face" in the image
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # The server and the scanner both do this, and the second one finds nothing to do.
+        - name: update
+          image: face # ../deploy.sh says which one, and copies it to the Pi
+          imagePullPolicy: Never
+          command: [face-update-database]
+          env:
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: { name: database, key: password }
+            # Kubernetes fills in the address of the database. Asking for its name would need a way
+            # to the name server, and through that, secrets could leave the Pi.
+            - name: FACE_DATABASE_URL
+              value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: server
+          image: face
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+          # Face answers only for its own names, and an address of Kubernetes is none of them.
+          startupProbe:
+            httpGet: &health
+              path: /api/health
+              port: 8080
+              httpHeaders: [{ name: Host, value: 127.0.0.1 }]
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Without the database, starting again would not help. So this only asks for the port.
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          envFrom:
+            - configMapRef: { name: settings }
+          env:
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: { name: database, key: password }
+            # Kubernetes fills in the address of the database. Asking for its name would need a way
+            # to the name server, and through that, secrets could leave the Pi.
+            - name: FACE_DATABASE_URL
+              value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+          resources:
+            requests: { cpu: 500m, memory: 256Mi } # goes before the scanner when both are busy
+            limits: { memory: 1920Mi } # the processes that open photos share it, see confined.py
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: previews, mountPath: /storage }
+            # What the Pi connects or disconnects later has to show up here too. "readOnly" does not
+            # count for that, so the Pi also has to connect the photos read-only.
+            - { name: photos, mountPath: /photos, readOnly: true, mountPropagation: HostToContainer }
+            - { name: uploads, mountPath: /uploads, mountPropagation: HostToContainer }
+            - { name: memory, mountPath: /tmp }
+      volumes:
+        - name: previews
+          persistentVolumeClaim: { claimName: previews }
+        - name: photos
+          persistentVolumeClaim: { claimName: photos, readOnly: true }
+        - name: uploads
+          persistentVolumeClaim: { claimName: uploads }
+        - name: memory
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }

@@ -1,0 +1,22 @@
+# Face on k3s, without anything that belongs to one home: that is in a folder like ../example.
+# ../deploy.sh applies it, see docs/PI.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: face
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - database.yaml
+  - server.yaml
+  - scanner.yaml
+  - website.yaml
+  - network.yaml
+configMapGenerator:
+  - name: settings # new settings get a new name, so that the server and scanner start again
+    literals:
+      - FACE_ADDRESS=https://face.example.com
+      - FACE_IAM_CLIENT=face
+      - FACE_CHECK_FOLDER_MINUTES=15
+      - FACE_PHOTOS_DIR=/photos/nas
+      - FACE_UPLOADS_DIR=/uploads/nas
+      - FACE_STORAGE_DIR=/storage

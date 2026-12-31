@@ -1,0 +1,76 @@
+# The database and the previews are on the SSD of the Pi, the photos and uploads on the NAS.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: face-ssd
+provisioner: rancher.io/local-path # part of k3s
+reclaimPolicy: Retain # deleting Face from k3s does not delete the library
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: previews
+spec:
+  storageClassName: face-ssd
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi # local-path does not enforce it
+---
+# The Pi itself connects the two folders of the NAS, as "nas" in the folders below. Face gets the
+# folder around it, which is always there. So it also starts while the NAS is off, and sees the NAS
+# as soon as that is back. A volume of the kind "nfs" would do neither.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: face-photos
+spec:
+  storageClassName: ""
+  claimRef: { namespace: face, name: photos } # nobody else gets it
+  accessModes: [ReadOnlyMany]
+  capacity:
+    storage: 1Ti # only a formality
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /mnt/face/photos
+    type: Directory # must exist
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: photos
+spec:
+  storageClassName: ""
+  volumeName: face-photos
+  accessModes: [ReadOnlyMany]
+  resources:
+    requests:
+      storage: 1Ti
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: face-uploads
+spec:
+  storageClassName: ""
+  claimRef: { namespace: face, name: uploads }
+  accessModes: [ReadWriteMany]
+  capacity:
+    storage: 1Ti
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /mnt/face/uploads
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads
+spec:
+  storageClassName: ""
+  volumeName: face-uploads
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 1Ti

@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scanner
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # never two at once
+  selector:
+    matchLabels: { app: scanner }
+  template:
+    metadata:
+      labels: { app: scanner, uses-database: "yes" }
+      annotations: { kubectl.kubernetes.io/default-container: scanner }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # "face" in the image
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # The server and the scanner both do this, and the second one finds nothing to do.
+        - name: update
+          image: face # ../deploy.sh says which one, and copies it to the Pi
+          imagePullPolicy: Never
+          command: [face-update-database]
+          env:
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: { name: database, key: password }
+            # Kubernetes fills in the address of the database. Asking for its name would need a way
+            # to the name server, and through that, secrets could leave the Pi.
+            - name: FACE_DATABASE_URL
+              value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+        # The rules in network.yaml count only a moment after a pod starts. If a part of Linux is
+        # missing, k3s ignores them for good and tells nobody. So the scanner, which opens photos
+        # itself, does not start before it is cut off. Without the rules, every pod can
+        # reach k3s itself.
+        - name: cut-off
+          image: face
+          imagePullPolicy: Never
+          command:
+            - python
+            - -c
+            - |
+              import os, socket, time
+              for _ in range(60):
+                  try:
+                      socket.create_connection((os.environ["KUBERNETES_SERVICE_HOST"], 443), 3).close()
+                  except OSError:
+                      break
+                  time.sleep(1)
+              else:
+                  raise SystemExit("The scanner is not cut off from the network, so it does not start")
+          resources:
+            requests: { cpu: 100m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: scanner
+          image: face
+          imagePullPolicy: Never
+          command: [face-scanner]
+          startupProbe:
+            exec: { command: [test, -e, /tmp/face-scanner-heartbeat] }
+            periodSeconds: 2
+            failureThreshold: 60
+          # A NAS that was just turned off can keep the scanner waiting for minutes, and starting it
+          # again would not help. This is lighter than "face-scanner --check", which needs Python.
+          livenessProbe:
+            exec:
+              command: [sh, -c, 'test -n "$(find /tmp/face-scanner-heartbeat -mmin -15)"']
+            periodSeconds: 60
+            timeoutSeconds: 30
+          envFrom:
+            - configMapRef: { name: settings }
+          env:
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: { name: database, key: password }
+            # Kubernetes fills in the address of the database. Asking for its name would need a way
+            # to the name server, and through that, secrets could leave the Pi.
+            - name: FACE_DATABASE_URL
+              value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "3", memory: 1344Mi } # leaves one of the four cores to the others
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: previews, mountPath: /storage }
+            # What the Pi connects or disconnects later has to show up here too. "readOnly" does not
+            # count for that, so the Pi also has to connect the photos read-only.
+            - { name: photos, mountPath: /photos, readOnly: true, mountPropagation: HostToContainer }
+            - { name: uploads, mountPath: /uploads, mountPropagation: HostToContainer }
+            - { name: memory, mountPath: /tmp }
+      volumes:
+        - name: previews
+          persistentVolumeClaim: { claimName: previews }
+        - name: photos
+          persistentVolumeClaim: { claimName: photos, readOnly: true }
+        - name: uploads
+          persistentVolumeClaim: { claimName: uploads }
+        - name: memory
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }

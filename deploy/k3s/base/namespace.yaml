@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: face
+  labels:
+    # k3s refuses every container here that runs as root, or could get more rights.
+    pod-security.kubernetes.io/enforce: restricted
