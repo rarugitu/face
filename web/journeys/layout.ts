@@ -40,8 +40,9 @@ function findProblems(page: Page, largeTargets: boolean) {
           `scrolls sideways: ${describe(element).slice(0, 20)} is ${String(element.scrollWidth)} wide`,
         );
     for (const element of top.querySelectorAll("*")) {
-      // A photo in full size and the names on its outlines are cut off on purpose.
-      if (!isShown(element) || element.closest(".stage, svg")) continue;
+      // A photo in full size, the names on its outlines, and the map are cut off on purpose.
+      if (!isShown(element) || element.closest(".stage, svg, .map > *"))
+        continue;
       const { left, right } = element.getBoundingClientRect();
       if (left < -0.5 || right > root.clientWidth + 0.5)
         problems.push(`outside the screen: ${describe(element)}`);

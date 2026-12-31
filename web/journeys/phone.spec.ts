@@ -6,6 +6,7 @@ import { drag } from "./fingers";
 import { problemsOnPhones } from "./layout";
 import { test } from "./offline";
 import { logIn } from "./owner";
+import { addPhotosWithPlaces } from "./places";
 
 // Long enough to not fit next to anything.
 const NAMES = ["Anna", "Tom-Wolfeschlegelsteinhausenbergerdorff"];
@@ -192,6 +193,97 @@ test("finding a photo of two people on a phone", async ({ page }) => {
   await expect(title(page)).toHaveText("Anna");
   await expect(page.getByRole("checkbox")).toHaveCount(3);
   await expectGoodOnPhones(page);
+});
+
+test("the map on a phone", async ({ page }) => {
+  await logIn(page);
+  await expect(title(page)).toHaveText(text.photos);
+  await addPhotosWithPlaces(page);
+  await page.getByRole("link", { name: text.location, exact: true }).tap();
+  const poland = page.getByRole("button", { name: /^2 photos near/ });
+  await expect(poland).toBeVisible();
+  await expectGoodOnPhones(page);
+
+  const map = page.getByRole("group", { name: text.map });
+  const middleOf = async (element: typeof map) => {
+    const box = await element.boundingBox();
+    if (!box) throw new Error("It is hidden");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const top = () => page.evaluate(() => window.scrollY);
+
+  await test.step("one finger moves the map and not the page", async () => {
+    const before = await middleOf(poland);
+    const { x, y } = await middleOf(map);
+    await drag(page, [
+      { x, y },
+      { x: x + 40, y: y - 30 },
+    ]);
+    const after = await middleOf(poland);
+    expect(after.x - before.x).toBeCloseTo(40, 0);
+    expect(after.y - before.y).toBeCloseTo(-30, 0);
+    expect(await top()).toBe(0);
+  });
+
+  await test.step("two fingers zoom", async () => {
+    await page.goto("/location?country=PL");
+    const krakow = page.getByRole("button", {
+      name: text.photosNear(1, "Kraków"),
+    });
+    const zakopane = page.getByRole("button", {
+      name: text.photosNear(1, "Zakopane"),
+    });
+    await expect(krakow).toBeVisible();
+    const apart = async () =>
+      (await middleOf(zakopane)).y - (await middleOf(krakow)).y;
+    const before = await apart();
+    const { x, y } = await middleOf(map);
+    await drag(
+      page,
+      [
+        { x: x - 60, y },
+        { x: x - 40, y },
+      ],
+      [
+        { x: x + 60, y },
+        { x: x + 40, y },
+      ],
+    );
+    await expect.poll(async () => (await apart()) / before).toBeCloseTo(2 / 3);
+    // The page itself has not zoomed.
+    expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
+  });
+
+  await test.step("a tap shows the photos below the map", async () => {
+    await page.getByRole("button", { name: text.showAllOnMap }).tap();
+    await poland.tap();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(
+      /^2 photos near/,
+    );
+    await expect(inGrid(page).first()).toBeInViewport();
+    expect(await top()).toBeGreaterThan(0);
+    await page.getByText(text.countriesAndTowns).tap();
+    await page.getByText(text.townsIn("Poland", 2)).tap();
+    await expectGoodOnPhones(page);
+    await inGrid(page).first().tap();
+    await expect(viewer(page).getByText("zakopane.jpg")).toBeVisible();
+    await button(page, text.close).tap();
+    await expect(viewer(page)).toBeHidden();
+  });
+
+  await test.step("the page scrolls beside the map", async () => {
+    // Playwright can only do this in Chromium.
+    if (page.context().browser()?.browserType().name() !== "chromium") return;
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+    const { x, y } = await middleOf(button(page, text.zoomIn));
+    await drag(page, [
+      { x: x + 5, y: y + 60 },
+      { x: x + 5, y: y - 200 },
+    ]);
+    await expect.poll(top).toBeGreaterThan(100);
+  });
 });
 
 test("the other pages fit on a phone", async ({ page }) => {
