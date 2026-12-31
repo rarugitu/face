@@ -362,9 +362,11 @@ class PhotoScanner:
         except (OSError, SkippedPhoto) as error:
             if isinstance(error, SkippedPhoto) and error.reason is not SkipReason.NO_ACCESS:
                 raise
-            if job.kind is SourceKind.FOLDER and self.aside.do(lambda: is_off(root)):
-                log.warning("The photo folder is not available")
-                self.ask_for_check()
+            can_be_off = job.kind is SourceKind.FOLDER or self.storage.apart
+            if can_be_off and self.aside.do(lambda: is_off(root)):
+                log.warning("The folder with the %s is not available", job.kind.value)
+                if job.kind is SourceKind.FOLDER:
+                    self.ask_for_check()
                 raise NotNow(Scope.SOURCE) from error
             if isinstance(error, SkippedPhoto):
                 raise
@@ -435,8 +437,8 @@ class PhotoScanner:
 
     def write_preview(self, data: bytes) -> Path:
         """Saves it under a temporary name, so that no lock is held while the disk is busy."""
-        self.storage.incoming.mkdir(parents=True, exist_ok=True)
-        path = self.storage.incoming / uuid.uuid4().hex
+        self.storage.new_previews.mkdir(parents=True, exist_ok=True)
+        path = self.storage.new_previews / uuid.uuid4().hex
         try:
             with path.open("xb") as file:
                 file.write(data)

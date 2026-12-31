@@ -195,6 +195,7 @@ export const text = {
     413: "Too large",
     415: "Not a kind of photo that Face can read",
     422: "Damaged",
+    503: "The disk for uploads cannot be reached. Try again later.",
     507: "There is no space left for more photos",
   } as Record<number, string>,
   uploadedPhotos: (count: number) => `Uploaded photos (${String(count)})`,
@@ -268,7 +269,7 @@ export const text = {
   unknownPhoto: "This photo is not in your library. It may have been removed.",
   originalProblems: {
     folder_off:
-      "The original is not available, because the photo folder cannot be reached. Check that its disk is connected and turned on. You can still see the smaller preview.",
+      "The original is not available, because the disk that holds it cannot be reached. Check that the disk or NAS is connected and turned on. You can still see the smaller preview.",
     no_access:
       "The original is not available, because Face is not allowed to open it. You can still see the smaller preview.",
     changed:
@@ -490,9 +491,9 @@ export const text = {
   folderChecked: (time: string) => `Last checked: ${time}`,
   folderProblems: {
     unavailable:
-      "The folder is not available. Check that its disk is connected and turned on. Nothing in your library was changed.",
+      "The folder is not available. Check that its disk or NAS is connected and turned on. Nothing in your library was changed.",
     empty:
-      "The folder looks empty, although it held photos before. Check that its disk is connected. Nothing in your library was changed.",
+      "The folder looks empty, although it held photos before. Check that its disk or NAS is connected. Nothing in your library was changed.",
   },
   folderFiles: (files: number, waiting: number) =>
     waiting

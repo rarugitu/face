@@ -118,6 +118,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | S3 | Continue from where it stopped after a restart, without scanning finished photos again. | 1 | Must |
 | S4 | Find every face in a photo, including group photos. | 1 | Must |
 | S5 | Show groups while the scan is still running. | 1 | Should |
+| S6 | Let the owner's Mac help with a long scan. A command on the Mac fetches waiting photos from the Pi, finds the faces, and sends the results back. It logs in only through iam, and stopping it at any time loses nothing. | 2 | Must |
 
 ### People
 

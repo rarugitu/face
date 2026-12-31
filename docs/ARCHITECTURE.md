@@ -140,6 +140,12 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - When the folder cannot be read, or suddenly holds no files, nothing changes. Files below a subfolder that cannot be read do not count as missing.
 - Hidden files and links are ignored. A link could lead out of the folder.
 
+**A folder on a NAS** (`A10`, `A11`, `D6`)
+
+- The scanner looks for new photos every 15 minutes without being asked. `FACE_CHECK_FOLDER_MINUTES` changes that, and 0 turns it off. A NAS may not put its disks to sleep while someone looks that often.
+- It skips the folders that a Synology NAS keeps for itself, such as `@eaDir` and `#recycle`.
+- A NAS that is off does not fail, but keeps everyone waiting. So the server asks `reach.py` first, which gives up after 3 seconds. Only one thread waits for each folder, however many people ask. Search and previews need nothing from the NAS.
+
 **Uploads**
 
 - `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/<content hash>/<file name>` and `previews/`.
@@ -149,6 +155,12 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - **A deleted file is never forgotten.** The transaction that deletes an upload also writes its hash into `unfinished_deletions`. The file is deleted after that, and the row last. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
 - **Uploading the photo again** in the meantime wins: it replaces the old file and removes the row.
 - **Uploads that the database does not know** are never deleted for that reason alone, because a lost database would then also cost the uploads.
+
+**Uploads on another disk** (`A12`). With `FACE_UPLOADS_DIR`, uploads are in a folder of their own, such as on the NAS, and previews stay in `FACE_STORAGE_DIR`.
+
+- Each photo keeps its name and content, in a folder named after its content.
+- A file cannot move from one disk to another in one step. So `incoming/`, and the work folders of a backup, exist on both disks. `Storage.file` says what belongs where.
+- Without the NAS, its place is an empty folder. Nobody but root may write to that one, so that no upload ends up under it. Uploads are refused then, deletions are finished later, and a backup is refused instead of leaving them out.
 
 ## Place names
 

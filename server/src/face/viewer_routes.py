@@ -161,6 +161,10 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         SourceKind.FOLDER: settings.photos_dir,
         SourceKind.UPLOADS: storage.uploads if storage else None,
     }
+    can_be_off = {
+        SourceKind.FOLDER: True,
+        SourceKind.UPLOADS: storage is not None and storage.apart,
+    }
 
     def find_hash(photo_id: int) -> bytes:
         with Session(engine) as session:
@@ -180,7 +184,7 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
                 .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
             ).all()
         files = [
-            StoredFile(roots[kind], kind == SourceKind.FOLDER, path, size, modified_ns)
+            StoredFile(roots[kind], can_be_off[kind], path, size, modified_ns)
             for path, size, modified_ns, kind in rows
         ]
         return originals.open_original(files, content_hash)

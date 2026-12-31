@@ -22,6 +22,8 @@ from face.tables import FolderProblem, Photo, PhotoFile, Source, SourceKind
 log = logging.getLogger("face.folder")
 
 FOLDER = "photos"  # the name of the source. Version 1 has one connected folder.
+# What a Synology NAS keeps for itself: small copies of the photos, deleted files, and old versions.
+FOLDERS_OF_THE_NAS = {"@eaDir", "#recycle", "#snapshot", "@tmp", "@sharebin"}
 CHECK_LOCK = 7_301  # any fixed number: only one check runs at a time
 
 
@@ -77,6 +79,8 @@ def list_folder(
         if entry.name.startswith("."):
             continue
         if entry.is_dir(follow_symlinks=False):
+            if entry.name in FOLDERS_OF_THE_NAS:
+                continue
             waiting.append((Path(entry.path), place / storable(entry.name)))
         elif entry.is_file(follow_symlinks=False):
             files[entry.name] = entry
@@ -127,6 +131,12 @@ def request_check(session: Session) -> bool:
         .returning(Source.id)
     )
     return changed.first() is not None
+
+
+def look_again(engine: Engine) -> None:
+    """New photos appear without anyone asking for them (A11)."""
+    with Session(engine) as session, session.begin():
+        request_check(session)
 
 
 def check_if_requested(

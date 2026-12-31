@@ -5,9 +5,11 @@ import contextlib
 import errno
 import hashlib
 import logging
+import os
 import time
 import uuid
 from datetime import datetime
+from io import BufferedWriter
 from pathlib import Path, PurePosixPath
 from typing import Annotated
 
@@ -18,7 +20,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from face import photo_worker, photos
+from face import photo_worker, photos, reach
 from face.apart import PersonLeft, ask
 from face.database import wait_for_other_changes
 from face.ids import Id
@@ -88,14 +90,25 @@ async def receive(request: Request, target: Path) -> bytes:
         raise SkippedPhoto(SkipReason.TOO_LARGE)
     content_hash = hashlib.sha256()
     size = 0
-    with target.open("xb") as file:
+    # Always in another thread, because the disk may be a NAS that takes its time.
+    file = await run_in_threadpool(target.open, "xb")
+    try:
         async for part in request.stream():
             size += len(part)
             if size > photos.MAX_BYTES:
                 raise SkippedPhoto(SkipReason.TOO_LARGE)
             content_hash.update(part)
             await run_in_threadpool(file.write, part)
+        await run_in_threadpool(save_for_good, file)
+    finally:
+        await run_in_threadpool(file.close)
     return content_hash.digest()
+
+
+def save_for_good(file: BufferedWriter) -> None:
+    """A NAS says only now whether it really has everything."""
+    file.flush()
+    os.fsync(file.fileno())
 
 
 def find_source(session: Session) -> int:
@@ -137,6 +150,7 @@ def keep(
         note_uploader(session, file_id, user_id)
         # Before the end of the transaction, so that the database never lists a file without one.
         target = storage.upload(path)
+        storage.uploads.mkdir(parents=True, exist_ok=True)
         # Left behind by a crash or an unfinished deletion, because the database has no such file.
         storage.delete_upload(digest)
         session.execute(delete(UnfinishedDeletion).where(UnfinishedDeletion.content_hash == digest))
@@ -225,13 +239,20 @@ def finish_deletions(engine: Engine, storage: Storage) -> None:
         log.warning("Uploads that cannot be deleted now: %d", failed)
 
 
+def discard(arrived: Path) -> None:
+    """If the disk refuses, `clear_incoming` does it later."""
+    with contextlib.suppress(OSError):
+        arrived.unlink(missing_ok=True)
+
+
 def clear_incoming(storage: Storage) -> None:
-    storage.incoming.mkdir(parents=True, exist_ok=True)
-    for file in storage.incoming.iterdir():
-        # Others move and delete their files at any moment.
-        with contextlib.suppress(FileNotFoundError):
-            if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
-                file.unlink()
+    for folder in {storage.new_previews, storage.incoming}:
+        folder.mkdir(parents=True, exist_ok=True)
+        for file in folder.iterdir():
+            # Others move and delete their files at any moment.
+            with contextlib.suppress(FileNotFoundError):
+                if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
+                    file.unlink()
 
 
 def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
@@ -241,8 +262,11 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
 
     async def check(request: Request, arrived: Path) -> None:
         async with one_at_a_time:
-            with arrived.open("rb") as file:
+            file = await run_in_threadpool(arrived.open, "rb")
+            try:
                 await ask(request, photo_worker.CHECK, file)
+            finally:
+                file.close()
 
     @router.get("")
     def list_uploads(login: CurrentLogin) -> Uploads:  # pyright: ignore[reportUnusedFunction]
@@ -293,6 +317,8 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         name = safe_name(name)
         if PurePosixPath(name).suffix.lower() not in photos.PHOTO_ENDINGS:
             raise HTTPException(415, SkipReason.UNSUPPORTED.value)
+        if storage.apart and not await run_in_threadpool(reach.answers, storage.uploads_disk):
+            raise HTTPException(503, "the disk for uploads is off")
         arrived = storage.incoming / uuid.uuid4().hex
         try:
             await run_in_threadpool(clear_incoming, storage)
@@ -308,9 +334,12 @@ def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         except OSError as error:
             if error.errno in {errno.ENOSPC, errno.EDQUOT}:
                 raise HTTPException(507, "no space left") from error
+            if storage.apart:
+                log.warning("An upload cannot be saved: %s", type(error).__name__)
+                raise HTTPException(503, "the disk for uploads is off") from error
             raise
         finally:
-            arrived.unlink(missing_ok=True)
+            await run_in_threadpool(discard, arrived)
         if result.already_there:
             response.status_code = 200
         return result

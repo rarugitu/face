@@ -421,7 +421,7 @@ def test_only_one_backup_or_restore_runs_at_a_time(packed: bytes, engine: Engine
 
 
 def test_what_a_killed_backup_left_is_deleted(engine: Engine, storage: Storage):
-    for folder in (storage.backup, storage.restoring):
+    for folder in (storage.root / "backup", storage.root / "restoring"):
         folder.mkdir(parents=True)
         (folder / "photo.jpg").write_bytes(b"photo")
     with backup.only_one(engine):  # not while one is running

@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 from face import database
 from face.database import wait_for_other_changes
 from face.settings import Settings
-from face.storage import Storage
+from face.storage import Storage, find_storage
 from face.tables import UnfinishedDeletion
 from face.update_database import alembic_config, apply
 
@@ -161,8 +161,11 @@ def holdings(connection: Connection, storage: Storage) -> Holdings:
     return held
 
 
-def files_in_use(connection: Connection, storage: Storage) -> list[Path]:
-    """The uploads and previews the database knows. In plain SQL, to work with older versions."""
+def names_in_use(connection: Connection) -> list[str]:
+    """The uploads and previews the database knows, as they are called in a backup.
+
+    In plain SQL, to work with older versions.
+    """
     if not inspect(connection).has_table("photo_files"):
         return []
     uploads = connection.scalars(
@@ -173,9 +176,13 @@ def files_in_use(connection: Connection, storage: Storage) -> list[Path]:
     )
     previews = connection.scalars(text("SELECT content_hash FROM photos ORDER BY id"))
     return [
-        *(storage.upload(path) for path in uploads),
-        *(storage.preview(content_hash) for content_hash in previews),
+        *(f"uploads/{path}" for path in uploads),
+        *(f"previews/{digest[:2]}/{digest}.jpg" for digest in map(bytes.hex, previews)),
     ]
+
+
+def files_in_use(connection: Connection, storage: Storage) -> set[Path]:
+    return {storage.file(name) for name in names_in_use(connection)}
 
 
 @contextmanager
@@ -195,21 +202,40 @@ def only_one(engine: Engine) -> Generator[None]:
                 connection.execute(text(f"SELECT pg_advisory_unlock({BACKUP_LOCK})"))
 
 
-@contextmanager
-def temporary(folder: Path) -> Generator[Path]:
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(mode=0o700, parents=True)
-    try:
-        yield folder
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+class Workspace:
+    """A folder on each disk of the storage, only while a backup is made or restored."""
+
+    def __init__(self, storage: Storage, name: str) -> None:
+        self.storage = storage
+        self.name = name
+        self.folder = storage.root / name  # for everything but photos
+        self.folders = {self.folder, storage.uploads_disk / name}
+
+    def file(self, name: str) -> Path:
+        return self.storage.file(name, self.name)
+
+    def remove(self) -> None:
+        for folder in self.folders:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def __enter__(self) -> Workspace:
+        self.remove()
+        for folder in self.folders:
+            folder.mkdir(mode=0o700, parents=True)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.remove()
+
+
+BACKUP, RESTORING = "backup", "restoring"
 
 
 def forget_interrupted(engine: Engine, storage: Storage) -> None:
     """Deletes what a killed backup or restore left, so that no deleted photo lives on there."""
     with contextlib.suppress(Refused), only_one(engine):
-        for folder in (storage.backup, storage.restoring):
-            shutil.rmtree(folder, ignore_errors=True)
+        for name in (BACKUP, RESTORING):
+            Workspace(storage, name).remove()
 
 
 def driver(connection: Connection) -> psycopg.Connection:
@@ -260,20 +286,21 @@ class Packer:
             self.add(name, file)
 
 
-def link_files(connection: Connection, storage: Storage, folder: Path) -> tuple[list[str], int]:
+def link_files(connection: Connection, storage: Storage, work: Workspace) -> tuple[list[str], int]:
     """A second name for each file takes no time and no space, and outlives a deletion."""
     names: list[str] = []
     missing = 0
-    for file in files_in_use(connection, storage):
-        name = file.relative_to(storage.root).as_posix()
-        link = folder / name
+    for name in names_in_use(connection):
+        link = work.file(name)
         link.parent.mkdir(parents=True, exist_ok=True)
         try:
-            os.link(file, link)
+            os.link(storage.file(name), link)
         except FileNotFoundError:
             missing += 1
         else:
             names.append(name)
+    if missing and storage.uploads_are_off():
+        raise Refused("The disk for uploads cannot be reached. Turn it on and try again.")
     return names, missing
 
 
@@ -302,7 +329,7 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
     """Writes a backup of one moment, while the app goes on working."""
     with (
         only_one(engine),
-        temporary(storage.backup) as folder,
+        Workspace(storage, BACKUP) as work,
         engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection,
     ):
         with Session(engine) as others, others.begin():
@@ -322,18 +349,18 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
                 database=version.scalar_one(),
                 holds=holdings(connection, storage),
             )
-            names, missing = link_files(connection, storage, folder)
+            names, missing = link_files(connection, storage, work)
 
         with tarfile.open(fileobj=output, mode="w|", bufsize=BLOCK) as tar:
             packer = Packer(tar)
-            packer.add_json("about.json", about, folder)
+            packer.add_json("about.json", about, work.folder)
             packed = [
-                pack_table(packer, connection, name, columns, folder)
+                pack_table(packer, connection, name, columns, work.folder)
                 for name, columns in list_tables(connection).items()
             ]
             damaged = 0
             for name in names:
-                with (folder / name).open("rb") as file:
+                with work.file(name).open("rb") as file:
                     digest = packer.add(name, file)
                 # The folder of an upload is named after its content.
                 damaged += name.startswith("uploads/") and digest != name.split("/")[1]
@@ -350,7 +377,7 @@ def create(engine: Engine, storage: Storage, output: BinaryIO) -> None:
                 missing=missing,
                 damaged=damaged,
             )
-            packer.add_json("contents.json", contents, folder)
+            packer.add_json("contents.json", contents, work.folder)
         output.flush()
 
 
@@ -391,7 +418,7 @@ def unpack(entry: IO[bytes], target: Path | None) -> str:
     return reader.hash.hexdigest()
 
 
-def read_files(tar: tarfile.TarFile, folder: Path | None) -> tuple[About, Contents]:
+def read_files(tar: tarfile.TarFile, work: Workspace | None) -> tuple[About, Contents]:
     about: About | None = None
     found: dict[str, tuple[int, str]] = {}
     for entry in tar:
@@ -416,20 +443,20 @@ def read_files(tar: tarfile.TarFile, folder: Path | None) -> tuple[About, Conten
         elif not NAMES.fullmatch(entry.name):
             raise Refused(DAMAGED)  # also keeps names out that lead to another folder
         else:
-            digest = unpack(file, folder / entry.name if folder else None)
+            digest = unpack(file, work.file(entry.name) if work else None)
             found[entry.name] = (entry.size, digest)
     raise Refused(DAMAGED if about else FOREIGN)
 
 
-def read(stream: BinaryIO, folder: Path | None = None) -> tuple[About, Contents]:
-    """Reads a whole backup and checks every byte. Unpacks it into `folder`, if there is one."""
+def read(stream: BinaryIO, work: Workspace | None = None) -> tuple[About, Contents]:
+    """Reads a whole backup and checks every byte. Unpacks it into `work`, if there is one."""
     try:
         tar = tarfile.open(fileobj=stream, mode="r|", bufsize=BLOCK)  # noqa: SIM115
     except (tarfile.TarError, ValueError, EOFError) as error:
         raise Refused(FOREIGN) from error
     with tar:
         try:
-            return read_files(tar, folder)
+            return read_files(tar, work)
         except (tarfile.TarError, ValidationError, ValueError, EOFError) as error:
             raise Refused(DAMAGED) from error
 
@@ -437,7 +464,9 @@ def read(stream: BinaryIO, folder: Path | None = None) -> tuple[About, Contents]
 # Restoring
 
 
-def fill_database(connection: Connection, about: About, contents: Contents, folder: Path) -> None:
+def fill_database(
+    connection: Connection, about: About, contents: Contents, work: Workspace
+) -> None:
     """Replaces everything in the database, in the version of the backup, and then updates it."""
     # Postgres would write the rows it cannot store into its log, with the names in them.
     connection.execute(text("SET LOCAL log_min_messages = 'panic'"))
@@ -454,7 +483,7 @@ def fill_database(connection: Connection, about: About, contents: Contents, fold
         )
         with driver(connection).cursor() as cursor:
             with (
-                gzip.open(folder / f"database/{table.name}.gz") as packed,
+                gzip.open(work.file(f"database/{table.name}.gz")) as packed,
                 cursor.copy(command) as copy,
             ):
                 while block := packed.read(BLOCK):
@@ -470,7 +499,7 @@ def fill_database(connection: Connection, about: About, contents: Contents, fold
     connection.execute(text("ANALYZE"))
 
 
-def place_files(storage: Storage, contents: Contents, folder: Path, placed: list[Path]) -> None:
+def place_files(storage: Storage, contents: Contents, work: Workspace, placed: list[Path]) -> None:
     """Puts the files next to those of the old library.
 
     A name contains the hash of the photo, so a file can only replace the same picture.
@@ -478,7 +507,7 @@ def place_files(storage: Storage, contents: Contents, folder: Path, placed: list
     for name, details in contents.files.items():
         if not name.startswith(("uploads/", "previews/")):
             continue
-        source, target = folder / name, storage.root / name
+        source, target = work.file(name), storage.file(name)
         # Exactly, because the app compares it to notice changed files.
         os.utime(source, ns=(details.modified_ns, details.modified_ns))
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -503,7 +532,7 @@ def note_old_uploads(connection: Connection, storage: Storage) -> None:
 def remove_unused(engine: Engine, storage: Storage, files: list[Path]) -> None:
     """Deletes those files that the database does not know."""
     with engine.connect() as connection:
-        needed = set(files_in_use(connection, storage))
+        needed = files_in_use(connection, storage)
     for file in files:
         if file not in needed:
             file.unlink(missing_ok=True)
@@ -515,18 +544,18 @@ def restore(
     engine: Engine, storage: Storage, stream: BinaryIO, replace: bool = False
 ) -> tuple[About, Contents]:
     """Replaces the library with a backup, or changes nothing. The app has to be stopped."""
-    with only_one(engine), temporary(storage.restoring) as folder:
+    with only_one(engine), Workspace(storage, RESTORING) as work:
         with engine.connect() as connection:
             if not replace and not holdings(connection, storage).is_empty():
                 raise Refused("There is a library already. It is only replaced when you say so.")
-        about, contents = read(stream, folder)
+        about, contents = read(stream, work)
         placed: list[Path] = []
         try:
             # The old library stays until the end of this transaction, which changes everything
             # at once. Until then the new files lie unused next to the old ones.
             with engine.begin() as connection:
-                fill_database(connection, about, contents, folder)
-                place_files(storage, contents, folder, placed)
+                fill_database(connection, about, contents, work)
+                place_files(storage, contents, work, placed)
                 note_old_uploads(connection, storage)
         except BaseException:
             # The database says which library it holds, even if the connection broke at the end.
@@ -540,7 +569,8 @@ def restore(
                 *storage.previews.glob("*/*"),
             ]
             remove_unused(engine, storage, old)
-            shutil.rmtree(storage.incoming, ignore_errors=True)
+            for folder in {storage.new_previews, storage.incoming}:
+                shutil.rmtree(folder, ignore_errors=True)
         except (SQLAlchemyError, OSError) as error:
             log.warning("Old photos are still in the storage: %s", type(error).__name__)
     return about, contents
@@ -580,10 +610,10 @@ def run(arguments: argparse.Namespace) -> None:
         print(describe(*read(sys.stdin.buffer)))
         return
     settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
-    if settings.storage_dir is None:
+    storage = find_storage(settings)
+    if storage is None:
         raise Refused("FACE_STORAGE_DIR is not set.")
     engine = database.connect(settings)
-    storage = Storage(settings.storage_dir)
     if not database.is_reachable(engine):
         raise Refused("The database does not answer, or refuses the password in deploy/.env.")
     if arguments.action == "create":

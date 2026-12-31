@@ -1,7 +1,8 @@
-"""The scanner: checks the connected folder when asked, and scans waiting photos one by one."""
+"""The scanner: checks the connected folder regularly, and scans waiting photos one by one."""
 
 import argparse
 import logging
+import math
 import os
 import signal
 import sys
@@ -19,7 +20,7 @@ from face import database, folder, logs, matching
 from face.backup import forget_interrupted
 from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
 from face.settings import Settings
-from face.storage import Storage
+from face.storage import Storage, find_storage
 from face.uploads import clear_incoming, finish_deletions
 
 log = logging.getLogger("face.scanner")
@@ -36,6 +37,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
     was_reachable: bool | None = None
     connected = False
     tidy_at = 0.0
+    seconds_between_checks = settings.check_folder_minutes * 60 or math.inf
+    check_at = time.monotonic() + seconds_between_checks
 
     def keep_going() -> None:
         """Called often during long work, to show that it is not stuck."""
@@ -43,7 +46,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
         if stop.is_set():
             raise Stopping
 
-    storage = Storage(settings.storage_dir) if settings.storage_dir else None
+    storage = find_storage(settings)
     photos = None
     if storage and settings.models_dir:
         photos = PhotoScanner(engine, storage, settings.models_dir, settings.photos_dir, keep_going)
@@ -64,6 +67,9 @@ def run(settings: Settings, stop: threading.Event) -> None:
                 if not connected:
                     folder.connect(engine)
                     connected = True
+                if time.monotonic() >= check_at:
+                    folder.look_again(engine)
+                    check_at = time.monotonic() + seconds_between_checks
                 checked = folder.check_if_requested(engine, settings.photos_dir, keep_going)
                 if checked and photos:
                     photos.folder_was_checked()

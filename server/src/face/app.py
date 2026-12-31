@@ -24,7 +24,7 @@ from face.question_routes import question_routes
 from face.search_routes import search_routes
 from face.settings import Settings
 from face.similar_routes import similar_routes
-from face.storage import Storage
+from face.storage import find_storage
 from face.uploads import upload_routes
 from face.viewer_routes import viewer_routes
 
@@ -51,7 +51,7 @@ class WebInterface(StaticFiles):
 
 def create_app(settings: Settings) -> FastAPI:
     engine = database.connect(settings)
-    storage = Storage(settings.storage_dir) if settings.storage_dir else None
+    storage = find_storage(settings)
     # FastAPI's own documentation pages load scripts from another site, so they stay off.
     app = FastAPI(
         title="Face",

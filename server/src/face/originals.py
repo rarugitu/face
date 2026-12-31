@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from PIL import ExifTags, Image
 
-from face import photos
+from face import photos, reach
 from face.photos import TURNS
 from face.scan import is_off
 
@@ -49,7 +49,7 @@ class StoredFile:
     """A file as the scan saw it."""
 
     root: Path | None  # empty when no folder is connected
-    in_folder: bool  # the connected one, which can be off
+    can_be_off: bool  # because it is on a disk or NAS of its own
     path: str
     size: int
     modified_ns: int
@@ -88,16 +88,18 @@ def open_inside(root: Path, path: str) -> BufferedReader:
 
 
 def why(error: OSError, stored: StoredFile) -> OriginalProblem:
-    if stored.in_folder and (stored.root is None or is_off(stored.root)):
+    if stored.can_be_off and (stored.root is None or is_off(stored.root)):
         return OriginalProblem.FOLDER_OFF
     if isinstance(error, PermissionError):
         return OriginalProblem.NO_ACCESS
-    if error.errno in {None, errno.ENOENT, errno.ENOTDIR, errno.ELOOP} or not stored.in_folder:
+    if error.errno in {None, errno.ENOENT, errno.ENOTDIR, errno.ELOOP} or not stored.can_be_off:
         return OriginalProblem.GONE
     return OriginalProblem.FOLDER_OFF  # such as a NAS that stops answering halfway
 
 
 def open_one(stored: StoredFile, content_hash: bytes) -> Original:
+    if stored.can_be_off and stored.root and not reach.answers(stored.root):
+        raise Unavailable(OriginalProblem.FOLDER_OFF)
     try:
         if stored.root is None:
             raise FileNotFoundError
