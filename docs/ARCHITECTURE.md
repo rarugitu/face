@@ -73,19 +73,20 @@ The details are in `server/src/face/tables.py`.
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users` | Name, password hash, role | Roles are `owner` and `family`. |
+| `users` | Name, password hash, role, whether they still have to choose a password | Roles are `owner` and `family`. There is exactly one owner. |
 | `sessions` | Hash of the login cookie, user, when it ends | One row per logged-in browser. Changing a password removes the user's other rows. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
+| `uploaders` | An uploaded file, and a user who uploaded it | Several people can upload the same photo. The user is empty once that account is removed. |
 | `unfinished_deletions` | Content hash of a deleted upload whose file may still be on the disk, time | Usually empty. See "Uploads". |
 | `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
 | `people` | Name, hidden or not, the chosen main picture | An unnamed group is a person without a name. The main picture is a user's choice, so it cannot be rebuilt. |
 | `face_people` | The current person for each face, and whether software or a user decided | What searches read. |
-| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
+| `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The user is empty once that account is removed. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
 | `undone_answers` | An answer that no longer counts, user, time | Only added to. Disappears together with its answer. |
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
 | `places` | Town, country code, coordinates, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
@@ -141,7 +142,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - `storage.py` decides where the app's own files go, in the `storage` volume: `uploads/<content hash>/<file name>` and `previews/`.
 - An upload is saved in `incoming/` first, and moved only after `photos.py` could open it, in a process of its own. The size limits are the same as for scanning. One upload is checked at a time. If its sender leaves before the end of the check, it is not kept.
 - Uploading a photo again changes nothing. Deleting an upload deletes the photo, its preview, faces and answers, unless the connected folder also holds that photo (`A9`).
-- Only the owner can delete.
+- The owner can delete every upload. Family members can delete only photos that nobody else has uploaded, see "Family accounts".
 - **A deleted file is never forgotten.** The transaction that deletes an upload also writes its hash into `unfinished_deletions`. The file is deleted after that, and the row last. If the disk refuses, the answer is 202 instead of 204. Then, or if the server dies in between, the scanner deletes the file later.
 - **Uploading the photo again** in the meantime wins: it replaces the old file and removes the row.
 - **Uploads that the database does not know** are never deleted for that reason alone, because a lost database would then also cost the uploads.
@@ -340,7 +341,7 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 `question_routes.py` and the Questions page ask "Is this Anna?", one face at a time (`P4`). Every user may answer.
 
 - `GET /api/questions` gives the number of open questions and the next 10. Each has up to 4 confirmed faces of the person, the most similar first. With `limit=0` it only counts.
-- `POST /api/questions/answers` stores an answer, and `POST /api/questions/answers/<id>/undo` undoes it. Both give the next questions too, because an answer can close, change or add others.
+- `POST /api/questions/answers` stores an answer, and `POST /api/questions/answers/<id>/undo` undoes it. Family members can undo only their own. Both give the next questions too, because an answer can close, change or add others.
 - `first` in a request names the face on the screen. Its question stays first while it is open, so it is not replaced by a more similar one.
 - "Someone else" moves the face to another person or a new one, with the same request as the page of a person. `instead_of` names the person in the question, so the answer about them is "no".
 - An answer counts even if its question has just been closed. What a person says about a face is always worth keeping.
@@ -353,6 +354,44 @@ How the page stays quick without mixing up answers:
 - Undo goes back through the answers given since the page was opened.
 - The keys are in `text/en.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
 - The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
+
+## Family accounts
+
+`accounts.py` holds what the owner does with accounts, `login.py` the logins, and `rights.py` who may use which route.
+
+**Accounts** (`U4`)
+
+- The owner creates an account with a name and a first password, and passes both on. There is no email.
+- **Everyone chooses their own password at the first login,** because the owner knows the first one. Until then, the server refuses everything except choosing it and logging out. The first password is not asked for again, and cannot be kept. Later, people can change their password like the owner does.
+- **Resetting** sets a new first password. It ends all logins of that account at once, and forgets its failed logins. A password change that is on its way at that moment does not win over the reset.
+- **Removing** deletes the name and the password, and ends all logins at once. Everything that person added stays (`P5`): photos, names and answers. Only whose they were is forgotten, because that is data about a person who has left. The history then says "Someone whose account was removed". A new account with the same name is somebody else. Old backups still hold the removed account, and restoring one brings it back.
+- Whoever is removed while an action of theirs is waiting for its turn gets a 401, and nothing of it is stored.
+- **The owner account** cannot be reset or removed, and no route changes a role. So there is always exactly one owner.
+
+**Rights** (`U5` to `U7`)
+
+| In `rights.py` | Who |
+|---|---|
+| `ANYONE` | Also without a login |
+| `NEW` | Also before choosing an own password |
+| `FAMILY` | Everyone with an account |
+| `OWN` | Everyone for what they did themselves, and the owner for everything. The route checks whose it is. |
+| `OWNER` | Only the owner: accounts, and the connected folder with its missing photos |
+
+- The guard in `login.py` looks up every request there. A route that is missing is only for the owner, and a test fails until it is added.
+- Everyone sees the same photos and people, and may name, correct, merge, hide and delete people.
+- **The same photo from two people** is stored once, with both in `uploaders`. Then only the owner can delete it, because each of them trusts that it is there. That stays so when one of the two accounts is removed. Uploads from version 1 belong to the owner.
+- The web interface leaves out what someone may not do. The Photos page says why some photos have no Delete button, and the pages for the owner say so to others.
+
+**The history of a face** (`U8`)
+
+- "History" next to a face in the photo viewer shows who confirmed, moved or rejected it, and when. `history_routes.py` answers it.
+- Answers that one person gave at one moment are one action, such as "Eve said that this is Tom, and not Anna". They are undone together, but only for this face, also when the action named a whole group.
+- The owner can undo every action, and family members their own. "Undo" above says what happens then. An old action can be undone while a newer one counts. The history says which ones a newer answer has replaced.
+- The order is that of the answers, and not of their times. After merging two people, the copy of an old answer can be the newest one. It keeps its user and time. Answers that merging left out are not in the history any more, and neither are those about a deleted person.
+- Renaming a person says nothing about a face, so it is not in the history.
+
+**Two people at the same time.** Actions take turns, and the newest answer counts for everyone. The older one stays in the history, so the owner can bring it back by undoing the newer one. Pages do not change by themselves when somebody else does something. They show it the next time they load.
 
 ## Viewing
 
@@ -476,7 +515,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 
 ## Security
 
-- Every route needs a login unless it is on a short, explicit list of exceptions, `OPEN_ROUTES` in `server/src/face/login.py`. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if a new one is open by accident.
+- `RIGHTS` in `server/src/face/rights.py` says for every route who may use it, see "Family accounts". Every route needs a login unless it is open to `ANYONE` there. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if one is open by accident, or missing in that table.
 - Image files are served through the server after a login check, never from a public folder.
 - Logins use a session cookie that scripts cannot read. It lasts 30 days, and the database holds only a hash of it. Passwords are hashed with Argon2.
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.

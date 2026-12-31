@@ -30,6 +30,12 @@ Face only reads this folder and never changes it. The "Photo folder" page shows 
 
 The "Photos" page takes photos from the file picker, or dropped anywhere on the page. Face keeps its own copy of these, in a Docker volume.
 
+## Add your family
+
+The owner creates accounts on the "Family accounts" page, with a name and a first password for each person. Tell them both. At the first login, everyone chooses a password that only they know. If someone forgets it, the owner can reset it there.
+
+Everyone sees the same photos and people. Only the owner can manage accounts and the photo folder, and delete photos that others have added.
+
 ## Back up
 
 ```sh
@@ -51,7 +57,7 @@ make backup TO=/Volumes/Backup/Face
 
 **Keep it safe.** The file is not encrypted. Anyone who can open it can see the photos and names in it. Only your account on this computer can read it, but that does not protect a copy on a USB stick, on a network disk or with an online service. Copy it only to places you trust, such as an encrypted disk. Keep one copy on another disk, because a backup on the same disk is lost together with it.
 
-**Delete old backups yourself.** Someone you delete from Face is still in the backups you made before.
+**Delete old backups yourself.** Someone you delete from Face is still in the backups you made before. So is an account that you removed, and restoring such a backup brings it back.
 
 ## Restore
 

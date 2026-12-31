@@ -151,7 +151,7 @@ Only outlined for now. Split these into proper tasks after T23, using what versi
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
 - [ ] **T32 Moving a library to the Pi:** `R6`
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
-- [ ] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
+- [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
 - [ ] **T36 Resized and converted copies:** `A13`
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)
