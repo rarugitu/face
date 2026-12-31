@@ -253,7 +253,8 @@ client() {
 
 step "Setup, logging in, a photo from the NAS and an upload"
 client start || fail "using it does not work"
-on_node 'cat /nas/uploads/uploads/*/astronaut.jpg' | cmp -s - ../../server/tests/fixtures/astronaut.jpg \
+# The only one so far, in the folder of its year and month
+on_node 'cat /nas/uploads/uploads/[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.jpg' | cmp -s - ../../server/tests/fixtures/astronaut.jpg \
   || fail "the upload is not on the NAS"
 on_node 'cd /var/lib/rancher/k3s/storage && ls */previews/*/*.jpg */*previews*/previews/*/*.jpg 2>/dev/null' \
   | grep -q . || fail "the previews are not on the SSD"
