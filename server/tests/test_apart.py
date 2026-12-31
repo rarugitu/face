@@ -344,11 +344,12 @@ DAMAGE = {
 def test_a_decoder_that_fails_harms_nothing_else(
     library: Library, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, damage: str
 ):
-    monkeypatch.setattr(apart, "LONGEST_LOOK", 1)
     monkeypatch.setattr(photos, "MAX_BYTES", 3_000_000)
     data = save(upright_picture(), "HEIF") + MARKER * 20_000  # more than fits into a pipe
     photo = library.photo(data, "a.heic")
     with monkeypatch.context() as patch:
+        # Not for the good photo afterwards, because a busy computer can need longer for that.
+        patch.setattr(apart, "LONGEST_LOOK", 1)
         replace_worker(patch, DAMAGE[damage])
         response = library.get(photo, "/full", CHROME)
         assert (response.status_code, response.json()) == (
