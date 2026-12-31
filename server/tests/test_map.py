@@ -214,7 +214,8 @@ def test_a_circle_is_found_again_after_the_library_has_changed(library: Library)
     assert library.circles(8)[0]["column"] != circle["column"]
     assert ids(library.inside(8, circle)) == [*more, alone]
     library.run("DELETE FROM photos")
-    assert library.inside(8, circle) == {"photos": [], "next": None, "total": 0, "town": None}
+    nothing = {"photos": [], "next": None, "total": 0, "town": None, "column": None, "row": None}
+    assert library.inside(8, circle) == nothing
 
 
 # Names of towns
