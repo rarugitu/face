@@ -34,6 +34,9 @@ if [ -z "${FACE_IMAGE:-}" ]; then
     || fail "The program cannot be built."
 fi
 
+# All the memory that Docker has, which only means that nothing of it may be swapped to a disk.
+memory=$(docker info --format '{{.MemTotal}}') || fail "Docker is not running."
+
 open_page() {
   if [ -n "${HELP_SCAN_BROWSER:-}" ]; then
     "$HELP_SCAN_BROWSER" "$1"
@@ -55,6 +58,7 @@ show() {
           continue
         fi
         ;;
+      WARNING:*"swap limit"* | "Your kernel does not support swap limit"*) continue ;;
       "Status: "*) return "${line#Status: }" ;;
     esac
     [ -z "$on_line" ] || echo
@@ -70,6 +74,7 @@ status=0
   code=0
   docker run --rm --platform linux/arm64 --log-driver none \
     --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory "$memory" --memory-swap "$memory" \
     ${reach:+--add-host host.docker.internal:host-gateway} \
     ${HELP_SCAN_NETWORK:+--network "$HELP_SCAN_NETWORK"} \
     "$image" face-scan-helper "$face" ${WORKERS:+--workers "$WORKERS"} \

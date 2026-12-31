@@ -219,6 +219,9 @@ class Helper:
         worker: Worker | None = None
         try:
             with self.lock:
+                # `leave` sets this first and then ends all processes, so none may start after it.
+                if self.stop.is_set():
+                    raise Stopped
                 worker = self.idle.pop() if self.idle else None
                 if worker is None:
                     worker = Worker(self.models, self.threads)

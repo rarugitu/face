@@ -1,4 +1,4 @@
-"""What the scanner and `example_worker.py` need from the face models.
+"""What the scanner, `example_worker.py` and `helper_worker.py` need from the face models.
 
 Tests use a fake one with the same shape.
 """

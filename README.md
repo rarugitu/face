@@ -61,6 +61,26 @@ Everyone sees the same photos and people. Only the owner can manage accounts and
 
 **Looking without a login.** On the same page, the owner can let everyone look at the library without logging in. This is off at first. Visitors see all photos, names and places, and can search and download the originals, but change nothing. It is for everyone who can open the address, such as every guest in your Wi-Fi. After restoring a backup it is off again.
 
+## Let your Mac help with a long scan
+
+If Face runs on a Raspberry Pi, the first scan of a large library can take very long. A Mac with Apple silicon can help. It needs Docker and the same version of this repo as the Pi. Run this there, with the address of your Face:
+
+```sh
+make help-scan FACE=https://face.example.com
+```
+
+1. The command shows a code, and opens the page "Help with scanning" of your Face.
+2. Log in there with your passkey, and type the code.
+3. The Mac fetches the waiting photos, finds the faces, and sends them back. The command shows how far the scan is, and ends when nothing is left.
+
+Stop it at any time with Ctrl+C, or just close the Mac. Nothing is lost, and the Pi goes on by itself.
+
+- **Only you can allow it,** as the owner, and only with a passkey through iam. The password is not enough. iam needs no other settings than those in "Add your family".
+- **What you allow:** the Mac can fetch all original photos that wait for scanning, for up to 24 hours. The page "Help with scanning" lists the computers that may do so now, and ends that at once. Only type a code that you see in your own command window.
+- **Photos stay in the memory of the Mac.** They are never written to its disk.
+- **If it needs too much of your Mac,** add for example `WORKERS=2`. Giving Docker more memory makes it faster. A network cable helps too, because all photos travel to the Mac.
+- **"Another version"** means that the Mac and the Pi have different versions of Face. Get the same one on both.
+
 ## Back up
 
 ```sh

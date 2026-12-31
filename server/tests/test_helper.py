@@ -2,6 +2,7 @@
 
 import contextlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -21,6 +22,7 @@ from family import log_in, someone
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import get
+from PIL import Image
 from sqlalchemy import Engine
 from test_accounts import let_visitors_look
 from test_scan import BLACK, BLUE, GREEN, RED, WHITE, Library, load_real_models, picture, wait_until
@@ -812,6 +814,23 @@ def test_stopping_the_command_gives_everything_back(website: Website, library: L
     assert library.count("helper_logins") == 0
     assert set(library.jobs().values()) == {("waiting", 0, None)}
     wait_until(lambda: all(one.process.poll() is not None for one in list(helper.workers)))
+
+
+def test_a_photo_that_was_cut_off_on_its_way_is_free_again(website: Website, library: Library):
+    noise = Image.effect_noise((3000, 3000), 50).convert("RGB")
+    file = io.BytesIO()
+    noise.save(file, "PNG")
+    assert len(file.getvalue()) > 10 * MB
+    library.upload(file.getvalue())
+    command = Command(website.app, website.owner)
+    with socket.create_connection(("127.0.0.1", website.port)) as connection:
+        headers = "".join(f"{name}: {value}\r\n" for name, value in command.headers.items())
+        request = f"POST /api/helper/photos HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}\r\n"
+        connection.sendall(request.encode())
+        assert connection.recv(100).startswith(b"HTTP/1.1 200")
+        assert library.count("leases") == 1
+    wait_until(lambda: library.count("leases") == 0)
+    assert list(library.jobs().values()) == [("waiting", 0, None)]
 
 
 def test_a_photo_that_kills_the_worker_does_not_stop_the_others(

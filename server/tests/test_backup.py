@@ -180,6 +180,18 @@ def test_restoring_ends_all_logins(owner: TestClient, engine: Engine, storage: S
     assert owner.get("/api/people").status_code == 401
 
 
+def test_helpers_are_not_in_a_backup(engine: Engine, storage: Storage):
+    """S6: neither who may help, nor what they work on."""
+    load(engine, max(SAMPLES.glob("*.sql")))
+    of_helpers = ("helper_attempts", "helper_logins", "leases")
+    assert all(contents(engine)[name] for name in of_helpers)
+    data = create(engine, storage)
+    with tarfile.open(fileobj=io.BytesIO(data)) as file:
+        assert not [name for name in file.getnames() if any(one in name for one in of_helpers)]
+    restore(engine, storage, data, replace=True)
+    assert not any(contents(engine)[name] for name in of_helpers)
+
+
 def test_a_backup_shows_one_moment_while_the_app_goes_on(
     owner: TestClient,
     engine: Engine,

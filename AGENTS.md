@@ -47,6 +47,7 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make logs` | Follows what it reports |
 | `make backup` | Saves the library to `~/face-backups`, or to `TO=…` |
 | `make restore FILE=…` | Restores a backup, after a question |
+| `make help-scan FACE=…` | Lets this Mac help another computer that runs Face with a long scan. Only for the owner, because someone has to log in. |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
 | `make check-server` | Checks one part. Also `check-web`, `check-prototype`, `check-app` and `check-backup`. |
 | `make check-updates` | Looks for known security problems in the packages. Needs the internet, so it is not part of `make check`. GitHub runs it every Monday. |
