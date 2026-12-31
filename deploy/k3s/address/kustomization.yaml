@@ -1,4 +1,5 @@
-# Puts the name from FACE_ADDRESS wherever the website needs it, so that it is written only once.
+# Puts the name from FACE_ADDRESS wherever the website needs it, and the time zone into the backup,
+# so that they are written only once.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 replacements:
@@ -13,3 +14,10 @@ replacements:
       - select: { kind: IngressRoute }
         fieldPaths: [spec.routes.0.match]
         options: { delimiter: "`", index: 1 }
+  - source:
+      kind: ConfigMap
+      name: settings
+      fieldPath: data.FACE_TIME_ZONE
+    targets:
+      - select: { kind: CronJob, name: backup }
+        fieldPaths: [spec.timeZone]

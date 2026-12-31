@@ -105,7 +105,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | A8 | When a photo is gone from the folder, mark it as missing and ask the owner before removing it. If the whole folder is unavailable, change nothing. With several folders, this counts for each one. When the owner disconnects a folder for good, its photos stay until the owner removes them. | 1 | Must |
 | A9 | Delete an uploaded photo, including its preview and face data. | 1 | Must |
 | A10 | Ignore the NAS's own folders, such as Synology's `@eaDir` thumbnails and `#recycle` bin. | 2 | Must |
-| A11 | Notice new photos in the folder without being asked, by checking regularly. | 2 | Must |
+| A11 | Notice new photos in the folder without being asked, by checking regularly. The owner can set quiet hours without checks, so that the disks of the NAS can sleep. | 2 | Must |
 | A12 | Save uploads as ordinary files in their own NAS folder, so they stay usable without the app. | 2 | Must |
 | A13 | Show the same picture once when it exists in several sizes or formats, such as an iCloud export and an older NAS copy. | 2 | Should |
 
@@ -169,7 +169,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | R4 | Update to a new version without losing data. | 1 | Must |
 | R5 | Deploy to k3s with manifests kept in this repo, using the same container images. | 2 | Must |
 | R6 | Dropped on 2026-12-31: moving a library from the MacBook to the Pi. The Pi starts with a new scan of the folder on the NAS. | – | – |
-| R7 | Back up the database to the NAS every night, and warn the owner when a backup fails. | 2 | Must |
+| R7 | Back up the database to the NAS once a day, and warn the owner when a backup fails. | 2 | Must |
 | R8 | Show the owner how much space photos, previews and the database use. | 2 | Should |
 
 ## 6. Quality requirements
@@ -181,7 +181,7 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 - The app makes no connections to outside services, except to iam for logging in (`U9`), if the owner has set that up. iam learns who logs in and when, and nothing about photos. Models, place names, the map and fonts are part of the app. There are no analytics or outside scripts.
 - On k3s, a network policy blocks outgoing connections, so this is enforced and not only promised.
 - Deleting a photo also deletes its face data. Deleting a person deletes their name and all answers about them. The faces stay as long as their photos do, without a name.
-- In version 2, old nightly backups expire on a set schedule. In version 1, the owner deletes old backups.
+- In version 2, old daily backups expire on a set schedule. In version 1, the owner deletes old backups.
 
 **Security**
 
@@ -282,7 +282,7 @@ LFW is an easy test, so our own photos decide. SFace is the default unless AuraF
 | **Previews** | A Docker volume | The Pi's SSD, so browsing stays quick |
 | **Database** | A Postgres container | One Postgres instance on the Pi's SSD |
 | **Passwords and keys** | A local settings file that is not committed | Kubernetes Secrets |
-| **Backups** | One command | Nightly, to the NAS |
+| **Backups** | One command | Daily, to the NAS |
 
 - **The database stays on the SSD, not the NAS.** Databases on network shares are slower and more easily damaged when the connection drops.
 - **The scanner has processor and memory limits on the Pi,** so it cannot slow down everything else.
@@ -306,7 +306,7 @@ Exported originals do not include edits made in Apple Photos, such as crops or c
 | Commercially safe models may be less accurate than the restricted ones. | More wrong or missed matches. | Compare models in the prototype before building the interface. |
 | The Pi is too slow or short of memory. | Scans take days, or the app is stopped for using too much memory. | Test on the Pi during the prototype, not at the end. Run large scans on the MacBook. |
 | Some ARM software does not work with the Pi 5's default 16 KB memory pages. | A library or the database fails to start. | Start every part once on the Pi during the prototype. |
-| The Pi's SSD fails. | Names and answers are lost. | Nightly backup to the NAS (R7) and a tested restore (R3). |
+| The Pi's SSD fails. | Names and answers are lost. | Daily backup to the NAS (R7) and a tested restore (R3). |
 | The NAS fails. | Original photos are lost. | The app does not back up the NAS. The owner needs a second copy of it elsewhere. |
 | The same photos exist on the Mac, in iCloud and on the NAS. | Duplicates in search results. | Exact copies are merged (A7). Resized or converted copies are handled in version 2 (A13). |
 | A model's licence allows commercial use, but its training data may not be cleared for it. | Legal doubt if the app is ever sold. | Record where each model and its data came from. Get advice before selling. |
@@ -344,7 +344,7 @@ Face data is sensitive personal data in many countries. Private use within a hou
 
 **Version 2**
 
-5. **Pi and NAS.** k3s manifests, NAS folders, HTTPS, network policy, and nightly backups.
+5. **Pi and NAS.** k3s manifests, NAS folders, HTTPS, network policy, and daily backups.
 6. **Family.** Accounts and rights, phone layout, duplicate copies, and testing with 20,000 photos.
 
 ## 12. Existing alternative

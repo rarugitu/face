@@ -10,13 +10,14 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from face import database, folder, logs, matching
+from face import database, folder, logs, matching, reach
 from face.backup import forget_interrupted
 from face.folders import find_folders
 from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
@@ -28,6 +29,8 @@ log = logging.getLogger("face.scanner")
 
 SECONDS_BETWEEN_ROUNDS = 2
 SECONDS_BETWEEN_TIDYING = 10 * 60
+# On a NAS, where every look can wake the disks
+SECONDS_BETWEEN_TIDYING_UPLOADS = 12 * 60 * 60
 # Touched on every round, so that a scanner that hangs can be noticed and restarted.
 HEARTBEAT = Path(tempfile.gettempdir()) / "face-scanner-heartbeat"
 MAX_HEARTBEAT_AGE = 30
@@ -38,7 +41,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
     was_reachable: bool | None = None
     connected: set[str] | None = None  # not known before the first round
     folders = find_folders(settings)
-    tidy_at = 0.0
+    tidy_at = tidy_uploads_at = 0.0
+    quiet_hours = settings.quiet()
     seconds_between_checks = settings.check_folder_minutes * 60 or math.inf
     check_at = time.monotonic() + seconds_between_checks
 
@@ -47,6 +51,9 @@ def run(settings: Settings, stop: threading.Event) -> None:
         HEARTBEAT.touch()
         if stop.is_set():
             raise Stopping
+
+    def is_quiet() -> bool:
+        return quiet_hours is not None and quiet_hours.include(datetime.now(UTC))
 
     storage = find_storage(settings)
     photos = None
@@ -75,7 +82,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     # The photos of a folder that is gone may have moved to one of the others.
                     folder.look_again(engine, now)
                 connected = set(now)
-                if time.monotonic() >= check_at:
+                # Only what nobody has asked for waits. What is on the list is still scanned.
+                if time.monotonic() >= check_at and not is_quiet():
                     folder.look_again(engine, now)
                     check_at = time.monotonic() + seconds_between_checks
                 if folder.check_all_requested(engine, now, keep_going) and photos:
@@ -84,6 +92,11 @@ def run(settings: Settings, stop: threading.Event) -> None:
             if reachable and photos and storage:
                 if time.monotonic() >= tidy_at:
                     tidy(engine, storage)
+                    if storage.apart and time.monotonic() >= tidy_uploads_at and not is_quiet():
+                        disk = storage.uploads_disk
+                        if reach.answers(disk, reach.LONG_PATIENCE, keep_going):
+                            tidy_nas(engine, storage)
+                            tidy_uploads_at = time.monotonic() + SECONDS_BETWEEN_TIDYING_UPLOADS
                     tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
                 busy = photos.scan_next()
             # After every photo, so that groups appear while the scan is still running (S5).
@@ -102,14 +115,27 @@ def run(settings: Settings, stop: threading.Event) -> None:
 
 
 def tidy(engine: Engine, storage: Storage) -> None:
-    """Deletes files that nobody needs any more, and looks for previews that are missing. A step
-    that fails does not keep the others from their work."""
-    steps: list[Callable[[], None]] = [
+    """Deletes files that nobody needs any more, and looks for previews that are missing.
+
+    When uploads are on a NAS, this looks there only if there is something to do.
+    """
+    do_all(
         lambda: finish_deletions(engine, storage),
         lambda: look_through_previews(engine, storage),
-        lambda: forget_interrupted(engine, storage),
-        lambda: clear_incoming(storage),
-    ]
+        lambda: forget_interrupted(engine, storage, [storage.root]),
+        lambda: clear_incoming(storage.new_previews),  # also the uploads, if not on a NAS
+    )
+
+
+def tidy_nas(engine: Engine, storage: Storage) -> None:
+    do_all(
+        lambda: forget_interrupted(engine, storage, [storage.uploads_disk]),
+        lambda: clear_incoming(storage.incoming),
+    )
+
+
+def do_all(*steps: Callable[[], None]) -> None:
+    """A step that fails does not keep the others from their work."""
     for step in steps:
         try:
             step()

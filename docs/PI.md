@@ -93,7 +93,7 @@ Git ignores the folder `mine`, so your addresses stay with you. Keep a copy of i
 
 | File | What to fill in |
 |---|---|
-| `settings.env` | The address of Face, and of [iam](https://github.com/rarugitu/iam) if you use it. The README says what to enter in iam, under "Add your family". |
+| `settings.env` | Your time zone, the address of Face, and of [iam](https://github.com/rarugitu/iam) if you use it. The README says what to enter in iam, under "Add your family". |
 | `kustomization.yaml` | The name and kind of your issuer. Also which of the two files below counts. |
 | `iam-in-this-cluster.yaml` | Nothing. It is for an iam in the same k3s. |
 | `iam-elsewhere.yaml` | The address of the computer that iam runs on. The file also says what to do if iam is behind a service such as Cloudflare. |
@@ -119,7 +119,7 @@ git pull
 make deploy PI=anna@raspberrypi.local
 ```
 
-This also gets the newest security updates for Python, Debian and Postgres, so run it about once a month, even when Face itself has not changed. Face is off for about a minute. It updates the database too, and there is no way back to an older version except a backup. So make one right before: see "Nightly backups".
+This also gets the newest security updates for Python, Debian and Postgres, so run it about once a month, even when Face itself has not changed. Face is off for about a minute. It updates the database too, and there is no way back to an older version except a backup. So make one right before: see "Daily backups".
 
 Changes to your settings also need `make deploy`.
 
@@ -136,7 +136,23 @@ With many photos, the first scan can take the Pi very long. Your Mac can help: s
 - Originals cannot be opened, and Face says so. Uploads are refused.
 - Nothing is removed from the library. New photos are found once the NAS is back. There is nothing to restart. It can take a few minutes, or press the button on the "Photo folder" page.
 
-**The disks of the NAS never sleep** if Face looks for new photos every 15 minutes. To let them sleep, set `FACE_CHECK_FOLDER_MINUTES` in `settings.env` to a longer time, such as 720 for twice a day, or to 0. The "Photo folder" page has a button to look at any time.
+## Quiet hours
+
+The disks of the NAS can hardly sleep while Face looks for new photos every 15 minutes. So Face does not look between 21:00 and 7:00. Change this in `mine/settings.env`:
+
+- `FACE_QUIET_HOURS`: such as `22:30-6:00`. Without this line, Face looks at any time.
+- `FACE_TIME_ZONE`: your time zone. The daily backup uses it too.
+- `FACE_CHECK_FOLDER_MINUTES`: how often Face looks during the day. 720 is twice a day, and 0 is never.
+
+**These still wake the disks at night:** someone who opens an original or uploads a photo, the button on the "Photo folder" page, and a long scan that has not finished. The backup runs at 7:30, after the quiet hours. If yours end later, add this to the `patches` in `mine/kustomization.yaml`:
+
+```yaml
+  - target: { kind: CronJob, name: backup }
+    patch: |
+      - { op: replace, path: /spec/schedule, value: "30 9 * * *" }
+```
+
+The NAS itself decides when its disks go to sleep: in DSM, under **Control Panel > Hardware & Power > HDD Hibernation**. Other programs on the NAS can keep them awake too.
 
 ## Where everything is
 
@@ -152,9 +168,9 @@ k3s keeps the database and the previews in `/var/lib/rancher/k3s/storage`. They 
 
 A library from the Mac cannot be moved here: the Pi starts with a new scan.
 
-## Nightly backups
+## Daily backups
 
-Every night at 3:30, by the clock of the Pi, Face saves its database in `face-backups` on the NAS: names, answers, faces and accounts. If the Pi was off then, it does that once it is on again.
+Every morning at 7:30, in the time zone from your settings, Face saves its database in `face-backups` on the NAS: names, answers, faces and accounts. If the Pi was off then, it does that once it is on again, until 20:30.
 
 - **Not in a backup:** your photos and uploads, because they are on the NAS already, and previews, because Face can make them again. **So the NAS needs a backup of its own,** on another disk. If it breaks, the photos and the backups are gone together.
 - **Checked.** Each backup is read again before it gets its name. A name such as `face-nightly-2027-01-31-023000-utc.tar` holds the date and time in UTC.
@@ -203,7 +219,7 @@ make restore-pi PI=anna@raspberrypi.local FILE=face-nightly-2027-01-31-023000-ut
 | Scanner | 1344 MiB | A photo with about 100 megapixels |
 | Database | 512 MiB | The whole library |
 
-Together that is 3.96 GB. For a few minutes each night, the backup takes up to 384 MiB more. A larger photo is skipped or refused, and nothing else stops. On a Pi with 16 GB you can allow more. Add this to the `patches` in `mine/kustomization.yaml`:
+Together that is 3.96 GB. For a few minutes each morning, the backup takes up to 384 MiB more. A larger photo is skipped or refused, and nothing else stops. On a Pi with 16 GB you can allow more. Add this to the `patches` in `mine/kustomization.yaml`:
 
 ```yaml
   - target: { kind: Deployment, name: scanner }

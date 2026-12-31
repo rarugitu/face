@@ -6,6 +6,8 @@ from typing import Self
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from face import quiet
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FACE_", env_ignore_empty=True)
@@ -23,6 +25,9 @@ class Settings(BaseSettings):
     nightly_backups: bool = False
     # How often to look for new photos in the connected folder without being asked. 0 means never.
     check_folder_minutes: float = Field(default=15, ge=0)
+    # When not to do that, such as 21:00-7:00, so that the disks of a NAS can sleep.
+    quiet_hours: str | None = None
+    time_zone: str | None = None  # of the quiet hours, such as Europe/Berlin
     models_dir: Path | None = None  # the face models, which are part of the image
     host: str = "127.0.0.1"
     port: int = 8080
@@ -46,3 +51,15 @@ class Settings(BaseSettings):
         if self.photos_dir and self.photo_folders_dir:
             raise ValueError("only one of FACE_PHOTOS_DIR and FACE_PHOTO_FOLDERS_DIR can be set")
         return self
+
+    @model_validator(mode="after")
+    def quiet_hours_make_sense(self) -> Self:
+        self.quiet()
+        return self
+
+    def quiet(self) -> quiet.QuietHours | None:
+        if not self.quiet_hours:
+            return None
+        if not self.time_zone:  # a container has no clock of its own home
+            raise ValueError("FACE_QUIET_HOURS needs FACE_TIME_ZONE, such as Europe/Berlin")
+        return quiet.read(self.quiet_hours, self.time_zone)

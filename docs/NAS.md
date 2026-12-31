@@ -8,7 +8,7 @@ Face connects over SMB, the way Macs and Windows computers do, as a user of its 
 |---|---|---|
 | Your photo folders | **Read only** | Face finds people in these photos, and never changes them |
 | `face-uploads` | Read/Write | Photos that someone adds on Face's website |
-| `face-backups` | Read/Write | The nightly backup of names, answers and accounts |
+| `face-backups` | Read/Write | The daily backup of names, answers and accounts |
 
 `192.0.2.10` is an example. Use the address of your NAS. Some words in DSM may differ a little from this guide.
 
