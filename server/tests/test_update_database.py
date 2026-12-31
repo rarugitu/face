@@ -1,5 +1,7 @@
 """R4: updating to a new version never loses data."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -99,15 +101,49 @@ def test_a_failed_update_changes_nothing(empty_database: Engine, monkeypatch: py
     assert shape(empty_database) == []
 
 
-def test_the_update_step_also_loads_the_list_of_towns(
-    empty_database: Engine, monkeypatch: pytest.MonkeyPatch
-):
+def use_database(monkeypatch: pytest.MonkeyPatch, engine: Engine) -> None:
     def connect(_settings: object) -> Engine:
-        return empty_database
+        return engine
 
     monkeypatch.setenv("FACE_DATABASE_URL", "postgresql+psycopg://unused")
     monkeypatch.setattr("sys.argv", ["face-update-database"])
     monkeypatch.setattr(update_database.database, "connect", connect)
+
+
+def count_towns(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return connection.execute(text("SELECT count(*) FROM places")).scalar_one()
+
+
+def test_the_update_step_also_loads_the_list_of_towns(
+    empty_database: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    use_database(monkeypatch, empty_database)
     update_database.main()
-    with empty_database.connect() as connection:
-        assert connection.execute(text("SELECT count(*) FROM places")).scalar_one() > 200_000
+    assert count_towns(empty_database) > 200_000
+
+
+def test_two_updates_at_once_wait_for_each_other(
+    empty_database: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    """On Kubernetes, the server and the scanner both start with this step."""
+    use_database(monkeypatch, empty_database)
+    working: list[int] = []
+    most: list[int] = []
+    real = update_database.update
+
+    def watched(engine: Engine) -> None:
+        working.append(1)
+        most.append(len(working))
+        time.sleep(0.3)  # long enough for the other one to arrive
+        real(engine)
+        working.pop()
+
+    monkeypatch.setattr(update_database, "update", watched)
+    with ThreadPoolExecutor(2) as pool:
+        for done in [pool.submit(update_database.main) for _ in range(2)]:
+            done.result()
+    assert most == [1, 1]
+    assert count_towns(empty_database) > 200_000
+    with update_database.one_at_a_time(empty_database):  # the lock is free again
+        pass

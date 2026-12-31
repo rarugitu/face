@@ -50,6 +50,8 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make help-scan FACE=…` | Lets this Mac help another computer that runs Face with a long scan. Only for the owner, because someone has to log in. |
 | `make -j4 check` | Runs all checks. Use this before finishing a task. |
 | `make check-server` | Checks one part. Also `check-web`, `check-prototype`, `check-app` and `check-backup`. |
+| `make check-k3s` | Tries out version 2 on a k3s in Docker. Needs the internet, so it is not part of `make check`. Run it after changes in `deploy/`. GitHub does not run it. |
+| `make deploy PI=…` | Copies Face to the owner's Pi and starts it there. Only when the owner asks. |
 | `make check-updates` | Looks for known security problems in the packages. Needs the internet, so it is not part of `make check`. GitHub runs it every Monday. |
 | `make face-models` | Downloads the face models for the server tests. `make check-server` does this too. |
 | `make format` | Formats all code |

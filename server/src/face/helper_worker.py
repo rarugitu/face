@@ -81,9 +81,9 @@ def main() -> None:
     let_others_go_first()
     leave_no_trace()
     leave_others_alone()
-    limit_memory()
     recognizer = recognition.load(Path(sys.argv[1]), threads=int(sys.argv[2]))
     photos.warm_up()
+    limit_memory(1)
     open_nothing_more()
     asks, answers = sys.stdin.buffer, sys.stdout.buffer
     write_number(answers, 0)  # ready

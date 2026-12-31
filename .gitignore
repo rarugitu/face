@@ -53,6 +53,7 @@ test-results/
 *.tsbuildinfo
 
 # Personal settings
+/deploy/k3s/mine/
 .DS_Store
 .idea/
 .vscode/

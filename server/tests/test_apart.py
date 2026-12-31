@@ -27,7 +27,7 @@ from test_example_photo import wait_until
 from test_photos import details, save, upright_picture
 from test_viewer import CHROME, Library, together
 
-from face import apart, photo_worker, photos
+from face import apart, confined, photo_worker, photos
 from face.photos import SkippedPhoto, SkipReason
 
 FORMATS = ["JPEG", "PNG", "WEBP", "HEIF"]
@@ -283,6 +283,48 @@ def test_a_photo_that_needs_too_much_memory_is_too_large(format: str):
     assert json.loads(result.stdout or b"{}") == {"problem": SkipReason.TOO_LARGE}
 
 
+def test_the_processes_share_the_memory_of_a_container_that_is_stopped_as_a_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """As Kubernetes does it. Docker Compose stops only the process that takes too much."""
+    monkeypatch.setattr(confined, "CONTAINER", tmp_path)
+    everything = confined.MOST_MEMORY
+    assert confined.most_memory(confined.PART_FOR_PHOTO) == everything  # no such files on a Mac
+    (tmp_path / "memory.max").write_text(f"{2 * 1024**3}\n")
+    (tmp_path / "memory.oom.group").write_text("0\n")
+    assert confined.most_memory(confined.PART_FOR_PHOTO) == everything
+    (tmp_path / "memory.oom.group").write_text("1\n")
+    # An upload, a photo in the viewer and an example, all at once.
+    parts = (confined.PART_FOR_PHOTO, confined.PART_FOR_PHOTO, confined.PART_FOR_EXAMPLE)
+    together = sum(confined.most_memory(part) for part in parts)
+    assert together + confined.LEAVE_FREE == pytest.approx(2 * 1024**3, abs=10)
+    (tmp_path / "memory.max").write_text("max\n")
+    assert confined.most_memory(confined.PART_FOR_PHOTO) == everything
+
+
+@linux_only
+def test_the_scanner_stays_below_the_limit_of_its_container(tmp_path: Path):
+    (tmp_path / "memory.max").write_text(f"{400 * 1024**2}\n")
+    (tmp_path / "memory.oom.group").write_text("1\n")
+    code = (
+        "import mmap, sys\n"
+        "from pathlib import Path\n"
+        "from face import confined\n"
+        "confined.CONTAINER = Path(sys.argv[1])\n"
+        "reserved = mmap.mmap(-1, 500 * 1024**2, flags=mmap.MAP_PRIVATE)\n"  # never used
+        "confined.limit_scanner()\n"
+        "enough = bytes(150 * 1024**2)\n"
+        "try:\n"
+        "    bytes(150 * 1024**2)\n"
+        "except MemoryError:\n"
+        "    print('stopped')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], capture_output=True, check=True
+    )
+    assert result.stdout == b"stopped\n"
+
+
 # Decoders that fail
 
 DAMAGE = {
@@ -302,11 +344,12 @@ DAMAGE = {
 def test_a_decoder_that_fails_harms_nothing_else(
     library: Library, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, damage: str
 ):
-    monkeypatch.setattr(apart, "LONGEST_LOOK", 1)
     monkeypatch.setattr(photos, "MAX_BYTES", 3_000_000)
     data = save(upright_picture(), "HEIF") + MARKER * 20_000  # more than fits into a pipe
     photo = library.photo(data, "a.heic")
     with monkeypatch.context() as patch:
+        # Not for the good photo afterwards, because a busy computer can need longer for that.
+        patch.setattr(apart, "LONGEST_LOOK", 1)
         replace_worker(patch, DAMAGE[damage])
         response = library.get(photo, "/full", CHROME)
         assert (response.status_code, response.json()) == (

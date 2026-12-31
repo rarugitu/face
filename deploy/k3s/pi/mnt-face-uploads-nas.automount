@@ -1,0 +1,8 @@
+[Unit]
+Description=Face: the uploads on the NAS, connected when somebody looks
+
+[Automount]
+Where=/mnt/face/uploads/nas
+
+[Install]
+WantedBy=multi-user.target

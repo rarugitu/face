@@ -63,7 +63,13 @@ deploy/
   help-scan.sh   lets this computer help another one with a scan, for "make help-scan"
   backup.sh      backs up and restores, for "make backup" and "make restore"
   backup-test.sh backs up one copy of the app and restores it into another
-  k3s/           version 2
+  k3s/           version 2, see `docs/PI.md`
+    base/        everything that is the same in each home
+    address/     puts the address of the website wherever it is needed
+    example/     the settings of one home. The real ones are in `mine/`, which Git ignores.
+    pi/          how the Pi connects the folders of the NAS
+    deploy.sh    builds, copies and starts it, for "make deploy"
+    test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
 prototype/       model comparison for T01 to T03, removed once version 1 ships
 docs/
 ```
@@ -581,14 +587,14 @@ Harmful image files are a known way to take over the program that decodes them. 
 - It gets no settings, so there is no password in it.
 - It can open no file and no connection, not even to read. What it needs is loaded before, by `photos.warm_up`. A part of Pillow that loads later would make good photos look damaged, and a test compares the results.
 - It cannot write to files, start programs, or look into other processes and stop them. The last one uses Landlock, a part of Linux. On a system without Landlock, the server still hides its own memory and settings from it.
-- It can use 4 GB of memory. The largest photos that the app takes need less: 8 bytes for each pixel, and 15 for WebP, so 3 GB for 200 megapixels. Beyond the limit, the reason is "too large".
+- With Docker Compose, it can use 4 GB of memory. The largest photos that the app takes need less: 8 bytes for each pixel, and 15 for WebP, so 3 GB for 200 megapixels. Beyond the limit, the reason is "too large".
 - It lets others go first, and on Linux it is the first to be stopped when memory runs out.
 
 **The server** stops the process after 2 minutes, or when the person leaves. It checks the answer like any other input. A process that crashes, hangs or answers nonsense counts as a failed photo, and is logged without details.
 
 **Speed.** Starting a process takes about 0.1 seconds, longer than opening most photos. So while photos keep coming, two spare processes are started in advance, and end 30 seconds after the last photo. They have seen no photo, and each opens only one. Using a process again would be faster still, but then a harmful photo could change what happens to the photos after it.
 
-**Memory.** One upload is checked, one photo converted and one example looked at at a time. The three do not wait for each other, so uploading many photos does not hold up the viewer. Very large photos in all three at once can need more memory than a Pi has. Linux then stops one of these processes and not the website.
+**Memory.** One upload is checked, one photo converted and one example looked at at a time. The three do not wait for each other, so uploading many photos does not hold up the viewer. Very large photos in all three at once can need more memory than a Pi has. With Docker Compose, Linux then stops one of these processes and not the website. On k3s they share what there is, see "On k3s".
 
 Measured in the sandbox on a MacBook with 4 processor cores, with generated photos:
 
@@ -652,7 +658,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - Logins use a session cookie that scripts cannot read. It lasts 30 days, or 7 through iam, and the database holds only a hash of it. The password is hashed with Argon2.
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
 - **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login, except for the searches of visitors. It stops reading JSON after 1 MB, also when no length was announced. The routes that take photos and results have their own limit. The guard in `login.py` still decides about every route.
-- **Names of the website.** Only requests for `127.0.0.1` and `localhost` are answered. Otherwise another website could give its own name the address of this computer (DNS rebinding), and the browser would take both for the same website. `FACE_ALLOWED_HOSTS` adds names, with commas between them. Version 2 needs it, and its health checks have to send an allowed name as `Host`.
+- **Names of the website.** Only requests for `127.0.0.1` and `localhost` are answered. Otherwise another website could give its own name the address of this computer (DNS rebinding), and the browser would take both for the same website. `FACE_ALLOWED_HOSTS` adds names, with commas between them. The name in `FACE_ADDRESS` is allowed too.
 - **Headers.** Every answer has a content security policy that allows only the app itself, and pictures as `data:` addresses for the preview of a photo from outside. No other website can show the app in a frame, and no address is passed on to other websites. The browser never keeps JSON. A route that sets one of these headers itself keeps its own.
 - **Numbers from outside** use `Id` in `ids.py`, which refuses what the database cannot hold. `test_hostile_input.py` tries such numbers in all addresses.
 - Version 1 listens only on `127.0.0.1` on the Mac.
@@ -696,11 +702,43 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - `phone.spec.ts` runs with the screen, touches and browser name of an Android phone in Chromium and of an iPhone in WebKit, and the other journeys run only as on computers. `layout.ts` measures every box on phones of four widths, upright and sideways: nothing may stick out, be covered, or be too small to read or to touch. In WebKit, Playwright cannot swipe or use two fingers, so `fingers.ts` sends the page the events of such touches. How the real Safari shares touches with the page has to be tried on an iPhone.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
 
+- `make check-k3s` starts k3s in Docker and runs the real `deploy.sh` against it, with a stand-in for `ssh`. A disk that it connects and disconnects takes the place of the NAS, and `fake_iam.py` the place of iam. It tries out what `docs/ARCHITECTURE.md` says under "On k3s". Not covered: real NFS, cert-manager itself, and the Linux of the Pi.
 - `make check-backup` makes a library in one copy of the app, backs it up and restores it into an empty one, with the same commands that people use. It chooses the copy with `use`, which asks Docker Compose for the names of everything it would touch, and stops unless all of them belong to the test. `test_backup.py` covers damaged files, failures halfway and backups from every older version.
+
+## On k3s
+
+Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustomize puts together. `docs/PI.md` explains how to set it up.
+
+**Parts.** The server and the scanner are separate pods, because they may reach different things. Each starts with `face-update-database`, and an advisory lock (7303) lets the second one wait and find nothing to do. There is one of each, and the old one stops before the new one starts, so an old version never works with a changed database.
+
+**The NAS** (`D6`)
+
+- The Pi connects the two folders with NFS as `/mnt/face/photos/nas` and `/mnt/face/uploads/nas`. The pods get the folders around them, with `HostToContainer`, so they see it when the NAS comes or goes. A volume of the kind `nfs` would keep a pod from starting while the NAS is off.
+- `readOnly` of such a volume counts for the folder itself, but not for what is connected in it. So the photos are read-only because the Pi connects them with `ro`, and because the NAS allows nothing else. `deploy.sh` refuses to go on without `ro`.
+- systemd connects a folder when somebody looks into it. After 5 quick failures it would give up for good, so the files in `pi/` turn that off with `StartLimitIntervalSec=0`.
+- A NAS that has just gone can keep the scanner waiting for minutes. k3s starts it again only after 15 to 18 minutes without a sign of life.
+
+**Rights.** The namespace enforces the level `restricted`: no root, no way to more rights, and only the usual calls to Linux. All files are read-only except the volumes and `/tmp`, and there is no key to k3s in any pod.
+
+**Who reaches whom.** Everything is refused, except:
+
+| From | To |
+|---|---|
+| Traefik | the server |
+| the server and the scanner | the database |
+| the server | iam, and the name server of k3s to find it |
+
+- Pods get the address of the database from k3s as a number (`DATABASE_SERVICE_HOST`). So the scanner needs no name server. Through one, someone who controls the scanner could send out data, hidden in the names it asks for.
+- When iam runs in the same k3s, the server reaches it through Traefik. Then it also reaches the other websites behind that Traefik.
+- k3s says nothing when it cannot apply the rules, for example because the Linux of the Pi lacks a part. Even when it can, they count only up to a second after a pod has started. So the scanner has a step before it, `cut-off`, that waits until k3s itself can no longer be reached. Without the rules, the scanner never starts.
+
+**Memory.** Kubernetes stops a whole container that runs out of memory (`memory.oom.group`), not only the process that took too much. So on k3s, the processes that open photos have to stay below the limit by themselves. `confined.py` reads the limit of the container, keeps 256 MiB for the server, and gives 40% of the rest to a photo to search with, and 30% each to an upload and to a photo in the viewer. These three are the most that happens at once. With the limit in `base/server.yaml`, that is enough for the 48 megapixels of an iPhone in each: measured, they need 645 of 698 MB, and 429 of 523 MB. The scanner opens photos itself and keeps 128 MiB free. A photo that needs more fails, and the container goes on. In Docker Compose, each process has 4 GB as before.
+
+**Versions.** The image is copied to the Pi over ssh, and k3s never downloads it. Its name holds the commit and a number that depends on its content, so newer base images also start a new version. Postgres gets there the same way.
 
 ## Version 2 is already in view
 
-Nothing in version 1 may block these:
+Nothing in version 1 may block what version 2 relies on:
 
 - All settings come from environment variables.
 - Containers keep no data of their own.

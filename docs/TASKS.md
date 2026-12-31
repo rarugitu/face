@@ -150,7 +150,11 @@ Only outlined for now. Split these into proper tasks, using what version 1 taugh
 
 This work is on the branch `v2-work`, and its list there shows how far it is. It does not go to `main` until the owner says so.
 
-- [ ] **T30 k3s setup:** `R5`, HTTPS, network policy, memory and processor limits
+- [x] **T30 k3s setup:** `R5`, HTTPS, network policy, memory and processor limits. `docs/PI.md` explains it, and `make check-k3s` tries it out on a k3s in Docker. Still needs the owner's hardware:
+  - the first `make deploy` to the real Pi, with their addresses, certificates and iam
+  - the NAS over real NFS, also turned off, and off while the Pi starts
+  - whether the Linux of the Pi has Landlock, and all that k3s needs for the network rules. `make deploy` says so.
+  - speed and memory on the Pi, with large photos
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
 - [ ] **T32 Moving a library to the Pi:** `R6`
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule

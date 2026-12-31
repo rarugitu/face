@@ -1,0 +1,19 @@
+# What belongs to one home. Copy this folder to "mine", which Git ignores, and change it there.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: face
+resources:
+  - ../base
+  # The way to iam, for logging in. Keep one of the two, or none without iam.
+  - iam-in-this-cluster.yaml
+  # - iam-elsewhere.yaml
+configMapGenerator:
+  - name: settings
+    behavior: merge
+    envs: [settings.env]
+patches:
+  # Who signs the certificate: a ClusterIssuer, or an Issuer in the namespace "face".
+  - target: { kind: Certificate, name: website }
+    patch: |
+      - { op: replace, path: /spec/issuerRef/kind, value: ClusterIssuer }
+      - { op: replace, path: /spec/issuerRef/name, value: letsencrypt }

@@ -15,6 +15,7 @@ from PIL import ExifTags, Image
 
 from face import photos
 from face.confined import (
+    PART_FOR_PHOTO,
     leave_no_trace,
     leave_others_alone,
     let_others_go_first,
@@ -63,7 +64,7 @@ def main() -> None:
     let_others_go_first()
     leave_no_trace()
     leave_others_alone()
-    limit_memory()
+    limit_memory(PART_FOR_PHOTO)
     converted = b""
     try:
         photos.warm_up()

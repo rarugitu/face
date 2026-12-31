@@ -1,0 +1,15 @@
+# Puts the name from FACE_ADDRESS wherever the website needs it, so that it is written only once.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+replacements:
+  - source:
+      kind: ConfigMap
+      name: settings
+      fieldPath: data.FACE_ADDRESS
+      options: { delimiter: "/", index: 2 } # the name in https://name
+    targets:
+      - select: { kind: Certificate, name: website }
+        fieldPaths: [spec.dnsNames.0]
+      - select: { kind: IngressRoute }
+        fieldPaths: [spec.routes.0.match]
+        options: { delimiter: "`", index: 1 }

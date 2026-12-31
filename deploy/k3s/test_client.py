@@ -1,0 +1,188 @@
+"""Uses Face the way a browser does, for test.sh: python test_client.py <step>
+
+Runs in a container next to k3s, which knows face.example.com and iam.example.com as k3s.
+"""
+
+import http.cookiejar
+import io
+import json
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from PIL import ExifTags, Image
+
+FACE = "https://face.example.com"
+PASSWORD = "a long password for tests"  # noqa: S105
+FIXTURES = Path("/fixtures")
+
+
+class KeepRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args: object, **_more: object) -> None:
+        return None
+
+
+class Browser:
+    def __init__(self) -> None:
+        trust = ssl.create_default_context(cafile="/certificate/tls.crt")
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=trust),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            KeepRedirects,
+        )
+
+    def ask(self, address: str, body: object = None, method: str | None = None) -> tuple[int, Any]:
+        """The status, and JSON as an object, the target of a redirect, or bytes."""
+        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+        request = urllib.request.Request(  # noqa: S310
+            urllib.parse.urljoin(FACE, address), data, method=method
+        )
+        if data is not None and not isinstance(body, bytes):
+            request.add_header("Content-Type", "application/json")
+        try:
+            answer = self.opener.open(request, timeout=150)
+        except urllib.error.HTTPError as error:
+            answer = error
+        with answer:
+            content = answer.read()
+            if location := answer.headers.get("Location"):
+                return answer.status, location
+            if answer.headers.get_content_type() == "application/json":
+                return answer.status, json.loads(content)
+            return answer.status, content
+
+    def get(self, address: str) -> Any:
+        status, content = self.ask(address)
+        assert status == 200, f"{address} answers {status}: {content!r:.200}"
+        return content
+
+
+def until(what: str, done: Callable[[], object], seconds: float = 240) -> None:
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, f"waited too long until {what}"
+        time.sleep(0.5)
+
+
+def owner() -> Browser:
+    browser = Browser()
+    status, _ = browser.ask("/api/login", {"name": "Owner", "password": PASSWORD})
+    assert status == 200, f"the owner cannot log in: {status}"
+    return browser
+
+
+def uploaded(browser: Browser) -> dict[str, dict[str, Any]]:
+    return {upload["name"]: upload for upload in browser.get("/api/uploads")["uploads"]}
+
+
+def picture(megapixels: int, mode: str = "L") -> bytes:
+    """As phones save it: lying on its side, with a note about that."""
+    width = int((megapixels * 1_000_000 * 3 / 4) ** 0.5)
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6
+    file = io.BytesIO()
+    Image.new(mode, (width, width * 4 // 3)).save(file, "JPEG", quality=50, exif=exif.tobytes())
+    return file.getvalue()
+
+
+def start() -> None:
+    """Setup, both ways to log in, a photo from the NAS and one that is uploaded."""
+    browser = Browser()
+    status, there = browser.ask("http://face.example.com/people")
+    assert (status, there) == (308, f"{FACE}/people") or (status, there) == (301, f"{FACE}/people")
+    assert b'id="root"' in browser.get("/")
+    assert browser.get("/api/session")["needs_setup"]
+    status, _ = browser.ask("/api/setup", {"name": "Owner", "password": PASSWORD})
+    assert status in {200, 201}, f"setup answers {status}"
+    browser = owner()
+
+    status, _ = browser.ask(
+        "/api/uploads?name=astronaut.jpg", (FIXTURES / "astronaut.jpg").read_bytes()
+    )
+    assert status == 201, f"an upload answers {status}"
+    until("the photos are scanned", lambda: browser.get("/api/scan")["photos"] == 2)
+    until("the upload is done", lambda: uploaded(browser)["astronaut.jpg"]["state"] == "done")
+    assert browser.get("/api/scan")["faces"] >= 1
+
+    # Eve goes to iam and comes back. The server asks iam who she is.
+    eve = Browser()
+    status, there = eve.ask("/api/login/iam")
+    assert status in {302, 303, 307} and there.startswith("https://iam.example.com/authorize?"), (
+        f"the way to iam: {status} {there!r:.200}"
+    )
+    _, back = eve.ask(there)
+    assert back.startswith(f"{FACE}/api/login/iam/back?")
+    eve.ask(back)
+    account = eve.get("/api/session")["account"]
+    assert account and account["name"] == "eve", f"eve is not logged in: {account}"
+
+
+def look(nas_is_on: bool) -> None:
+    """D6: only the originals need the NAS."""
+    browser = owner()
+    photos = [photo["id"] for photo in browser.get("/api/photos")["photos"]]
+    assert len(photos) >= 2, "photos are gone"
+    expected = None if nas_is_on else "folder_off"
+    for photo in photos:
+        assert browser.get(f"/api/photos/{photo}/preview").startswith(b"\xff\xd8")
+        address = f"/api/photos/{photo}/original"
+        until(
+            f"the NAS is {'on' if nas_is_on else 'off'} for {address}",
+            lambda address=address: browser.get(f"{address}/state")["problem"] == expected,
+            30,
+        )
+        assert (browser.ask(address)[0] == 200) == nas_is_on
+    browser.get("/api/search")
+    status, _ = browser.ask("/api/uploads?name=small.jpg", picture(1))
+    assert status in ({200, 201} if nas_is_on else {503}), f"an upload answers {status}"
+
+
+def memory() -> None:
+    """Three processes open large photos at once. None of them may take the server down."""
+    browser = owner()
+    large, too_large = picture(48, "RGB"), picture(190)
+    asked = [
+        ("/api/uploads?name=large.jpg", large, 201),
+        ("/api/search/example", large, 200),
+        ("/api/uploads?name=too-large.jpg", too_large, 413),
+        ("/api/search/example", too_large, 413),
+    ]
+    with ThreadPoolExecutor(len(asked)) as pool:
+        answers = list(pool.map(lambda one: browser.ask(one[0], one[1]), asked))
+    for (address, _, expected), (status, content) in zip(asked, answers, strict=True):
+        assert status == expected, f"{address} answers {status}: {content!r:.200}"
+
+
+def scanned() -> None:
+    """The photo from the NAS that is too large for the scanner is skipped, and nothing else is."""
+    browser = owner()
+    # As with the button. Otherwise the scanner leaves the NAS alone for a few minutes.
+    assert browser.ask("/api/folder/check", {})[0] == 202
+    until("the folder is checked", lambda: not browser.get("/api/folder")["checking"])
+    until("all is scanned", lambda: browser.get("/api/scan")["waiting"] == 0, 300)
+    skipped = browser.get("/api/folder")["skipped"]
+    assert [file["path"] for file in skipped] == ["too-large.jpg"], f"skipped: {skipped}"
+    assert uploaded(browser)["large.jpg"]["state"] == "done"
+
+
+STEPS: dict[str, Callable[[], None]] = {
+    "start": start,
+    "nas-is-off": lambda: look(nas_is_on=False),
+    "nas-is-on": lambda: look(nas_is_on=True),
+    "memory": memory,
+    "scanned": scanned,
+    "make-too-large": lambda: sys.stdout.buffer.write(picture(190)) and None,
+}
+
+if __name__ == "__main__":
+    try:
+        STEPS[sys.argv[1]]()
+    except AssertionError as problem:
+        raise SystemExit(f"{problem or 'something is not as expected'}") from None

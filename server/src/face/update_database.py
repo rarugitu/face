@@ -6,13 +6,31 @@ There is no way back to an older version, except restoring a backup.
 
 import argparse
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine
+from sqlalchemy import Connection, Engine, func, select
 
 from face import database, places
 from face.settings import Settings
+
+UPDATE_LOCK = 7_303  # any fixed number that nothing else uses
+
+
+@contextmanager
+def one_at_a_time(engine: Engine) -> Generator[None]:
+    """On Kubernetes, the server and the scanner both do this before they start. The second one
+    waits here, and then finds nothing to do. A crash releases the lock too."""
+    with engine.connect() as connection:
+        connection.execute(select(func.pg_advisory_lock(UPDATE_LOCK)))
+        connection.commit()  # so that no transaction stays open meanwhile
+        try:
+            yield
+        finally:
+            connection.execute(select(func.pg_advisory_unlock(UPDATE_LOCK)))
+            connection.commit()
 
 
 def alembic_config() -> Config:
@@ -52,8 +70,9 @@ def main() -> None:
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     engine = database.connect(Settings())  # pyright: ignore[reportCallIssue]  # from environment
-    update(engine)
-    if arguments.draft:
-        draft(engine, *arguments.draft)
-    else:
-        places.load(engine)
+    with one_at_a_time(engine):
+        update(engine)
+        if arguments.draft:
+            draft(engine, *arguments.draft)
+        else:
+            places.load(engine)

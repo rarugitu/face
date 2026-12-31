@@ -542,6 +542,33 @@ def test_the_worker_protects_itself_before_it_reads(tmp_path: Path):
     assert (result.stderr, result.stdout) == (b"protected\n", b"")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Docker runs Linux")
+@pytest.mark.parametrize("format", ["JPEG", "WEBP"])
+def test_a_photo_that_needs_too_much_memory_is_too_large(format: str):
+    """Not counting what the libraries for the face models reserve and never use."""
+    small, large = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (600, 500), "blue").save(small, format)
+    Image.new("RGB", (9000, 8000), "blue").save(large, format)
+    code = (
+        "from face import confined, example_worker\n"
+        "confined.MOST_MEMORY = 400 * 1024**2\n"
+        "example_worker.main()\n"
+    )
+    answers = [
+        json.loads(
+            subprocess.run(
+                [sys.executable, "-c", code, str(MODELS)],
+                input=photo.getvalue(),
+                capture_output=True,
+                check=True,
+            ).stdout
+        )
+        for photo in (small, large)
+    ]
+    assert answers[0]["faces"] == []
+    assert answers[1] == {"problem": SkipReason.TOO_LARGE}
+
+
 def test_without_models_it_says_so(engine: Engine):
     client = TestClient(create_app(settings_for(engine.url.render_as_string(hide_password=False))))
     client.post("/api/setup", json={"name": "Owner", "password": "a long password"})

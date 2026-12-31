@@ -14,11 +14,13 @@ from typing import Any
 
 from face import photos, recognition
 from face.confined import (
+    PART_FOR_EXAMPLE,
     leave_no_trace,
     leave_others_alone,
     let_others_go_first,
     limit_memory,
     open_nothing_more,
+    used_much_memory,
 )
 from face.photos import SkippedPhoto, SkipReason
 
@@ -39,17 +41,20 @@ def main() -> None:
     let_others_go_first()
     leave_no_trace()
     leave_others_alone()
-    limit_memory()
     try:
         # While the photo is still on its way.
         recognizer = recognition.load(Path(sys.argv[1]))
         photos.warm_up()
+        limit_memory(PART_FOR_EXAMPLE)
         open_nothing_more()
         answer = look_at(sys.stdin.buffer.read(), recognizer)
     except SkippedPhoto as skipped:
-        answer = {"problem": skipped.reason}
+        too_large = skipped.reason is SkipReason.DAMAGED and used_much_memory()
+        answer = {"problem": SkipReason.TOO_LARGE if too_large else skipped.reason}
+    except MemoryError:
+        answer = {"problem": SkipReason.TOO_LARGE}
     except Exception:  # without the text of the error, which could say something about the photo
-        answer = {"problem": SkipReason.FAILED}
+        answer = {"problem": SkipReason.TOO_LARGE if used_much_memory() else SkipReason.FAILED}
     sys.stdout.write(json.dumps(answer))
 
 

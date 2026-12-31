@@ -36,7 +36,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from face import folder, photos, places, recognition
+from face import confined, folder, photos, places, recognition
 from face.database import limit_waiting, wait_for_other_changes
 from face.library import delete_needless_previews
 from face.photos import SkippedPhoto, SkipReason
@@ -386,6 +386,7 @@ class PhotoScanner(WaitingList):
                     return False
             try:
                 self.recognizer = self.aside.do(lambda: recognition.load(self.models))
+                confined.limit_scanner()
             except Stopping, Stuck:
                 raise
             except Exception as error:
