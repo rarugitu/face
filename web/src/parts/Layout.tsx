@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { type Account, countQuestions, logOut, RequestFailed } from "../api";
 import { text } from "../text/en";
+import { BackupWarning } from "./BackupWarning";
 import { ChangePassword } from "./ChangePassword";
 import { useMessage, useUndone } from "./useMessage";
 
@@ -75,6 +76,7 @@ export function Layout(props: {
           {isOwner && (
             <>
               <NavLink to="/folder">{text.folder}</NavLink>
+              <NavLink to="/storage">{text.storage}</NavLink>
               <NavLink to="/accounts">{text.accounts}</NavLink>
             </>
           )}
@@ -101,6 +103,9 @@ export function Layout(props: {
         )}
       </header>
       <main id="content" tabIndex={-1}>
+        {isOwner && pathname !== "/storage" && (
+          <BackupWarning pathname={pathname} />
+        )}
         <Outlet context={setOpenQuestions} />
       </main>
       <footer>

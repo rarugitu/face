@@ -368,6 +368,35 @@ export async function removePhotos(ids: number[]): Promise<number> {
   return ((await response.json()) as { removed: number }).removed;
 }
 
+/** The nightly backups on the NAS, which not every installation has. */
+export interface BackupState {
+  nightly: boolean;
+  /** Why the owner should look after them. Empty when all is well. */
+  warning: "failed" | "old" | "never" | null;
+  problem: "folder" | "no space" | "damaged" | "failed" | null;
+  good_at: string | null;
+  good_size: number | null;
+}
+
+export async function getBackup(): Promise<BackupState> {
+  const response = await request("/api/backup");
+  return (await response.json()) as BackupState;
+}
+
+/** In bytes. */
+export interface Space {
+  folder: number;
+  uploads: number;
+  /** Empty until the scanner has counted them. */
+  previews: number | null;
+  database: number;
+}
+
+export async function getSpace(): Promise<Space> {
+  const response = await request("/api/space");
+  return (await response.json()) as Space;
+}
+
 export async function getUploads(): Promise<Uploads> {
   const response = await request("/api/uploads");
   return (await response.json()) as Uploads;

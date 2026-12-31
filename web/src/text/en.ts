@@ -525,6 +525,43 @@ export const text = {
     known: "This photo was uploaded before, so it is in your library already.",
   },
 
+  storage: "Storage",
+  nightlyBackup: "Nightly backup",
+  noNightlyBackup:
+    "There are no nightly backups on this installation. The README says how to make a backup yourself.",
+  backupExplanation:
+    "Every night, Face saves its database on your NAS: names, answers, faces and accounts. Your photos are not in it.",
+  backupWarnings: {
+    failed: "The last nightly backup failed.",
+    old: "There was no nightly backup for more than a day.",
+    never: "There is no nightly backup yet.",
+  },
+  backupProblems: {
+    folder:
+      "The folder for backups cannot be used. Check that the NAS is turned on and connected.",
+    "no space": "There is not enough free space.",
+    damaged:
+      "What arrived on the NAS was damaged. Check the disks of the NAS and its network cable.",
+    failed: "The log of the backup says more.",
+  },
+  lastBackup: (time: string) => `Last good backup: ${time}.`,
+  noGoodBackup: "There is no good backup yet.",
+  backupSize: (size: string) => `Its size is ${size}.`,
+  aboutBackup: "More about the backup",
+  spaceUsed: "Space used",
+  spaceOf: {
+    folder: "Photos in the folder",
+    uploads: "Uploads",
+    previews: "Previews",
+    database: "Database",
+  },
+  spaceNotCounted: "Not counted yet",
+  size: (bytes: number) => {
+    if (bytes >= 999_500_000) return `${(bytes / 1e9).toFixed(1)} GB`;
+    if (bytes >= 1_000_000) return `${String(Math.round(bytes / 1e6))} MB`;
+    return bytes ? "Less than 1 MB" : "Nothing";
+  },
+
   folder: "Photo folder",
   folderNotConnected:
     "No photo folder is connected. Set FACE_PHOTO_FOLDER in the file deploy/.env to the full path of a folder, then start the app again.",
