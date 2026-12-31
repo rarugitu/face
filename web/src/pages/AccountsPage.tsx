@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import {
   getAccounts,
   letVisitorsLook,
@@ -122,6 +123,10 @@ export function AccountsPage(props: {
           <p>{text.visitorsExplanation}</p>
           <p>{text.visitorsWarning}</p>
         </div>
+      </section>
+      <section>
+        <h2>{text.helpScan}</h2>
+        <Link to="/help-scan">{text.toHelpScan}</Link>
       </section>
       {removing && (
         <Dialog title={text.removeAccountTitle(removing.name)} onClose={close}>

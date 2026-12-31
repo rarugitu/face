@@ -37,6 +37,12 @@ function readProblem(): string | undefined {
   return text.iamProblems[problem] ?? text.iamProblems.failed;
 }
 
+/** The page that someone wanted to open, if the server can lead back there. It knows only this one. */
+const iamLink = () =>
+  window.location.pathname === "/help-scan"
+    ? "/api/login/iam?to=help-scan"
+    : "/api/login/iam";
+
 /** The links are plain ones, because the server answers the first, and the second starts anew. */
 export function LoginPage(props: {
   session: SessionState;
@@ -59,7 +65,7 @@ export function LoginPage(props: {
         {iam ? (
           <>
             <p>
-              <a className="button main" href="/api/login/iam">
+              <a className="button main" href={iamLink()}>
                 {text.loginWithIam}
               </a>
             </p>

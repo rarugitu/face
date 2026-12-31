@@ -4,6 +4,7 @@ import { type Account, getSession, type SessionState } from "./api";
 import { AccountsPage } from "./pages/AccountsPage";
 import { ExamplePage } from "./pages/ExamplePage";
 import { FolderPage } from "./pages/FolderPage";
+import { HelpScanPage } from "./pages/HelpScanPage";
 import { LocationPage } from "./pages/LocationPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -84,6 +85,7 @@ export function App() {
               path="login"
               element={account ? <Navigate to="/" replace /> : login}
             />
+            {!account && <Route path="help-scan" element={login} />}
             <Route element={layout}>
               {/* One page for both, so that the list and uploads go on behind an open photo. */}
               <Route element={<PhotosPage onLoggedOut={logOut} />}>
@@ -141,6 +143,16 @@ export function App() {
                     />
                   ) : (
                     <OnlyOwnerPage title={text.accounts} />
+                  )
+                }
+              />
+              <Route
+                path="help-scan"
+                element={
+                  isOwner ? (
+                    <HelpScanPage iam={session.iam} onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.helpScan} />
                   )
                 }
               />

@@ -324,6 +324,32 @@ export async function removeAccount(id: number): Promise<void> {
   await request(`/api/accounts/${String(id)}`, { method: "DELETE" });
 }
 
+/** A command on another computer that may help with scanning. */
+export interface Helper {
+  id: number;
+  started_at: string;
+  expires_at: string;
+}
+
+export interface HelperList {
+  helpers: Helper[];
+  /** Whether this login came from the login service. A password is not enough to allow one. */
+  may_allow: boolean;
+}
+
+export async function getHelpers(): Promise<HelperList> {
+  const response = await request("/api/helpers");
+  return (await response.json()) as HelperList;
+}
+
+export async function allowHelper(code: string): Promise<void> {
+  await post("/api/helpers", { code });
+}
+
+export async function endHelper(id: number): Promise<void> {
+  await request(`/api/helpers/${String(id)}`, { method: "DELETE" });
+}
+
 export async function getFolder(): Promise<FolderState> {
   const response = await request("/api/folder");
   return (await response.json()) as FolderState;
