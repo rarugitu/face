@@ -1,12 +1,14 @@
 /**
  * For developers: makes the two files of the world map in src/map/ from Natural Earth, which is in
  * the public domain. They are in the repo, so building the app needs nothing from here. To renew
- * them, download the package world-atlas and pass its folder:
+ * them, download the package world-atlas, and the lakes, which are not in it. Then pass both folders:
  *
  *     npm pack world-atlas@2.0.2 && tar -xzf world-atlas-2.0.2.tgz
- *     node tools/prepare-map.ts package
+ *     lakes=https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson
+ *     curl --create-dirs --output-dir lakes --remote-name-all $lakes/ne_{50,10}m_lakes.geojson
+ *     node tools/prepare-map.ts package lakes
  *
- * Then change the version in src/map/LICENCE.txt.
+ * Then change the versions in src/map/LICENCE.txt.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +33,15 @@ interface Atlas {
     countries: { geometries: Country[] };
     land: { geometries: Country[] };
   };
+}
+
+/** GeoJSON. The first ring of each polygon is the shore, and the others are islands. */
+interface Lakes {
+  features: {
+    geometry:
+      | { type: "Polygon"; coordinates: Point[][] }
+      | { type: "MultiPolygon"; coordinates: Point[][][] };
+  }[];
 }
 
 /** The steps of the numbers in the file: the whole world is this wide and high. */
@@ -179,6 +190,29 @@ function placeName(rings: Point[][]): { x: number; y: number; room: number } {
   return best;
 }
 
+/** Like the land, but each ring stands for itself. */
+function prepareLakes({ features }: Lakes, steps: number) {
+  return features
+    .flatMap(({ geometry }) =>
+      geometry.type === "Polygon"
+        ? geometry.coordinates
+        : geometry.coordinates.flat(),
+    )
+    .map((ring) => ring.map(([x, y]) => project([x, y])))
+    .map((ring) => pack(simplifyRing(ring, TOLERANCE / steps), steps))
+    .filter((points) => points.length >= 6)
+    .sort((a, b) => b.length - a.length);
+}
+
+/** Its two ends are the same point, so there is no line between them. It is cut in two halves. */
+function simplifyRing(ring: Point[], tolerance: number): Point[] {
+  const middle = Math.floor(ring.length / 2);
+  return [
+    ...simplify(ring.slice(0, middle + 1), tolerance).slice(0, -1),
+    ...simplify(ring.slice(middle), tolerance).slice(0, -1),
+  ];
+}
+
 function prepare(atlas: Atlas, steps: number, withNames: boolean) {
   const { scale, translate } = atlas.transform;
   const arcs = atlas.arcs.map((arc) => {
@@ -248,18 +282,25 @@ function prepare(atlas: Atlas, steps: number, withNames: boolean) {
   return { steps, land, borders, names };
 }
 
-const folder = process.argv[2];
-if (!folder) throw new Error("Pass the folder of the package world-atlas");
-for (const [name, file] of [
-  ["far", "countries-50m.json"],
-  ["near", "countries-10m.json"],
+const [, , folder, lakesFolder] = process.argv;
+if (!folder || !lakesFolder)
+  throw new Error("Pass the folders of the package world-atlas and the lakes");
+const read = (...path: [string, string]) =>
+  JSON.parse(readFileSync(join(...path), "utf8")) as unknown;
+for (const [name, detail] of [
+  ["far", "50m"],
+  ["near", "10m"],
 ] as const) {
-  const atlas = JSON.parse(readFileSync(join(folder, file), "utf8")) as Atlas;
+  const atlas = read(folder, `countries-${detail}.json`) as Atlas;
+  const lakes = read(lakesFolder, `ne_${detail}_lakes.geojson`) as Lakes;
   // The names would be the same in both.
-  const map = prepare(atlas, STEPS[name], name === "far");
+  const map = {
+    ...prepare(atlas, STEPS[name], name === "far"),
+    lakes: prepareLakes(lakes, STEPS[name]),
+  };
   const packed = gzipSync(JSON.stringify(map), { level: 9 });
   writeFileSync(new URL(`../src/map/${name}.bin`, import.meta.url), packed);
-  const points = [...map.land, ...map.borders].flat().length / 2;
+  const points = [...map.land, ...map.lakes, ...map.borders].flat().length / 2;
   console.log(
     `${name}: ${String(points)} points, ${String(packed.length)} bytes`,
   );

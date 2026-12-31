@@ -68,7 +68,7 @@ const boxAround = ({ x, y }: Point, width: number, height: number): Box => ({
 });
 
 /**
- * Draws the land, borders and names. The photos are on top of it as buttons. Names make room for
+ * Draws the land, lakes, borders and names. The photos are on top of it as buttons. Names make room for
  * them and for each other, and the more important ones come first.
  */
 export function drawMap(
@@ -87,6 +87,11 @@ export function drawMap(
   context.beginPath();
   for (const land of outlines.land) trace(context, land, view, size, true);
   context.fillStyle = colours.land;
+  context.fill("evenodd");
+
+  context.beginPath();
+  for (const lake of outlines.lakes) trace(context, lake, view, size, true);
+  context.fillStyle = colours.sea;
   context.fill("evenodd");
 
   context.beginPath();

@@ -181,9 +181,9 @@ With 20,000 photos, each answer took 10 to 60 milliseconds, and up to 0.3 second
 
 **Land, borders and names**
 
-- `far.bin` and `near.bin` hold the outlines from Natural Earth, which are in the public domain. The second one is five times as exact, and only loaded after zooming in. They are packed JSON, 133 and 689 KB. `web/tools/prepare-map.ts` makes them from the npm package `world-atlas` and explains how to renew them. They are in the repo, like the list of towns.
+- `far.bin` and `near.bin` hold the outlines from Natural Earth, which are in the public domain. The second one is five times as exact, and only loaded after zooming in. They are packed JSON, 158 and 882 KB. `web/tools/prepare-map.ts` makes them from the npm package `world-atlas` and the lakes, and explains how to renew them. They are in the repo, like the list of towns.
 - **Which borders.** The map shows the same countries as the place names from GeoNames. Natural Earth also draws who controls an area, for example a border between Crimea and the rest of Ukraine, or through Cyprus. The script leaves those out, because GeoNames lists the towns there under Ukraine and Cyprus.
-- There are no lakes, because the package has none. The Caspian Sea is there.
+- The lakes come from Natural Earth itself, because the package has none. They are drawn on top of the land, together with their islands.
 - The browser knows the names of the countries. Those of towns come from `places`, the largest first. `TOWN_SIZES` says from which zoom on a town is named.
 - The land is drawn on a canvas, which is only a picture for screen readers. `map.css` holds its colours. The circles are buttons on top of it.
 - `licences.ts` adds the licence to `licences.txt`.

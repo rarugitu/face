@@ -143,7 +143,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | F4 | Filter by the date the photo was taken. Photos without one are listed under "No date", not guessed from the file date. | 1 | Must |
 | F5 | Filter by country and town. Photos without coordinates are listed under "No location". | 1 | Must |
 | F6 | Use people, date and place filters together. | 1 | Must |
-| F7 | Show the photos on a simple map of the world, on a page of its own. Photos near each other share a circle, which splits up when zooming in and opens its photos. A list of countries and towns leads to the same photos. The map has coastlines, borders and names, but no streets, and is part of the app. | 2 | Should |
+| F7 | Show the photos on a simple map of the world, on a page of its own. Photos near each other share a circle, which splits up when zooming in and opens its photos. A list of countries and towns leads to the same photos. The map has coastlines, lakes, borders and names, but no streets, and is part of the app. | 2 | Should |
 
 ### Viewing
 
@@ -247,7 +247,7 @@ These are starting points for the design, not final choices, except for Python, 
 | Running the models | ONNX Runtime, or OpenCV | OpenCV has built-in support for YuNet and SFace. AuraFace needs ONNX Runtime. |
 | Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. The ready-made package also contains the GPL encoder x265, so we build it without that. |
 | Place names | GeoNames city list | CC BY 4.0, so the app must credit GeoNames. |
-| Coastlines and borders | Natural Earth | Public domain. The app credits it anyway. |
+| Coastlines, lakes and borders | Natural Earth | Public domain. The app credits it anyway. |
 
 **Choosing the face model.** The same model must be used on the Mac and the Pi, because faces from different models cannot be compared. The Pi therefore decides.
 

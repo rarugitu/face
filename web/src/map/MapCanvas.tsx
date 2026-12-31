@@ -48,7 +48,7 @@ export function MapCanvas(props: {
       if (element.width !== width) element.width = width;
       if (element.height !== height) element.height = height;
       context.setTransform(sharp, 0, 0, sharp, 0, 0);
-      const none = { land: [], borders: [], names: [] };
+      const none = { land: [], lakes: [], borders: [], names: [] };
       drawMap(
         ...([context, view, size, outlines ?? none, names, part] as const),
         ...([colours, countryName] as const),

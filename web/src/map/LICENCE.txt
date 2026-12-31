@@ -1,6 +1,7 @@
 far.bin and near.bin are made from Natural Earth, https://www.naturalearthdata.com/
 Its maps are in the public domain. They come from version 2.0.2 of the npm package
-world-atlas, https://github.com/topojson/world-atlas, which has this licence:
+world-atlas, https://github.com/topojson/world-atlas, which has the licence below. The
+lakes are not in it. They come from version 5.1.2 of Natural Earth itself.
 
 Copyright 2013-2019 Michael Bostock
 

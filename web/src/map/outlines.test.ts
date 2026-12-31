@@ -38,11 +38,14 @@ function crosses(line: Outline, x: number, y: number) {
 }
 
 /** Edges can go on past the date line, so the place is looked for on each side. */
-const isLand = ({ land }: Outlines, x: number, y: number) =>
+const isIn = (lines: Outline[], x: number, y: number) =>
   [-1, 0, 1].some(
     (turn) =>
-      land.reduce((sum, line) => sum + crosses(line, x + turn, y), 0) % 2 === 1,
+      lines.reduce((sum, line) => sum + crosses(line, x + turn, y), 0) % 2 ===
+      1,
   );
+const isLand = ({ land, lakes }: Outlines, x: number, y: number) =>
+  isIn(land, x, y) && !isIn(lakes, x, y);
 
 test.each(["far", "near"])("land and sea are where they belong: %s", (name) => {
   const map = maps[name] as Outlines;
@@ -57,6 +60,7 @@ test.each(["far", "near"])("land and sea are where they belong: %s", (name) => {
     [67, -179.5],
     [-80, 0], // Antarctica
     [-75, 100],
+    [45.7, -82.2], // Manitoulin, an island in a lake
   ] as const)
     expect(on(latitude, longitude), String(latitude)).toBe(true);
   for (const [latitude, longitude] of [
@@ -64,6 +68,9 @@ test.each(["far", "near"])("land and sea are where they belong: %s", (name) => {
     [55.6, 18.5], // the Baltic Sea
     [42, 51], // the Caspian Sea
     [0, 179.99],
+    [61, 31.5], // Lake Ladoga
+    [-1, 33], // Lake Victoria
+    [46.45, 6.55], // Lake Geneva
     [-60, -150],
   ] as const)
     expect(on(latitude, longitude), String(latitude)).toBe(false);

@@ -394,7 +394,7 @@ export const text = {
   countriesAndTowns: "Countries and towns",
   townsIn: (country: string, towns: number) =>
     `Towns in ${country} (${numberOf(towns)})`,
-  outlinesFrom: "Coastlines and borders:",
+  outlinesFrom: "Coastlines, lakes and borders:",
   naturalEarth: "Natural Earth",
 
   findSimilar: "Find similar faces",

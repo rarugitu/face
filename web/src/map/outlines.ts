@@ -21,6 +21,8 @@ export interface CountryName {
 
 export interface Outlines {
   land: Outline[];
+  /** With their islands. */
+  lakes: Outline[];
   borders: Outline[];
   names: CountryName[];
 }
@@ -29,6 +31,7 @@ export interface Outlines {
 export interface Packed {
   steps: number;
   land: number[][];
+  lakes: number[][];
   borders: number[][];
   names: [code: string, x: number, y: number, room: number][];
 }
@@ -53,10 +56,17 @@ function unpackLine(packed: number[], steps: number): Outline {
   return outline;
 }
 
-export function unpack({ steps, land, borders, names }: Packed): Outlines {
+export function unpack({
+  steps,
+  land,
+  lakes,
+  borders,
+  names,
+}: Packed): Outlines {
   const line = (packed: number[]) => unpackLine(packed, steps);
   return {
     land: land.map(line),
+    lakes: lakes.map(line),
     borders: borders.map(line),
     names: names.map(([code, x, y, room]) => ({ code, x, y, room })),
   };
