@@ -1,5 +1,6 @@
 import {
   cleanup,
+  createEvent,
   fireEvent,
   render,
   screen,
@@ -68,18 +69,20 @@ function open(options: Partial<Parameters<typeof PhotoViewer>[0]> = {}) {
       );
     }),
   );
-  return render(
-    <PhotoViewer
-      id={5}
-      previous={4}
-      next={6}
-      onMove={onMove}
-      onClose={onClose}
-      onLoggedOut={onLoggedOut}
-      {...options}
-    />,
-  );
+  return render(viewer(options));
 }
+
+const viewer = (options: Partial<Parameters<typeof PhotoViewer>[0]> = {}) => (
+  <PhotoViewer
+    id={5}
+    previous={4}
+    next={6}
+    onMove={onMove}
+    onClose={onClose}
+    onLoggedOut={onLoggedOut}
+    {...options}
+  />
+);
 
 const picture = () =>
   screen.findByRole("img", {
@@ -89,6 +92,12 @@ const press = (key: string, options = {}) =>
   fireEvent.keyDown(document.body, { key, ...options });
 const fullImage = () =>
   document.querySelector<HTMLImageElement>('img[src$="/full"]');
+/** Those of the open photo, and not of the ones beside it. */
+const outlinesShown = () => [
+  ...document.querySelectorAll<HTMLElement>(
+    ".slide:not([aria-hidden]) .outline",
+  ),
+];
 const fullButton = () => screen.getByRole("button", { name: text.fullSize });
 
 test("shows when, where and in which files the photo is", async () => {
@@ -118,7 +127,7 @@ test("says what is not known", async () => {
 test("outlines and names the faces, until that is turned off", async () => {
   open();
   await picture();
-  const outlines = [...document.querySelectorAll<HTMLElement>(".outline")];
+  const outlines = outlinesShown();
   expect(outlines.map((outline) => outline.textContent)).toEqual([
     "1",
     "Anna <b>",
@@ -310,52 +319,224 @@ async function openOnPhone(
 ) {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const strip = { left: 0, width: 300 }; // moved to the left by a glide
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      const left = this.className === "strip" ? strip.left : 0;
+      return new DOMRect(left, 0, strip.width, 400);
+    },
+  );
+  // Without gliding, unless a test turns it on.
+  const phone = { isCalm: true };
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: phone.isCalm || !query.includes("reduced-motion"),
+  }));
   vi.stubGlobal("devicePixelRatio", 2);
-  open(options);
+  const { rerender } = open(options);
   const image = await picture();
   const area = image.closest<HTMLElement>(".stage");
   const box = image.closest<HTMLElement>(".picture");
-  if (!area || !box) throw new Error("The photo is not in its area");
+  const moving = image.closest<HTMLElement>(".strip");
+  if (!area || !box || !moving) throw new Error("The photo is not in its area");
   const finger =
     (type: "Down" | "Move" | "Up" | "Cancel") =>
-    (pointerId: number, [clientX, clientY]: Place) =>
-      fireEvent[`pointer${type}`](image, {
+    (pointerId: number, [clientX, clientY]: Place, time = 0) => {
+      const event = createEvent[`pointer${type}`](image, {
         ...{ pointerType: "touch", pointerId, clientX, clientY },
       });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      fireEvent(image, event);
+    };
   const [down, move] = [finger("Down"), finger("Move")];
   const [up, cancel] = [finger("Up"), finger("Cancel")];
   // React adds the listeners a moment after the photo appears. No finger is that quick.
   await vi.waitFor(() => {
     down(9, [200, 200]);
-    move(9, [190, 200]);
-    expect(box.style.translate).toBe("-10px");
+    move(9, [210, 200]); // now it is clear that it goes sideways
+    move(9, [220, 200]);
+    expect(moving.style.transform).toBe("translateX(10px)");
   });
-  cancel(9, [190, 200]);
-  return { area, box, down, move, up, cancel };
+  cancel(9, [220, 200]);
+  return {
+    ...{ area, box, down, move, up, cancel, phone, strip, moving },
+    show: (next: typeof options) => {
+      rerender(viewer({ ...options, ...next }));
+    },
+  };
 }
 
+const slide = (id: number) => {
+  const image = document.querySelector<HTMLImageElement>(
+    `.slide img[src="/api/photos/${String(id)}/preview"]`,
+  );
+  return { image, element: image?.closest<HTMLElement>(".slide") };
+};
+
 test("a finger swipes to other photos", async () => {
-  const { box, down, move, up, cancel } = await openOnPhone();
+  const { moving, down, move, up } = await openOnPhone();
   screen.getByText(text.viewerFingers);
   down(1, [250, 200]);
-  move(1, [150, 205]);
-  expect(box.style.translate).toBe("-100px"); // follows the finger
-  up(1, [150, 205]);
+  move(1, [240, 200]);
+  move(1, [140, 205], 1000);
+  expect(moving.style.transform).toBe("translateX(-100px)"); // follows the finger
+  expect(onMove).not.toHaveBeenCalled();
+  up(1, [140, 205], 2000);
   expect(onMove).toHaveBeenLastCalledWith(6);
-  expect(box.style.translate).toBe("");
-  down(2, [100, 200]);
-  up(2, [200, 200]);
+
+  onMove.mockClear();
+  cleanup();
+  const again = await openOnPhone();
+  again.down(2, [100, 200]);
+  again.move(2, [110, 200], 10);
+  again.up(2, [130, 200], 40); // short but fast
   expect(onMove).toHaveBeenLastCalledWith(4);
 
   onMove.mockClear();
-  down(3, [10, 200]); // the browser goes back with this one
-  up(3, [200, 200]);
-  down(4, [250, 200]);
-  move(4, [240, 200]);
-  cancel(4, [100, 200]); // the browser scrolls with this one
+  cleanup();
+  const last = await openOnPhone();
+  last.down(3, [10, 200]); // the browser goes back with this one
+  last.move(3, [100, 200]);
+  last.up(3, [200, 200]);
+  last.down(4, [250, 200]);
+  last.move(4, [240, 200]);
+  last.move(4, [140, 200]);
+  last.cancel(4, [100, 200]); // the browser scrolls with this one
+  last.down(5, [150, 100]);
+  last.move(5, [140, 200]);
+  last.move(5, [20, 200]);
+  last.up(5, [20, 200]); // started downwards
+  last.down(6, [250, 200]);
+  last.move(6, [240, 200]);
+  last.move(6, [190, 200], 1000);
+  last.up(6, [190, 200], 2000); // short and slow
   expect(onMove).not.toHaveBeenCalled();
-  expect(box.style.translate).toBe("");
+  expect(last.moving.style.transform).toBe("");
+});
+
+test("the photos beside the open one are ready, but only for the eyes", async () => {
+  const { show } = await openOnPhone();
+  await vi.waitFor(() => {
+    expect([4, 6].map((id) => slide(id).image?.alt)).toEqual(["", ""]);
+  });
+  expect(document.querySelectorAll(".slide")).toHaveLength(3);
+  for (const id of [4, 6])
+    expect(slide(id).element).toHaveAttribute("aria-hidden", "true");
+  expect(screen.getAllByRole("img")).toEqual([slide(5).image]);
+
+  // The same element is the open photo then, so there is nothing to load or to wait for.
+  const { image } = slide(6);
+  show({ id: 6, previous: 5, next: null });
+  expect(screen.getByRole("img")).toBe(image);
+  expect(slide(6).image).toBe(image);
+  expect(outlinesShown()).toHaveLength(2);
+  expect(document.querySelectorAll(".slide")).toHaveLength(2);
+});
+
+test("a photo without another beside it resists and goes back", async () => {
+  const { moving, down, move, up } = await openOnPhone({ next: null });
+  down(1, [250, 200]);
+  move(1, [240, 200]);
+  move(1, [40, 200], 10);
+  const [, moved] = /\((.+)px\)/.exec(moving.style.transform) ?? [];
+  expect(Number(moved)).toBeLessThan(-20);
+  expect(Number(moved)).toBeGreaterThan(-100);
+  up(1, [40, 200], 20);
+  expect(moving.style.transform).toBe("");
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+test("a swipe waits until it is known what comes next", async () => {
+  const { down, move, up, show } = await openOnPhone({ next: undefined });
+  down(1, [250, 200]);
+  move(1, [240, 200]);
+  up(1, [140, 200], 50);
+  expect(onMove).not.toHaveBeenCalled();
+  show({ next: 6 });
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(6);
+});
+
+test("the photo before is known, also when the page does not say it yet", async () => {
+  const { down, move, up, show } = await openOnPhone();
+  down(1, [250, 200]);
+  move(1, [240, 200]);
+  up(1, [140, 200], 50);
+  show({ id: 6, previous: undefined, next: undefined });
+  expect(slide(5).element?.style.getPropertyValue("--side")).toBe("-1");
+  press("ArrowLeft");
+  expect(onMove).toHaveBeenLastCalledWith(5);
+});
+
+test("the photos glide, and a quick finger does not have to wait for that", async () => {
+  const { phone, strip, moving, down, move, up, show } = await openOnPhone();
+  phone.isCalm = false;
+  const glides: {
+    way: (string | undefined)[];
+    cancel: () => void;
+    onfinish: (() => void) | null;
+  }[] = [];
+  const animate = (frames: { transform: string }[]) => {
+    const glide = {
+      way: frames.map(({ transform }) => /-?[\d.]+/.exec(transform)?.[0]),
+      ...{ cancel: vi.fn(), onfinish: null, ready: Promise.resolve() },
+    };
+    glides.push(glide);
+    return glide;
+  };
+  Object.assign(moving, { animate });
+
+  down(1, [250, 200]);
+  move(1, [240, 200]);
+  move(1, [140, 200], 20);
+  up(1, [140, 200], 30);
+  // To the next photo, and 16 more for the space between them.
+  expect(glides.at(-1)?.way).toEqual(["-100", "-316"]);
+  await vi.waitFor(() => {
+    expect(onMove).toHaveBeenLastCalledWith(6);
+  });
+  show({ id: 6, previous: 5, next: 7 });
+  // All photos have new places, and the strip makes up for it. So nothing jumps.
+  expect(moving.style.getPropertyValue("--at")).toBe("1");
+  expect(glides).toHaveLength(1);
+  expect(glides[0]?.cancel).not.toHaveBeenCalled();
+
+  // Halfway, another finger stops it and goes on.
+  strip.left = -200;
+  down(2, [250, 200], 100);
+  expect(glides[0]?.cancel).toHaveBeenCalledOnce();
+  expect(moving.style.getPropertyValue("--at")).toBe("");
+  expect(moving.style.transform).toBe("translateX(116px)");
+  move(2, [240, 200], 110);
+  move(2, [200, 200], 130);
+  expect(moving.style.transform).toBe("translateX(76px)");
+  up(2, [200, 200], 135);
+  expect(glides.at(-1)?.way).toEqual(["76", "-316"]);
+  await vi.waitFor(() => {
+    expect(onMove).toHaveBeenLastCalledWith(7);
+  });
+
+  // This time, the glide ends before the page shows the photo.
+  glides.at(-1)?.onfinish?.();
+  expect(moving.style.transform).toBe("translateX(-316px)");
+  show({ id: 7, previous: 6, next: null });
+  expect(moving.style.transform).toBe("");
+  expect(glides).toHaveLength(2);
+});
+
+test("a swipe before the page shows the last one is not lost", async () => {
+  const { down, move, up, show } = await openOnPhone();
+  const flick = (finger: number) => {
+    down(finger, [250, 200]);
+    move(finger, [240, 200]);
+    up(finger, [140, 200], 50);
+  };
+  for (const finger of [1, 2, 3]) flick(finger);
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(6);
+  show({ id: 6, previous: 5, next: 7 });
+  expect(onMove).toHaveBeenLastCalledWith(7);
+  show({ id: 7, previous: 6, next: undefined });
+  expect(onMove).toHaveBeenCalledTimes(2);
+  show({ id: 7, previous: 6, next: 8 });
+  expect(onMove).toHaveBeenLastCalledWith(8);
 });
 
 test("two fingers zoom in and out, and one moves the photo", async () => {
