@@ -138,14 +138,17 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
   - Build: "Someone else" on the Questions page, for known and new people. Undo after moving, confirming or taking away faces. Naming a face on the page with similar faces, together with similar ones.
   - Done when: each works with only the keyboard, and undoing brings back exactly what was there before.
 
-- [ ] **T23 Version 1 trial** (**Owner**)
+- [x] **T23 Version 1 trial** (**Owner**)
   - Needs: all tasks above except T03
   - Build: run the version 1 list in section 10 of the PRD with 1,000 real photos, in Chrome, Edge and Safari.
   - Done when: every item passes and the owner accepts version 1.
+  - The owner accepted version 1 on 2026-12-31, after a trial with about 200 photos. The trial with 1,000 photos had not been reported by then. The owner did not try it offline, but `make check-app` proves that part.
 
 ## Version 2
 
-Only outlined for now. Split these into proper tasks after T23, using what version 1 taught us.
+Only outlined for now. Split these into proper tasks, using what version 1 taught us.
+
+This work is on the branch `v2-work`, and its list there shows how far it is. It does not go to `main` until the owner says so.
 
 - [ ] **T30 k3s setup:** `R5`, HTTPS, network policy, memory and processor limits
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
