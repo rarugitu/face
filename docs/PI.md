@@ -100,7 +100,7 @@ Git ignores the folder `mine`, so your addresses stay with you. Keep a copy of i
 
 There is no password to fill in. The first `make deploy` makes one for the database and keeps it in k3s.
 
-**Other things in your k3s** stay as they are. Face uses only its own namespace `face`, and three names that count for the whole k3s: the StorageClass `face-ssd` and the volumes `face-photos` and `face-uploads`. If something else has one of these names, `make deploy` stops before it changes anything. Face also has its own Postgres, and does not touch another one.
+**Other things in your k3s** stay as they are. Face uses only its own namespace `face`, and four names that count for the whole k3s: the StorageClass `face-ssd` and the volumes `face-photos`, `face-uploads` and `face-backups`. If something else has one of these names, `make deploy` stops before it changes anything. Face also has its own Postgres, and does not touch another one.
 
 ## 5. Start it
 

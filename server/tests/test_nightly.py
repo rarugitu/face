@@ -337,6 +337,8 @@ def test_uploads_from_after_the_backup_are_not_lost(home: Home):
     assert home.client.delete(f"/api/uploads/{first['id']}").status_code == 204
     upload(home.client, picture("green"), "zażółć 1.jpg")
     assert path.read_bytes() == picture("green")
+    later = path.stat().st_mtime + 60  # as after a real night, and not in the same second
+    os.utime(path, (later, later))
     odd = home.storage.uploads / "notes.jpg"
     odd.write_bytes(b"not one of ours")
 
