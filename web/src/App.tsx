@@ -5,6 +5,7 @@ import { AccountsPage } from "./pages/AccountsPage";
 import { ChoosePasswordPage } from "./pages/ChoosePasswordPage";
 import { ExamplePage } from "./pages/ExamplePage";
 import { FolderPage } from "./pages/FolderPage";
+import { LocationPage } from "./pages/LocationPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OnlyOwnerPage } from "./pages/OnlyOwnerPage";
@@ -80,6 +81,13 @@ export function App() {
               <Route path="photos/:photoId" element={null} />
             </Route>
             <Route path="search" element={<SearchPage onLoggedOut={logOut} />}>
+              <Route index element={null} />
+              <Route path="photos/:photoId" element={null} />
+            </Route>
+            <Route
+              path="location"
+              element={<LocationPage onLoggedOut={logOut} />}
+            >
               <Route index element={null} />
               <Route path="photos/:photoId" element={null} />
             </Route>

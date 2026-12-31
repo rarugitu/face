@@ -146,6 +146,57 @@ export interface SearchChoices {
   countries: CountryChoice[];
 }
 
+/** A part of the map, as fractions of its size. Across the date line, `right` is more than 1. */
+export interface Area {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Photos that were taken near each other. */
+export interface Circle {
+  /** Together with the zoom, these find its photos. */
+  column: number;
+  row: number;
+  x: number;
+  y: number;
+  photos: number;
+  /** The first in the list of its photos. */
+  photo_id: number;
+  /** The nearest one. Empty when none is near, such as at sea. */
+  town: string | null;
+}
+
+export interface MapPart {
+  /** The largest first. */
+  circles: Circle[];
+  /** The names to show on the map, the largest towns first. */
+  towns: { id: number; name: string; x: number; y: number }[];
+}
+
+export interface CirclePage extends ResultPage {
+  town: string | null;
+}
+
+/** Everything with photos on the map. Those with the most photos come first. */
+export interface MapPlaces {
+  /** With a location. */
+  photos: number;
+  /** Holds all of them. */
+  area: Area | null;
+  without_location: number;
+  /** On the map, but in no country. */
+  without_town: number;
+  without_town_area: Area | null;
+  countries: {
+    code: string;
+    photos: number;
+    area: Area;
+    towns: { id: number; name: string; photos: number; area: Area }[];
+  }[];
+}
+
 export type AnswerKind = "yes" | "no" | "not sure";
 
 /** Is this face that person? */
@@ -396,6 +447,30 @@ export async function lookAtExample(
 export async function getSearchChoices(): Promise<SearchChoices> {
   const response = await request("/api/search/choices");
   return (await response.json()) as SearchChoices;
+}
+
+/** What the map shows there. The zoom is a whole number. */
+export async function getMapPart(zoom: number, area: Area): Promise<MapPart> {
+  const { left, top, right, bottom } = area;
+  const query = new URLSearchParams(
+    Object.entries({ zoom, left, top, right, bottom }).map(([name, value]) => [
+      name,
+      String(value),
+    ]),
+  );
+  const response = await request(`/api/map?${query.toString()}`);
+  return (await response.json()) as MapPart;
+}
+
+export async function getMapPlaces(): Promise<MapPlaces> {
+  const response = await request("/api/map/places");
+  return (await response.json()) as MapPlaces;
+}
+
+/** `query` says which circle, and which page of its photos. */
+export async function findCirclePhotos(query: string): Promise<CirclePage> {
+  const response = await request(`/api/map/photos?${query}`);
+  return (await response.json()) as CirclePage;
 }
 
 /** Says whether the photo is new. False means that it was uploaded before. */

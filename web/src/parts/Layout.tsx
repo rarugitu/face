@@ -57,6 +57,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
           <NavLink to="/">{text.photos}</NavLink>
           <NavLink to="/people">{text.people}</NavLink>
           <NavLink to="/search">{text.search}</NavLink>
+          <NavLink to="/location">{text.location}</NavLink>
           <NavLink to="/questions">{text.questionsLink(openQuestions)}</NavLink>
           {props.account.role === "owner" && (
             <>

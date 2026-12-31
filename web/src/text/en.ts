@@ -365,6 +365,38 @@ export const text = {
     `Face does not understand this part of the web address: ${listOf(parts)}.`,
   searchWithoutPart: "Search without that part",
 
+  location: "Location",
+  map: "Map of your photos",
+  mapKeys:
+    "Drag to move the map, and use the wheel to zoom. With the keyboard, choose the map, then use the arrow keys, + and −.",
+  mapFingers:
+    "Move the map with one finger, and zoom with two. Touch a circle to see its photos.",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  showAllOnMap: "Show all photos",
+  skipMap: "Skip the map",
+  numberOnMap: (photos: number) => numberOf(photos),
+  photosHere: (photos: number) => `${photosOf(photos)} on this part of the map`,
+  photosNear: (photos: number, town: string | null) =>
+    town
+      ? `${photosOf(photos)} near ${town}`
+      : `${photosOf(photos)}, no town nearby`,
+  photosIn: (photos: number, place: string) =>
+    place ? `${photosOf(photos)} in ${place}` : photosOf(photos),
+  placeIsEmpty: "There are no photos here any more.",
+  noPhotosOnMap:
+    "None of your photos say where they were taken, so the map is empty. Many phones save the place with a photo, if they are allowed to.",
+  notOnMap: (photos: number) =>
+    photos === 1
+      ? "1 photo has no location, so it is not on the map."
+      : `${numberOf(photos)} photos have no location, so they are not on the map.`,
+  showNotOnMap: "Show photos with no location",
+  countriesAndTowns: "Countries and towns",
+  townsIn: (country: string, towns: number) =>
+    `Towns in ${country} (${numberOf(towns)})`,
+  outlinesFrom: "Coastlines and borders:",
+  naturalEarth: "Natural Earth",
+
   findSimilar: "Find similar faces",
   similarFaces: "Similar faces",
   exampleFace: "The face you are searching with",

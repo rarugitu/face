@@ -24,4 +24,18 @@ if ("HTMLDialogElement" in globalThis) {
 
 // The test environment has no screen. This is a computer with a mouse.
 if ("window" in globalThis)
-  Object.assign(window, { matchMedia: () => ({ matches: false }) });
+  Object.assign(window, {
+    matchMedia: () => ({
+      ...{ matches: false },
+      ...{ addEventListener: () => undefined },
+      ...{ removeEventListener: () => undefined },
+    }),
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  });
+
+// It draws nothing either.
+if ("HTMLCanvasElement" in globalThis)
+  HTMLCanvasElement.prototype.getContext = () => null;
