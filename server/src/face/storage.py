@@ -91,6 +91,14 @@ class Storage:
         name = content_hash.hex()
         return self.previews / name[:2] / f"{name}.jpg"
 
+    def stills(self, content_hash: bytes) -> Path:
+        """The folder with the best picture of each moment in a movie."""
+        return self.preview(content_hash).with_suffix("")
+
+    def still(self, content_hash: bytes, at_ms: int) -> Path:
+        """A JPEG like a preview, of the moment `faces.seen_at_ms`. Faces share it."""
+        return self.stills(content_hash) / f"{at_ms}.jpg"
+
     def delete_upload(
         self, path: str, content_hash: bytes, size: int | None, modified_ns: int | None
     ) -> None:
