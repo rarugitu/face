@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
-import { en as text } from "../src/text/en";
+import { en } from "../src/text/en";
 
 const astronaut = new URL(
   "../../server/tests/fixtures/astronaut.jpg",
@@ -79,6 +79,7 @@ export async function addPictures(
   page: Page,
   pictures: Picture[],
   groups: number[],
+  text: Pick<typeof en, "addPhotos" | "uploaded"> = en,
 ) {
   const files = [];
   for (const [index, picture] of pictures.entries())

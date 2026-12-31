@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 const PHONES = [
   { width: 320, height: 568 },
   { width: 360, height: 640 },
+  { width: 375, height: 667 },
   { width: 390, height: 844 },
   { width: 430, height: 932 },
 ];

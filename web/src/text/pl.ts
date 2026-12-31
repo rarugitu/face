@@ -97,7 +97,7 @@ export const pl = {
   setupButton: "Utwórz konto",
   setupAlreadyDone:
     "Konto właściciela już istnieje. Odśwież stronę, żeby się zalogować.",
-  setupRefused: "Ta nazwa lub to hasło się nie nadaje. Spróbuj innych.",
+  setupRefused: "Nie można użyć tej nazwy lub tego hasła. Spróbuj innych.",
 
   loginTitle: "Logowanie",
   loginButton: "Zaloguj się",
@@ -112,7 +112,7 @@ export const pl = {
 
   loginWithIam: "Zaloguj się kluczem dostępu",
   iamExplanation: (iam: string) =>
-    `Otworzy się strona ${iam}. Zaloguj się tam kluczem dostępu (passkey), a potem wrócisz tutaj.`,
+    `Otworzy się strona ${iam}, gdzie zalogujesz się kluczem dostępu (passkey). Potem wrócisz tutaj.`,
   loginWithPassword: "Zaloguj się hasłem",
   passwordExplanation: "Hasło ma tylko pierwsze konto.",
   lookWithoutLogin: "Oglądaj zdjęcia bez logowania",
@@ -128,7 +128,7 @@ export const pl = {
 
   accounts: "Konta rodziny",
   accountsExplanation:
-    "Wszystkie osoby z kontem widzą te same zdjęcia i te same twarze. Rodzina może wyszukiwać i dodawać zdjęcia, nadawać imiona i poprawiać pomyłki. Tylko ty możesz zarządzać kontami i folderem zdjęć oraz usuwać zdjęcia dodane przez innych.",
+    "Każdy, kto ma konto, widzi te same zdjęcia i osoby. Rodzina może wyszukiwać i dodawać zdjęcia, nadawać imiona i poprawiać pomyłki. Tylko ty możesz zarządzać kontami i folderem zdjęć oraz usuwać zdjęcia dodane przez innych.",
   accountList: (count: number) => `Konta (${numberOf(count)})`,
   accountStates: { owner: "Właściciel", family: "Rodzina" },
   addAccount: "Dodaj kogoś z rodziny",
@@ -162,7 +162,7 @@ export const pl = {
   helpScanExplanation:
     "Twój szybszy komputer może przez jakiś czas pomagać Face, na przykład przy pierwszym skanowaniu. Uruchom na nim polecenie „make help-scan”. Pojawi się kod.",
   helpScanWarning:
-    "Ten komputer będzie mógł przez najwyżej 24 godziny pobierać wszystkie oryginalne zdjęcia czekające na skanowanie i odsyłać znalezione na nich twarze. Wpisz tylko kod, który widzisz teraz we własnym oknie poleceń. Jeśli ktoś ci go przysłał, nie wpisuj go.",
+    "Ten komputer będzie mógł przez najwyżej 24 godziny pobierać wszystkie oryginalne zdjęcia czekające na skanowanie i odsyłać informacje o znalezionych na nich twarzach. Wpisz tylko kod, który widzisz teraz we własnym oknie poleceń. Nie wpisuj kodu, który ktoś ci przysłał.",
   helpCode: "Kod z okna poleceń",
   helpAllow: "Pozwól temu komputerowi pomagać",
   helpAllowed:
@@ -195,14 +195,20 @@ export const pl = {
   },
   noHistory: "Nie ma jeszcze żadnych odpowiedzi o tej twarzy.",
   whatWasSaid: (who: Who, yes: string[], no: string[], notSure: string[]) => {
+    const neither = no.join(" ani ");
     let said = `Nie wiem, czy to ${eitherOf(notSure)}`;
     if (yes.length > 0)
-      said = `To ${listOf(yes)}${no.length > 0 ? `, a nie ${eitherOf(no)}` : ""}`;
-    else if (no.length > 0) said = `To nie ${no.join(" ani ")}`;
+      said = `To ${listOf(yes)}${no.length > 0 ? `, a nie ${neither}` : ""}`;
+    else if (no.length > 0) said = `To nie ${neither}`;
     return `${nameOf(who)}: „${said}”`;
   },
   someoneWithoutName: "ktoś bez imienia",
-  undoneBy: (who: Who, time: string) => `Cofnięto: ${nameOf(who)}, ${time}`,
+  undoneBy: ({ by, by_you }: Who, time: string) => {
+    if (by_you) return `Cofnięte przez ciebie, ${time}`;
+    return by
+      ? `Cofnięte przez: ${by}, ${time}`
+      : `Cofnięte przez osobę z usuniętym kontem, ${time}`;
+  },
   newerCounts: "Liczy się nowsza odpowiedź.",
   undoWhat: (what: string) => `Cofnij: ${what}`,
   undoExplanation:
@@ -339,7 +345,7 @@ export const pl = {
   notTheSame: "To inne zdjęcie",
   notTheSameAs: (what: string) => `To inne zdjęcie: ${what}`,
   notTheSameExplanation:
-    "Jeśli któraś kopia to tak naprawdę inne zdjęcie, zaznacz to. Face pokaże wtedy oba i już ich nie połączy.",
+    "Jeśli któraś kopia to tak naprawdę inne zdjęcie, naciśnij „To inne zdjęcie”. Face pokaże wtedy oba i już ich nie połączy.",
   shownBoth: "Face pokazuje teraz oba zdjęcia.",
   differentPictures: "Inne zdjęcia",
   saidDifferent: (who: Who, time: string) =>
@@ -391,7 +397,7 @@ export const pl = {
   personChosen: (name: string) => `Wybrano: ${name}.`,
   withPhotos: (name: string, photos: number) => `${name} (${numberOf(photos)})`,
   nobodyNamed:
-    "Nikt nie ma jeszcze imienia. Gdy nadasz osobom imiona, znajdziesz je tutaj.",
+    "Nikomu nie nadano jeszcze imienia. Gdy to zrobisz, znajdziesz te osoby tutaj.",
   personWithoutName: "Osoba bez imienia",
   personNotListed: "Osoba spoza listy",
   dateTaken: "Data zdjęcia",
@@ -517,7 +523,7 @@ export const pl = {
   },
   thisIs: (name: string) => `To ${name}`,
   someoneElseIs: "A może to ktoś inny?",
-  alsoChosen: (count: number) => `Inne wybrane twarze: ${numberOf(count)}`,
+  alsoChosen: (count: number) => `Inne zaznaczone twarze: ${numberOf(count)}`,
   chooseSimilar:
     "Zaznacz twarze tej samej osoby, a potem powyżej podaj, kto to jest. Wszystkie zapiszą się razem.",
   sameAsExample: "Ta sama osoba",
@@ -691,7 +697,8 @@ export const pl = {
   photoCount: (count: number) => photosOf(count),
   peopleBeforePhotos:
     "Nie ma jeszcze żadnych zdjęć. Gdy je dodasz, Face poszuka na nich osób.",
-  peopleDuringScan: "Face nadal przegląda zdjęcia. Osoby pojawią się tu same.",
+  peopleDuringScan:
+    "Face nadal przegląda zdjęcia. Osoby będą pojawiać się tu automatycznie.",
   noPeople:
     "Nie ma jeszcze kogo pokazać. Osoby pojawią się tutaj, gdy Face znajdzie tę samą twarz na co najmniej dwóch zdjęciach.",
   groups: (count: number) => `Kto to jest? (${numberOf(count)})`,
@@ -704,10 +711,10 @@ export const pl = {
   whoIsGroup: (number: number) => `Grupa ${String(number)}: kto to jest?`,
   facesOfGroup: (number: number) => `Zobacz twarze z grupy ${String(number)}`,
   groupNumber: (number: number) => `Grupa ${String(number)}`,
-  chooseGroup: (number: number) => `Wybierz grupę ${String(number)}`,
-  chooseAll: "Wybierz wszystkie",
+  chooseGroup: (number: number) => `Zaznacz grupę ${String(number)}`,
+  chooseAll: "Zaznacz wszystkie",
   chooseNone: "Odznacz wszystkie",
-  hideChosen: (count: number) => `Ukryj wybrane grupy (${numberOf(count)})`,
+  hideChosen: (count: number) => `Ukryj zaznaczone grupy (${numberOf(count)})`,
   groupGone:
     "Ta grupa się zmieniła. Odśwież listę, żeby zobaczyć, co się z nią stało.",
   saveName: "Zapisz",
@@ -724,7 +731,7 @@ export const pl = {
     "Nie zapisano, bo w międzyczasie coś się tu zmieniło. Sprawdź jeszcze raz.",
   nameRefused: "Tego imienia nie można użyć. Spróbuj innego.",
   groupCannotBeEmpty:
-    "Nie można zabrać z grupy wszystkich twarzy. Ukryj tę grupę albo przenieś twarze do kogoś innego.",
+    "Nie można odłączyć od grupy wszystkich twarzy. Ukryj tę grupę albo przenieś twarze do kogoś innego.",
 
   sameNameTitle: (name: string) => `${name} – czy to ta sama osoba?`,
   sameNameExplanation: (name: string) => `Jest już ktoś o imieniu ${name}.`,
@@ -766,7 +773,7 @@ export const pl = {
   personDeleted: (name: string) =>
     `Usunięto osobę: ${name}. Wszystkie zdjęcia pozostały.`,
   facesHint:
-    "Wybierz twarze, które się nie zgadzają, albo potwierdź te właściwe. Żeby zmienić główne zdjęcie, wybierz jedną twarz.",
+    "Zaznacz twarze, które tu nie pasują, albo potwierdź właściwe. Żeby zmienić główne zdjęcie, zaznacz jedną twarz.",
   noFacesOfPerson: "Do tej osoby nie należy teraz żadna twarz.",
   faceNumber: (number: number) => `Twarz ${String(number)}`,
   photoOfFace: (number: number) => `Zdjęcie z twarzą ${String(number)}`,
@@ -774,8 +781,8 @@ export const pl = {
   allPhotosOf: (name: string) => `Wszystkie zdjęcia: ${name}`,
   allPhotosOfGroup: "Wszystkie zdjęcia tej grupy",
   confirmed: "✓ Potwierdzona",
-  chosenFaces: (count: number) => `Wybrane: ${numberOf(count)}`,
-  chooseAllFaces: "Wybierz wszystkie na tej stronie",
+  chosenFaces: (count: number) => `Zaznaczone: ${numberOf(count)}`,
+  chooseAllFaces: "Zaznacz wszystkie na tej stronie",
   confirmFaces: "Potwierdź",
   mainPicture: "Główne zdjęcie",
   isMainPicture: "★ Główne zdjęcie",
@@ -785,16 +792,16 @@ export const pl = {
   mainPictureChanged:
     "To jest teraz główne zdjęcie. Twarz została potwierdzona.",
   pickAutomatically: "Wybierz automatycznie",
-  mainPicturePicked: "Główne zdjęcie znów wybiera się automatycznie.",
+  mainPicturePicked: "Główne zdjęcie znów jest wybierane automatycznie.",
   moveFaces: "Przenieś do innej osoby",
   takeFacesAway: (name: string) => `To nie ${name}`,
-  takeOutOfGroup: "Zabierz z tej grupy",
-  moveTitle: "Czyje są wybrane twarze?",
+  takeOutOfGroup: "Odłącz od tej grupy",
+  moveTitle: "Czyje są zaznaczone twarze?",
   move: "Przenieś",
   facesConfirmed: (count: number) => `Potwierdzone twarze: ${numberOf(count)}.`,
   facesMoved: (count: number, name: string) =>
     `Teraz to ${name}: ${counted(count, ["twarz", "twarze", "twarzy"])}.`,
-  facesTakenAway: (count: number) => `Zabrane twarze: ${numberOf(count)}.`,
+  facesTakenAway: (count: number) => `Odłączone twarze: ${numberOf(count)}.`,
   undone:
     "Cofnięto. Twarz bez imienia może pojawić się znowu dopiero po chwili.",
   cannotUndo:
