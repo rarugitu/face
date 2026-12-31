@@ -126,6 +126,10 @@ export const text = {
   viewerKeys: "Keys: ← and → for other photos, Esc to close.",
   fullSizeKeys:
     "Look around with the arrow keys or by dragging. Esc shows the whole photo again.",
+  viewerFingers:
+    "Swipe for other photos. Move two fingers apart on the photo to look closer.",
+  fullSizeFingers:
+    "Look around with one finger, and zoom with two. The Full size button shows the whole photo again.",
   photoArea: "Photo in full size",
   loadingFullSize: "Loading the full size…",
   photoAndFaces: (photo: string, names: string[], unnamed: number) => {

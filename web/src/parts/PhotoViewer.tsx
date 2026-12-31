@@ -270,6 +270,13 @@ export function PhotoViewer(props: {
           outlines={outlines}
           full={full}
           area={area}
+          canZoom={!unavailable}
+          onFull={(wanted) => {
+            if (wanted !== full) toggleFull();
+          }}
+          onSwipe={(to) => {
+            move(to === "next" ? next : previous);
+          }}
           onFullLoaded={() => {
             setLoadedId(id);
           }}
@@ -307,7 +314,12 @@ export function PhotoViewer(props: {
           {originalProblem === "cannotBeShown" && text.cannotBeShown}
           {unavailable && text.originalProblems[originalProblem]}
         </p>
-        <p className="hint">{full ? text.fullSizeKeys : text.viewerKeys}</p>
+        <p className="hint for-keys">
+          {full ? text.fullSizeKeys : text.viewerKeys}
+        </p>
+        <p className="hint for-fingers">
+          {full ? text.fullSizeFingers : text.viewerFingers}
+        </p>
         {photo && <PhotoFacts photo={photo} faceActions={props.faceActions} />}
       </section>
     </dialog>

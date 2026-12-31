@@ -42,6 +42,7 @@ const onLoggedOut = vi.fn();
 beforeEach(() => {
   details = photo;
   problem = null;
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -189,14 +190,16 @@ test("in full size, the arrow keys look around and Escape goes back", async () =
   expect(screen.queryByText(text.loadingFullSize)).not.toBeInTheDocument();
 
   const area = screen.getByRole("group", { name: text.photoArea });
+  // The middle of the photo, because nothing has a size here.
+  expect([area.scrollLeft, area.scrollTop]).toEqual([1500, 2000]);
   press("ArrowRight");
   press("ArrowDown");
-  expect([area.scrollLeft, area.scrollTop]).toEqual([120, 120]);
+  expect([area.scrollLeft, area.scrollTop]).toEqual([1620, 2120]);
   fireEvent.pointerDown(image, {
     ...{ pointerType: "mouse", button: 0, clientX: 100, clientY: 100 },
   });
   fireEvent.pointerMove(window, { buttons: 1, clientX: 70, clientY: 60 });
-  expect([area.scrollLeft, area.scrollTop]).toEqual([150, 160]);
+  expect([area.scrollLeft, area.scrollTop]).toEqual([1650, 2160]);
   expect(onMove).not.toHaveBeenCalled();
 
   press("Escape");
@@ -265,4 +268,120 @@ test("returns to the login page when the login has ended", async () => {
   await vi.waitFor(() => {
     expect(onLoggedOut).toHaveBeenCalledOnce();
   });
+});
+
+type Place = [x: number, y: number];
+
+/** An area of 300 x 400 around the photo, which is then shown at a tenth of its size. */
+async function openOnPhone(
+  options: Partial<Parameters<typeof PhotoViewer>[0]> = {},
+) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  vi.stubGlobal("devicePixelRatio", 2);
+  open(options);
+  const image = await picture();
+  const area = image.closest<HTMLElement>(".stage");
+  const box = image.closest<HTMLElement>(".picture");
+  if (!area || !box) throw new Error("The photo is not in its area");
+  const finger =
+    (type: "Down" | "Move" | "Up" | "Cancel") =>
+    (pointerId: number, [clientX, clientY]: Place) =>
+      fireEvent[`pointer${type}`](image, {
+        ...{ pointerType: "touch", pointerId, clientX, clientY },
+      });
+  return {
+    area,
+    box,
+    down: finger("Down"),
+    move: finger("Move"),
+    up: finger("Up"),
+    cancel: finger("Cancel"),
+  };
+}
+
+test("a finger swipes to other photos", async () => {
+  const { box, down, move, up, cancel } = await openOnPhone();
+  screen.getByText(text.viewerFingers);
+  down(1, [250, 200]);
+  move(1, [150, 205]);
+  expect(box.style.translate).toBe("-100px"); // follows the finger
+  up(1, [150, 205]);
+  expect(onMove).toHaveBeenLastCalledWith(6);
+  expect(box.style.translate).toBe("");
+  down(2, [100, 200]);
+  up(2, [200, 200]);
+  expect(onMove).toHaveBeenLastCalledWith(4);
+
+  onMove.mockClear();
+  down(3, [10, 200]); // the browser goes back with this one
+  up(3, [200, 200]);
+  down(4, [250, 200]);
+  move(4, [240, 200]);
+  cancel(4, [100, 200]); // the browser scrolls with this one
+  expect(onMove).not.toHaveBeenCalled();
+  expect(box.style.translate).toBe("");
+});
+
+test("two fingers zoom in and out, and one moves the photo", async () => {
+  const { area, box, down, move, up } = await openOnPhone();
+  down(1, [100, 200]);
+  down(2, [200, 200]);
+  move(1, [50, 200]);
+  move(2, [250, 200]);
+  expect(box.style.scale).toBe("2");
+  expect(fullImage()).toBeNull();
+  up(1, [50, 200]);
+  up(2, [250, 200]);
+  expect(fullImage()).not.toBeNull();
+  expect(onMove).not.toHaveBeenCalled();
+  expect(box.style.scale).toBe("");
+  expect(box.style.getPropertyValue("--scale")).toBe("0.2");
+  // The middle of the photo was between the fingers, and still is.
+  expect([area.scrollLeft, area.scrollTop]).toEqual([150, 200]);
+
+  down(3, [150, 200]);
+  move(3, [100, 170]);
+  up(3, [100, 170]);
+  expect([area.scrollLeft, area.scrollTop]).toEqual([200, 230]);
+  expect(onMove).not.toHaveBeenCalled();
+
+  down(4, [50, 200]);
+  down(5, [250, 200]);
+  move(4, [125, 200]);
+  move(5, [175, 200]);
+  up(4, [125, 200]);
+  up(5, [175, 200]);
+  expect(fullImage()).toBeNull();
+});
+
+test("nothing happens when the browser takes over from two fingers", async () => {
+  const { box, down, move, cancel } = await openOnPhone();
+  down(1, [100, 200]);
+  down(2, [200, 200]);
+  move(2, [290, 200]);
+  cancel(1, [100, 200]);
+  cancel(2, [290, 200]);
+  expect(box.style.scale).toBe("");
+  expect(fullImage()).toBeNull();
+});
+
+test("the full size starts smaller on a phone than on a computer", async () => {
+  const { box } = await openOnPhone();
+  fireEvent.click(fullButton());
+  expect(box.style.getPropertyValue("--scale")).toBe("0.5");
+});
+
+test("two fingers do nothing without an original", async () => {
+  problem = "gone";
+  const { box, down, move, up } = await openOnPhone();
+  await screen.findByText(text.originalProblems.gone);
+  down(1, [100, 200]);
+  down(2, [200, 200]);
+  move(2, [290, 200]);
+  up(1, [100, 200]);
+  up(2, [290, 200]);
+  expect(box.style.scale).toBe("");
+  expect(fullImage()).toBeNull();
 });

@@ -1,8 +1,10 @@
-import { type CSSProperties, type RefObject, useEffect } from "react";
+import { type CSSProperties, type RefObject, useEffect, useRef } from "react";
 import { fullSizeAddress, type PhotoDetails, previewAddress } from "../api";
 import { text } from "../text/en";
 import { describeWithFaces } from "./describePhoto";
+import { startScale, type View, wholeScale } from "./gestures";
 import { Outlines } from "./Outlines";
+import { showView, useTouch } from "./useTouch";
 
 function scrollTo(area: HTMLElement, left: number, top: number) {
   area.scrollLeft = left;
@@ -19,22 +21,49 @@ export function PhotoPicture(props: {
   full: boolean;
   /** What scrolls in full size. */
   area: RefObject<HTMLDivElement | null>;
+  /** False when there is no original to show in full size. */
+  canZoom: boolean;
+  onFull: (full: boolean) => void;
+  onSwipe: (to: "previous" | "next") => void;
   onFullLoaded: () => void;
   onFullFailed: () => void;
 }) {
   const { photo, full, area } = props;
+  const { width, height } = photo;
+  const zoomedTo = useRef<View>(undefined); // what two fingers chose for the full size
+
+  useTouch({
+    area,
+    photo,
+    full,
+    canZoom: props.canZoom,
+    onSwipe: props.onSwipe,
+    onZoomIn: (view) => {
+      zoomedTo.current = view;
+      props.onFull(true);
+    },
+    onZoomOut: () => {
+      props.onFull(false);
+    },
+  });
 
   useEffect(() => {
     const element = area.current;
     if (!full || !element) return;
-    // Starts in the middle.
-    scrollTo(
-      element,
-      (element.scrollWidth - element.clientWidth) / 2,
-      (element.scrollHeight - element.clientHeight) / 2,
-    );
+    const size = { width, height };
+    const inside = { width: element.clientWidth, height: element.clientHeight };
+    const forFingers = window.matchMedia("(pointer: coarse)").matches;
+    const inTheMiddle = {
+      scale: forFingers
+        ? startScale(wholeScale(size, inside), window.devicePixelRatio)
+        : 1,
+      onPhoto: { x: width / 2, y: height / 2 },
+      inArea: { x: inside.width / 2, y: inside.height / 2 },
+    };
+    showView(element, zoomedTo.current ?? inTheMiddle, size);
+    zoomedTo.current = undefined;
 
-    // Dragging with a mouse. Fingers and trackpads scroll without help.
+    // Dragging with a mouse. Trackpads scroll without help, and `useTouch` is for fingers.
     const stop = new AbortController();
     const listen = { signal: stop.signal };
     let from: { x: number; y: number } | undefined;
@@ -67,9 +96,9 @@ export function PhotoPicture(props: {
     return () => {
       stop.abort();
     };
-  }, [full, area]);
+  }, [full, area, width, height]);
 
-  const size = { "--width": photo.width, "--height": photo.height };
+  const size = { "--width": width, "--height": height };
   return (
     <div
       ref={area}
