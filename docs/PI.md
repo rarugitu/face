@@ -113,6 +113,19 @@ The first time takes several minutes. At the end it shows the address of Face. *
 
 When something is wrong, the last line says what, and the lines above it show what k3s reported.
 
+## Several computers in one k3s
+
+Everything of Face runs on the computer that you name after `PI=`, because its images, its library and the folders of the NAS are only there. So run `face-nas` on that one, and always name the same one. It has to be one where `sudo k3s kubectl get nodes` works.
+
+If `make deploy` says that the library is on another computer, name that one. If Face has never worked there, so that **no names, faces or accounts are lost,** you can start over with these commands on the Pi. The photos and uploads on the NAS stay as they are:
+
+```sh
+sudo k3s kubectl delete namespace face
+sudo k3s kubectl delete pv --selector app.kubernetes.io/part-of=face
+sudo k3s kubectl get pv | grep face-ssd      # shows the volumes that are left
+sudo k3s kubectl delete pv <name>            # for each of them
+```
+
 ## Update
 
 ```sh

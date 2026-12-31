@@ -830,6 +830,8 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 - systemd connects a folder when somebody looks into it. After 5 quick failures it would give up for good, so `face-nas` turns that off with `StartLimitIntervalSec=0`.
 - A NAS that has just gone keeps the scanner waiting for about half a minute. k3s starts it again only after 15 to 18 minutes without a sign of life.
 
+**Several computers.** `deploy.sh` asks k3s which of its nodes the named Pi is, and ties everything to that one with a `nodeSelector`. Only that one has the images, the folders of the NAS and the volumes of `local-path`. It stops if the library is already on another node.
+
 **Next to other things.** Everything is in the namespace `face`, except the StorageClass `face-ssd` and the volumes `face-photos`, `face-uploads` and `face-backups`. These have the label `app.kubernetes.io/part-of: face`. `deploy.sh` stops if k3s has something with one of these names but without the label. It removes old images only if their names look exactly like those it makes.
 
 **Rights.** The namespace enforces the level `restricted`: no root, no way to more rights, and only the usual calls to Linux. All files are read-only except the volumes and `/tmp`, and there is no key to k3s in any pod.

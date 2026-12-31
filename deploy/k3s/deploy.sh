@@ -58,6 +58,23 @@ for thing in namespace/face storageclass/face-ssd pv/face-photos pv/face-uploads
   esac
 done
 
+# k3s can have several computers. Everything of Face runs on this one, because only here are the
+# images, the folders of the NAS and the library. k3s knows them by names of its own.
+boot=$(on_pi "cat /proc/sys/kernel/random/boot_id") || fail "$pi does not say when it started"
+here=$(on_pi "$k3s kubectl get nodes --output jsonpath='{range .items[*]}{.status.nodeInfo.bootID} {.metadata.name} {.metadata.labels.kubernetes\.io/hostname}{\"\\n\"}{end}'" \
+  | awk -v boot="$boot" '$1 == boot { print $2, $3 }')
+if [ "$(printf '%s\n' "$here" | wc -l)" -gt 1 ]; then # only in a test, on one real computer
+  name=$(on_pi "cat /proc/sys/kernel/hostname")
+  here=$(printf '%s\n' "$here" | awk -v name="$name" '$1 == name')
+fi
+[ -n "$here" ] || fail "k3s does not say which of its computers $pi is"
+node=${here#* }
+# A volume on the SSD of another computer would keep Face from starting here.
+elsewhere=$(on_pi "$k3s kubectl get pv --output jsonpath='{range .items[?(@.spec.storageClassName==\"face-ssd\")]}{.status.phase} {.metadata.name} {.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}{\"\\n\"}{end}'" \
+  | awk -v node="$node" '$1 == "Bound" && $3 != node { print $3; exit }')
+[ -z "$elsewhere" ] \
+  || fail "Face has its library on $elsewhere, and not on $node. Name that computer after PI=, or see \"Several computers\" in docs/PI.md"
+
 nas_help="See \"Connect the NAS\" in docs/PI.md"
 # Every folder in this one is connected for itself. Looking into them connects the NAS, if it is on.
 # One that is off does not stop us.
@@ -148,6 +165,13 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [home]
 components: [address]
+patches:
+$(for kind in StatefulSet Deployment CronJob; do
+  place=/spec/template/spec/nodeSelector
+  [ "$kind" != CronJob ] || place=/spec/jobTemplate/spec/template/spec/nodeSelector
+  echo "  - target: { kind: $kind }"
+  echo "    patch: '[{\"op\": \"add\", \"path\": \"$place\", \"value\": {\"kubernetes.io/hostname\": \"$node\"}}]'"
+done)
 images:
   - { name: face, newName: docker.io/library/face, newTag: $commit-$app_number }
   - { name: face-database, newName: docker.io/library/face-database, newTag: "$database_number" }
