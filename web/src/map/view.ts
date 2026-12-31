@@ -17,6 +17,8 @@ export interface View {
 export const LARGEST_ZOOM = 13;
 /** For a single town. Its surroundings help to see where it is. */
 const CLOSE = 9;
+/** For a single photo. Close enough for the names of all towns around it. */
+const CLOSER = 11;
 const TINY = 1e-9; // what rounding can change
 const MARGIN = 48; // pixels around everything that has to be in sight, so that circles fit
 
@@ -59,6 +61,17 @@ export function zoomView(view: View, by: number, at: Point, size: Size): View {
     },
     size,
   );
+}
+
+/** The map with this spot in the middle, and the square that finds the photos there. */
+export function lookAt({ x, y }: Point) {
+  const many = 8 * 2 ** CLOSER; // the same squares as on the server
+  const numberOf = (fraction: number) =>
+    Math.min(Math.floor(fraction * many), many - 1);
+  return {
+    view: { x, y, zoom: CLOSER },
+    circle: { zoom: CLOSER, column: numberOf(x), row: numberOf(y) },
+  };
 }
 
 const middleOf = ({ left, top, right, bottom }: Area): Point => ({

@@ -189,6 +189,23 @@ def test_pages_of_a_circle(library: Library):
     assert seen == [photos[3], photos[2], photos[1], photos[0], photos[4]]
 
 
+def test_the_spot_of_a_photo_leads_to_its_circle(library: Library):
+    """The page of a photo only knows the spot, see web/src/parts/PhotoFacts.tsx."""
+    photo = library.photo((50.0750, 19.9366))  # north of most others, and in another square
+    for _ in range(3):
+        library.photo(KRAKOW)
+    library.photo(LISBON)
+    spot = library.get(f"/api/photos/{photo}")["spot"]
+    zoom = 11
+    many = 8 * 2**zoom
+    asked = {"column": int(spot["x"] * many), "row": int(spot["y"] * many)}
+    page = library.inside(zoom, asked)
+    [circle] = [one for one in library.circles(zoom) if one["town"] == "Kraków"]
+    assert photo in ids(page)
+    assert (page["column"], page["row"]) == (circle["column"], circle["row"])
+    assert asked["row"] != circle["row"]
+
+
 def test_a_circle_is_found_again_after_the_library_has_changed(library: Library):
     alone = library.photo(KRAKOW)
     [circle] = library.circles(8)

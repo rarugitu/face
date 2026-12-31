@@ -80,6 +80,44 @@ test("photos on the map, with only the keyboard", async ({ page }) => {
   await expect(page).toHaveURL(/\?country=PL$/);
 });
 
+test("from the place of a photo to the map, and back", async ({ page }) => {
+  await page.goto("/");
+  await expect(inGrid(page).first()).toBeVisible();
+  const viewer = page.locator("dialog.viewer");
+  const place = viewer.getByRole("link", { name: /Zakopane/ });
+  // The newest photos come first, and which ones have a place is up to the journey.
+  for (const photo of await inGrid(page).all()) {
+    await photo.click();
+    await expect(viewer.getByText(".jpg").first()).toBeVisible();
+    if (await place.isVisible()) break;
+    await page.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
+  }
+  const address = page.url();
+  await place.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+  await expect(headline(page)).toHaveText(text.photosNear(1, "Zakopane"));
+  await expect(page).toHaveURL(/\/location$/); // it does not say where
+  const zakopane = circle(page, 1, "Zakopane");
+  await expect(zakopane).toHaveAttribute("aria-current", "true");
+  await expect(zakopane).toBeInViewport();
+  const at = await middleOf(zakopane);
+  const middle = await middleOf(map(page));
+  expect(Math.hypot(at.x - middle.x, at.y - middle.y)).toBeLessThan(3);
+  await expect(inGrid(page)).toHaveCount(1);
+
+  // From a photo that is open on top of the map, the map comes back into sight.
+  await inGrid(page).click();
+  await place.click();
+  await expect(viewer).toBeHidden();
+  await expect(zakopane).toBeInViewport();
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(address);
+  await expect(viewer).toBeVisible();
+});
+
 test("moving and zooming with the mouse", async ({ page }) => {
   await page.goto("/location?country=PL");
   const krakow = circle(page, 1, "Kraków");

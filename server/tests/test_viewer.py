@@ -19,6 +19,7 @@ from test_photos import STORED, details, is_upright, save, upright_picture
 from face import originals
 from face.app import create_app
 from face.storage import Storage
+from face.world_map import project
 
 CHROME = {"Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"}
 SAFARI = {"Accept": "image/webp,image/avif,image/jxl,image/heic,image/heic-sequence,*/*;q=0.5"}
@@ -157,12 +158,13 @@ def test_details_of_a_photo(library: Library):
     right, left = library.face(photo, 0.75, anna), library.face(photo, 0.125, group)
     middle = library.face(photo, 0.5)
     position = {"top": 0.25, "bottom": 0.5}
+    x, y = project(*(library.run(f"SELECT {one} FROM photos") for one in ("latitude", "longitude")))
     assert library.get(photo).json() == {
         "id": photo,
         "width": 128,
         "height": 64,
         "taken_at": "2023-07-01T12:30:05",
-        "has_location": True,
+        "spot": {"x": pytest.approx(x), "y": pytest.approx(y)},
         "place": {"town": "Old Town", "city": "Kraków", "country": "PL"},
         "files": [
             {"name": "b.jpg", "folder": "", "missing": False},
@@ -184,9 +186,9 @@ def test_details_of_a_photo(library: Library):
 
 def test_nothing_is_guessed(library: Library):
     answer = library.get(library.photo(JPEG)).json()
-    assert (answer["taken_at"], answer["place"], answer["has_location"]) == (None, None, False)
+    assert (answer["taken_at"], answer["place"], answer["spot"]) == (None, None, None)
     at_sea = library.get(library.photo(b"other", degrees=1)).json()
-    assert (at_sea["place"], at_sea["has_location"]) == (None, True)
+    assert at_sea["place"] is None and at_sea["spot"]
 
 
 def test_neighbours_in_the_list_of_all_photos(library: Library):

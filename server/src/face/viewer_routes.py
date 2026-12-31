@@ -42,6 +42,7 @@ from face.tables import (
     UploadedFile,
     User,
 )
+from face.world_map import project
 
 PhotoId = Annotated[int, Path(ge=1, le=LARGEST_ID)]
 
@@ -106,12 +107,19 @@ class FaceDetails(BaseModel):
     person: FacePersonDetails | None
 
 
+class SpotOnMap(BaseModel):
+    """In fractions of the width and height of the map, see world_map.py."""
+
+    x: float
+    y: float
+
+
 class PhotoDetails(BaseModel):
     id: int
     width: int  # of the upright photo
     height: int
     taken_at: datetime | None  # what the camera's clock showed
-    has_location: bool  # can be true without a place, such as at sea
+    spot: SpotOnMap | None  # can be there without a place, such as at sea
     place: PlaceDetails | None
     files: list[FileDetails]  # all with the same content
     faces: list[FaceDetails]  # from left to right
@@ -190,6 +198,10 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
     if row is None:
         return None
     photo = row.Photo
+    spot = None
+    if photo.latitude is not None and photo.longitude is not None:
+        x, y = project(photo.latitude, photo.longitude)
+        spot = SpotOnMap(x=x, y=y)
     picture = photo.copy_of or photo_id
     others = session.scalars(
         select(Photo)
@@ -210,7 +222,7 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
         width=photo.width,
         height=photo.height,
         taken_at=photo.taken_at,
-        has_location=photo.latitude is not None,
+        spot=spot,
         place=PlaceDetails(town=row.name, city=row.city, country=row.country_code)
         if row.name
         else None,

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Area, Circle, MapPlaces } from "../api";
 import { App } from "../App";
+import { lookAt } from "../map/view";
 import { text } from "../text/en";
 
 const KRAKOW = { x: 0.5554, y: 0.3388 };
@@ -42,6 +43,8 @@ let server: {
   circles: Circle[];
   part: () => Response | undefined;
   photos: (query: URLSearchParams) => Response;
+  /** Of one photo. */
+  details?: object;
   /** Requests for a part of the map, for photos, and for the other addresses. */
   parts: URLSearchParams[];
   asked: string[];
@@ -75,6 +78,8 @@ function reply(address: string): Response {
     server.asked.push(`${pathname}?${searchParams.toString()}`);
     return server.photos(searchParams);
   }
+  if (pathname === "/api/photos/5" && server.details)
+    return Response.json(server.details);
   return new Response(null, { status: 404 });
 }
 
@@ -161,6 +166,39 @@ test("a circle shows its photos below the map", async () => {
     expect(server.asked).toHaveLength(3);
   });
   expect(server.asked[2]).toBe(server.asked[0]);
+});
+
+test("the place of a photo leads to its circle on the map", async () => {
+  // The photo is in another square of the circle than most of its photos.
+  const { view, circle: asked } = lookAt(KRAKOW);
+  server.circles = [circle({ column: asked.column + 1, row: asked.row })];
+  server.photos = () =>
+    photos(2, { town: "Kraków", column: asked.column + 1, row: asked.row });
+  server.details = {
+    ...{ id: 5, width: 4, height: 3, taken_at: null, spot: KRAKOW },
+    ...{ place: { town: "Kraków", city: null, country: "PL" } },
+    ...{ files: [], faces: [], shown: true, copies: [], different: [] },
+  };
+  await open("/location/photos/5");
+  const dialog = await screen.findByRole("dialog");
+  const name = text.near(["Kraków", "Poland"]);
+  fireEvent.click(await within(dialog).findByRole("link", { name }));
+
+  await screen.findByRole("heading", { name: text.photosNear(2, "Kraków") });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.pathname + window.location.search).toBe("/location");
+  const { zoom, column, row } = asked;
+  expect(server.asked).toEqual([
+    `/api/map/photos?zoom=${String(zoom)}&column=${String(column)}&row=${String(row)}`,
+  ]);
+  const krakow = await onMap(120, "Kraków");
+  await vi.waitFor(() => {
+    expect(krakow).toHaveAttribute("aria-current", "true");
+  });
+  expect(lastPart()).toMatchObject({ zoom: String(view.zoom) });
+  expect(placeOf(krakow)).toBe("400px 250px"); // the middle
+  // The top of the page, with the map, and not the photos below it.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });
 
 test("a photo opens in the viewer, and closing it leads back", async () => {

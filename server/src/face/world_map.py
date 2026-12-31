@@ -96,6 +96,9 @@ class CirclePhotos:
     has_more: bool
     total: int
     town: str | None
+    # Of the fullest square, as in the circles of the map. None when no photo is left.
+    column: int | None
+    row: int | None
 
 
 @dataclass(frozen=True)
@@ -265,7 +268,7 @@ def circle_photos(
         None,
     )
     if group is None:
-        return CirclePhotos(photos=[], has_more=False, total=0, town=None)
+        return CirclePhotos(photos=[], has_more=False, total=0, town=None, column=None, row=None)
     there = [(square.column, square.row) for square in group.squares]
     page = (
         select(Photo.id, Photo.taken_at)
@@ -282,6 +285,8 @@ def circle_photos(
         has_more=len(rows) > limit,
         total=sum(square.photos for square in group.squares),
         town=session.scalar(select(Place.name).where(Place.id == place)),
+        column=group.main.column,
+        row=group.main.row,
     )
 
 

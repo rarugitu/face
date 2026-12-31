@@ -50,6 +50,9 @@ class CirclePage(BaseModel):
     next: str | None  # empty on the last page
     total: int  # on all pages together
     town: str | None
+    # Which circle on the map it is. Any square in it finds its photos.
+    column: int | None
+    row: int | None
 
 
 def map_routes(engine: Engine) -> APIRouter:
@@ -82,6 +85,8 @@ def map_routes(engine: Engine) -> APIRouter:
             next=write_position(found.photos[-1]) if found.has_more else None,
             total=found.total,
             town=found.town,
+            column=found.column,
+            row=found.row,
         )
 
     @router.get("/places")

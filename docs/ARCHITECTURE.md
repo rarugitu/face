@@ -306,6 +306,7 @@ With 20,000 photos, each answer took 10 to 60 milliseconds, and up to 0.3 second
 - The map can have the focus. Arrow keys then move it, and + and − zoom. Buttons do the same.
 - The list of countries and towns is an equal way to the same photos, and a link skips the map. On small screens the list starts closed.
 - Photos open in the viewer at `/location/photos/<id>`.
+- **From a photo to the map.** The place next to an open photo is a link. It opens the map with the photo in the middle, and shows the photos of its circle. The page works out which square the photo is in, and the server answers with the circle that this square belongs to. Like everything about the map, where that is stays out of the address.
 
 ## The same picture
 

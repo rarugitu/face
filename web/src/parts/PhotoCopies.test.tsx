@@ -18,7 +18,7 @@ const uploaded: PhotoCopy = {
 };
 const photo: PhotoDetails = {
   ...{ id: 5, width: 4000, height: 3000, taken_at: null },
-  ...{ has_location: false, place: null, faces: [] },
+  ...{ spot: null, place: null, faces: [] },
   files: [file("one.heic", "2023")],
   ...{ shown: true, copies: [small, uploaded], different: [] },
 };

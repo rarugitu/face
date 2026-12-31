@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import {
+  Link,
+  NavigationType,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+} from "react-router";
 import {
   type CirclePage,
   findCirclePhotos,
@@ -33,15 +39,19 @@ interface Kept {
   /** Which page of the photos, and those before it. */
   after: string;
   before: string[] | undefined;
+  /** Someone came from the place of a photo, to see the map. */
+  fromPhoto: boolean;
 }
 
 function readKept(state: unknown): Kept {
-  const { view, circle, after, before } = (state ?? {}) as Partial<Kept>;
+  const { view, circle, after, before, fromPhoto } = (state ??
+    {}) as Partial<Kept>;
   return {
     view: isView(view) ? view : undefined,
     circle,
     after: after ?? "",
     before,
+    fromPhoto: fromPhoto === true,
   };
 }
 
@@ -122,6 +132,18 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
   const place = readPlace(search);
   const circle = place ? undefined : keptState.circle;
   const hasPhotos = place !== "" || circle !== undefined;
+  // The square that was asked for can be any of those in a circle. The answer says which circle.
+  const [found, setFound] = useState<{ asked: CircleId; is: CircleId }>();
+  const chosen =
+    circle && found && isSameCircle(found.asked, circle) ? found.is : circle;
+
+  // The photo can have been open on top of this page, which was then scrolled down to its photos.
+  const isNew = useNavigationType() === NavigationType.Push;
+  const showsMap = isNew && keptState.fromPhoto;
+  useEffect(() => {
+    if (showsMap) document.querySelector<HTMLElement>("main h1")?.focus();
+  }, [showsMap, key]);
+
   const heading = useRef<HTMLDivElement>(null);
   const wasChosen = useRef(false); // by someone on this page, and not by its address
   function showPhotos() {
@@ -133,7 +155,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
 
   function choose(id: CircleId) {
     wasChosen.current = true;
-    if (isSameCircle(circle, id)) showPhotos();
+    if (isSameCircle(chosen, id)) showPhotos();
     else void navigate("/location", { state: { view, circle: id } });
   }
   /** The link itself leads there. */
@@ -202,7 +224,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
                 area={described?.area ?? known.area}
                 all={known.area}
                 most={known.countries[0]?.area}
-                chosen={circle}
+                chosen={chosen}
                 onView={(next) => {
                   setMap({ key, view: next });
                 }}
@@ -245,7 +267,17 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
                 viewer={viewer}
                 state={{ view, circle, after }}
                 heading={heading}
-                onShown={showPhotos}
+                onShown={(page) => {
+                  if (circle && page && "row" in page) {
+                    const { column, row } = page;
+                    if (column !== null && row !== null)
+                      setFound({
+                        asked: circle,
+                        is: { zoom: circle.zoom, column, row },
+                      });
+                  }
+                  showPhotos();
+                }}
                 onPage={openPage}
                 onLoggedOut={onLoggedOut}
               />

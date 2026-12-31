@@ -22,8 +22,8 @@ export function PhotosOfPlace<Found extends ResultPage>(props: {
   /** What the page keeps in the history of the browser. */
   state: object;
   heading: RefObject<HTMLDivElement | null>;
-  /** After each new answer. */
-  onShown: () => void;
+  /** After each new answer, with its page if there is one. */
+  onShown: (page: Found | undefined) => void;
   onPage: (after: string, before: string[] | undefined) => void;
   onLoggedOut: () => void;
 }) {
@@ -34,13 +34,14 @@ export function PhotosOfPlace<Found extends ResultPage>(props: {
   );
   const neighbours = useResultNeighbours(answer, viewer.id, onLoggedOut, find);
   const turn = answer?.turn ?? 0;
-  const shown = useEffectEvent(onShown);
+  const outcome = answer?.outcome;
+  const found = outcome?.kind === "found" ? outcome.page : undefined;
+  const shown = useEffectEvent(() => {
+    onShown(found);
+  });
   useEffect(() => {
     if (turn > 0) shown();
   }, [turn]);
-
-  const outcome = answer?.outcome;
-  const found = outcome?.kind === "found" ? outcome.page : undefined;
   const after = lastOf(new URLSearchParams(answer?.query), "after");
   const before = after ? answer?.before : [];
   const pages = Math.ceil((found?.total ?? 0) / PHOTOS_ON_A_PAGE);

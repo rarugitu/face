@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FaceDetails, OriginalProblem, PhotoDetails } from "../api";
 import { text } from "../text/en";
@@ -29,7 +30,7 @@ const photo: PhotoDetails = {
   width: 3000,
   height: 4000,
   taken_at: "2023-07-01T12:30:05",
-  has_location: true,
+  spot: { x: 0.5554, y: 0.3388 },
   place: { town: "Old Town", city: "Kraków", country: "PL" },
   files: [
     { name: "<i>a.jpg", folder: "2023/Trip", missing: false },
@@ -78,6 +79,7 @@ function open(options: Partial<Parameters<typeof PhotoViewer>[0]> = {}) {
       onLoggedOut={onLoggedOut}
       {...options}
     />,
+    { wrapper: MemoryRouter },
   );
 }
 
@@ -103,6 +105,29 @@ test("shows when, where and in which files the photo is", async () => {
   expect(screen.getAllByText(text.fileMissing)).toHaveLength(1);
   screen.getByText(text.pixels(3000, 4000));
   expect(document.title).toBe(text.pageTitle("Photo from July 1, 2023"));
+});
+
+test("the place leads to the map, if there is one", async () => {
+  open();
+  await picture();
+  const place = text.near(["Old Town", "Kraków", "Poland"]);
+  const link = screen.getByRole("link", { name: place });
+  // The state of the browser's history says where, and never the address.
+  expect(link).toHaveAttribute("href", "/location");
+  expect(link).toHaveAttribute("title", text.showOnMap);
+});
+
+test("a photo at sea is on the map, and one without a location is not", async () => {
+  details = { ...photo, place: null };
+  const { unmount } = open();
+  await picture();
+  screen.getByRole("link", { name: text.noTownNearby });
+  unmount();
+  details = { ...photo, place: null, spot: null };
+  open();
+  await picture();
+  screen.getByText(text.noLocation);
+  expect(screen.queryByRole("link", { name: text.noLocation })).toBeNull();
 });
 
 test("says what is not known", async () => {

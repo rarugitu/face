@@ -210,6 +210,9 @@ export interface MapPart {
 
 export interface CirclePage extends ResultPage {
   town: string | null;
+  /** Of the circle on the map. Any square in it finds its photos. */
+  column: number | null;
+  row: number | null;
 }
 
 /** Everything with photos on the map. Those with the most photos come first. */
@@ -282,8 +285,8 @@ export interface PhotoDetails {
   width: number;
   height: number;
   taken_at: string | null;
-  /** Can be true without a place, such as at sea. */
-  has_location: boolean;
+  /** Where it is on the map. Can be there without a place, such as at sea. */
+  spot: { x: number; y: number } | null;
   /** The nearest town, and its city when it is only a district. */
   place: { town: string; city: string | null; country: string } | null;
   /** All hold the same photo. */

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import type { FaceDetails, PhotoDetails } from "../api";
+import { lookAt } from "../map/view";
 import { text } from "../text/en";
 import { describeFolder } from "./describePhoto";
 import { PhotoCopies } from "./PhotoCopies";
@@ -13,8 +15,7 @@ function describeDate(takenAt: string | null): string {
 }
 
 function describePlace(photo: PhotoDetails): string {
-  if (!photo.place)
-    return photo.has_location ? text.noTownNearby : text.noLocation;
+  if (!photo.place) return photo.spot ? text.noTownNearby : text.noLocation;
   const { town, city, country } = photo.place;
   const countries = new Intl.DisplayNames("en", { type: "region" });
   return text.near([
@@ -22,6 +23,15 @@ function describePlace(photo: PhotoDetails): string {
     ...(city ? [city] : []),
     countries.of(country) ?? country,
   ]);
+}
+
+/**
+ * What the map starts with, for the state of the browser's history. The address must not say where
+ * a photo was taken. A hidden copy is in no circle.
+ */
+function mapFor(spot: { x: number; y: number }, shown: boolean) {
+  const { view, circle } = lookAt(spot);
+  return { view, circle: shown ? circle : undefined, fromPhoto: true };
 }
 
 /** Where and when a photo was taken, its files, other copies of it, and who is in it. */
@@ -39,7 +49,19 @@ export function PhotoFacts(props: {
         <dt>{text.photoDate}</dt>
         <dd>{describeDate(photo.taken_at)}</dd>
         <dt>{text.place}</dt>
-        <dd>{describePlace(photo)}</dd>
+        <dd>
+          {photo.spot ? (
+            <Link
+              to="/location"
+              state={mapFor(photo.spot, photo.shown)}
+              title={text.showOnMap}
+            >
+              {describePlace(photo)}
+            </Link>
+          ) : (
+            describePlace(photo)
+          )}
+        </dd>
         <dt>{photo.files.length > 1 ? text.files : text.file}</dt>
         {photo.files.length === 0 && <dd>{text.noFile}</dd>}
         {photo.files.map((file, index) => (

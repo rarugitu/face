@@ -87,7 +87,7 @@ async function reply(address: string, options?: RequestInit) {
     });
   if (/^\/api\/photos\/\d+$/.test(pathname))
     return Response.json({
-      ...{ id: 9, width: 4, height: 3, taken_at: null, has_location: false },
+      ...{ id: 9, width: 4, height: 3, taken_at: null, spot: null },
       ...{ place: null, files: [], faces: facesInViewer },
       ...{ shown: true, copies: [], different: [] },
     });

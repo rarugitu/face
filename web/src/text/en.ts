@@ -292,6 +292,7 @@ export const text = {
   near: (places: string[]) => `Near ${places.join(", ")}`,
   noTownNearby: "No town nearby",
   noLocation: "No location",
+  showOnMap: "Show on the map",
   file: "File",
   files: "Files",
   inFolder: (folder: string) => `Folder: ${folder}`,

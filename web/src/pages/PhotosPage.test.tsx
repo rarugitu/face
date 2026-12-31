@@ -80,7 +80,7 @@ function open(
     if (id)
       return Response.json({
         ...{ id: Number(id), width: 4, height: 3, taken_at: null },
-        ...{ has_location: false, place: null, files: [], faces: [] },
+        ...{ spot: null, place: null, files: [], faces: [] },
         ...{ shown: true, copies: [], different: [] },
       });
     if (url.pathname === "/api/photos") {
