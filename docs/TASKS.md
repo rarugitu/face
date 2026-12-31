@@ -156,7 +156,11 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
-- [ ] **T41 Uploads in folders by year and month:** `A12`. Such as `2026/03/IMG_1234.jpg`, so that they are easy to browse without the app. After T40, and before the first real upload on the Pi.
+- [ ] **T41 Uploads named after their date:** `A12`. Such as `2026/03/202603121122.jpg`: year, month, day, hour and minute when the photo was taken, as the camera's clock showed it. After T40, and before the first real upload on the Pi.
+  - More photos from the same minute get `-2`, `-3` and so on. Nothing is ever overwritten.
+  - A photo without a date keeps its name, in the folder of the month of its upload.
+  - The database keeps the original name. The content of the file never changes.
+  - Only uploads. Files in the connected folder are never renamed.
 - [ ] **T40 The Mac helps with scanning:** `S6`
 - [ ] **T36 Resized and converted copies:** `A13`
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
