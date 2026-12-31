@@ -277,6 +277,13 @@ test("P7: deletes a person after explaining that the photos stay", async () => {
   expect(server.find(1)).toBeUndefined();
 });
 
+test("U7: a family member can merge a person, but not delete them", async () => {
+  server.role = "family";
+  await open(1, "Anna");
+  expect(button(text.merge)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: text.deletePerson })).toBeNull();
+});
+
 test("P8: hides a person and shows them again without asking", async () => {
   await open(1, "Anna");
   fireEvent.click(button(text.hide));

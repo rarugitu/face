@@ -20,6 +20,7 @@ export class FakePeople {
   refuse: number | null = null;
   waiting = 0;
   photos = 10;
+  role: "owner" | "family" = "owner";
   private nextId = 1000;
 
   constructor() {
@@ -100,7 +101,10 @@ export class FakePeople {
     if (api === "api" && kind === "session")
       return Response.json({
         needs_setup: false,
-        account: { name: "Owner", role: "owner" },
+        account: {
+          ...{ name: "Owner", role: this.role },
+          must_choose_password: false,
+        },
       });
     if (kind === "questions") return Response.json({ open: 0, questions: [] });
     if (kind === "scan")

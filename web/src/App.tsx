@@ -123,7 +123,7 @@ export function App() {
             />
             <Route
               path="people/:id"
-              element={<PersonPage onLoggedOut={logOut} />}
+              element={<PersonPage isOwner={isOwner} onLoggedOut={logOut} />}
             />
             <Route
               path="questions"

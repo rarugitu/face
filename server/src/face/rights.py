@@ -57,7 +57,8 @@ RIGHTS = {
     "POST /api/people": Who.FAMILY,
     "POST /api/people/hide": Who.FAMILY,
     "GET /api/people/{person_id}": Who.FAMILY,
-    "DELETE /api/people/{person_id}": Who.FAMILY,
+    # Cannot be undone, and takes the answers of everyone along.
+    "DELETE /api/people/{person_id}": Who.OWNER,
     "PUT /api/people/{person_id}/name": Who.FAMILY,
     "POST /api/people/{person_id}/merge": Who.FAMILY,
     "GET /api/people/{person_id}/faces": Who.FAMILY,
@@ -65,6 +66,8 @@ RIGHTS = {
     "POST /api/people/{person_id}/faces/remove": Who.FAMILY,
     "PUT /api/people/{person_id}/picture": Who.FAMILY,
     "DELETE /api/people/{person_id}/picture": Who.FAMILY,
+    "GET /api/faces/{face_id}": Who.FAMILY,
+    "POST /api/faces/undo": Who.OWN,
     "GET /api/faces/{face_id}/picture": Who.FAMILY,
     "GET /api/faces/{face_id}/history": Who.FAMILY,
     "POST /api/faces/{face_id}/history/undo": Who.OWN,

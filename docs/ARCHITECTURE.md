@@ -376,10 +376,10 @@ How the page stays quick without mixing up answers:
 | `NEW` | Also before choosing an own password |
 | `FAMILY` | Everyone with an account |
 | `OWN` | Everyone for what they did themselves, and the owner for everything. The route checks whose it is. |
-| `OWNER` | Only the owner: accounts, and the connected folder with its missing photos |
+| `OWNER` | Only the owner: accounts, the connected folder with its missing photos, and deleting people |
 
 - The guard in `login.py` looks up every request there. A route that is missing is only for the owner, and a test fails until it is added.
-- Everyone sees the same photos and people, and may name, correct, merge, hide and delete people.
+- Everyone sees the same photos and people, and may name, correct, merge and hide people. Only the owner deletes them, because that cannot be undone and takes the answers of everyone along. Undo after moving faces works for whoever moved them, and for the owner.
 - **The same photo from two people** is stored once, with both in `uploaders`. Then only the owner can delete it, because each of them trusts that it is there. That stays so when one of the two accounts is removed. Uploads from version 1 belong to the owner.
 - The web interface leaves out what someone may not do. The Photos page says why some photos have no Delete button, and the pages for the owner say so to others.
 

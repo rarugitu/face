@@ -38,11 +38,15 @@ const hasStatus = (error: unknown, ...statuses: number[]) =>
   error instanceof RequestFailed && statuses.includes(error.status);
 
 /** Everything about one person or group, at an address of its own. */
-export function PersonPage(props: { onLoggedOut: () => void }) {
+export function PersonPage(props: {
+  /** Only the owner can delete a person, because that cannot be undone. */
+  isOwner: boolean;
+  onLoggedOut: () => void;
+}) {
   const { id = "" } = useParams();
   if (!/^[1-9]\d{0,14}$/.test(id)) return <NotFoundPage />;
   // The key starts from nothing when someone goes from one person to another.
-  return <OnePerson key={id} id={Number(id)} onLoggedOut={props.onLoggedOut} />;
+  return <OnePerson key={id} {...props} id={Number(id)} />;
 }
 
 function CancelButton(props: { onClick: () => void }) {
@@ -83,7 +87,11 @@ function MergeDialog(props: {
   );
 }
 
-function OnePerson(props: { id: number; onLoggedOut: () => void }) {
+function OnePerson(props: {
+  id: number;
+  isOwner: boolean;
+  onLoggedOut: () => void;
+}) {
   const { id, onLoggedOut } = props;
   const [person, setPerson] = useState<Person>();
   const [faces, setFaces] = useState<FacePage>();
@@ -344,7 +352,7 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
         >
           {person.hidden ? text.showAgain : text.hide}
         </button>
-        {!isGroup && (
+        {!isGroup && props.isOwner && (
           <button
             type="button"
             onClick={() => {

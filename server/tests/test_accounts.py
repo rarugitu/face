@@ -90,9 +90,11 @@ def test_what_needs_the_owner():
         "GET /api/folder",
         "POST /api/folder/check",
         "POST /api/folder/remove",
+        "DELETE /api/people/{person_id}",
     }
     assert {route for route, who in RIGHTS.items() if who is Who.OWN} == {
         "DELETE /api/uploads/{file_id}",
+        "POST /api/faces/undo",
         "POST /api/faces/{face_id}/history/undo",
         "POST /api/questions/answers/{answer_id}/undo",
     }
@@ -131,6 +133,23 @@ def test_family_members_see_and_name_the_same_library(
     assert owner.get("/api/people").json() == eve.get("/api/people").json()
     assert owner.get("/api/search?with=2").json() == eve.get("/api/search?with=2").json()
     assert "Tom" in [one["name"] for one in owner.get("/api/people").json()["people"]]
+
+
+def test_moved_faces_are_undone_by_whoever_moved_them_or_the_owner(
+    app: FastAPI, owner: TestClient, engine: Engine, storage: Storage
+):
+    """U6 and U7."""
+    (_, eve), (_, tom) = join(app, owner, "Eve"), join(app, owner, "Tom")
+    upload(owner, picture())
+    scan(engine, storage, picture())
+    for who in (eve, owner):
+        new = eve.post("/api/people", json={"faces": [1], "name": "Zoe"}).json()
+        undo = {"answers": new["answers"]}
+        assert tom.post("/api/faces/undo", json=undo).status_code == 403
+        assert tom.get("/api/faces/1").json()["person"]["name"] == "Zoe"
+        assert eve.delete(f"/api/people/{new['id']}").status_code == 403
+        assert who.post("/api/faces/undo", json=undo).status_code == 204
+        assert "Zoe" not in [one["name"] for one in owner.get("/api/people").json()["people"]]
 
 
 # U4: creating accounts

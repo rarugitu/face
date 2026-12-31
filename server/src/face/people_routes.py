@@ -10,6 +10,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from face import people
+from face.database import wait_for_other_changes
+from face.history_routes import check_may_undo
 from face.ids import LARGEST_ID, Id
 from face.login import CurrentLogin, Name
 from face.matching import Gone
@@ -220,6 +222,8 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     def undo(given: GivenAnswers, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
         """Takes back what one of the actions above has stored."""
         with changing(engine) as session:
+            wait_for_other_changes(session)
+            check_may_undo(session, login, given.answers)
             people.undo(session, given.answers, login.user_id)
 
     @router.get("/faces/{face_id}")
