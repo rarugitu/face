@@ -33,6 +33,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
@@ -49,6 +50,7 @@ from face.tables import (
     Lease,
     Photo,
     PhotoFile,
+    PreviewSpace,
     ScanJob,
     Source,
     SourceKind,
@@ -111,6 +113,7 @@ class Picture:
 class Scanned:
     content_hash: bytes
     picture: Picture | None  # empty when the photo is known already
+    preview: bytes | None = None  # only when a known photo had lost it
 
 
 @dataclass
@@ -190,19 +193,88 @@ def is_off(root: Path) -> bool:
         return True
 
 
-def remove_leftovers(engine: Engine, storage: Storage) -> None:
-    """Deletes previews without a photo. A scanner that is killed can leave one behind."""
-    left: list[bytes] = []
+def look_through_previews(engine: Engine, storage: Storage) -> None:
+    """Deletes previews without a photo, asks for those that are missing, and adds up their sizes.
+
+    A scanner that is killed can leave one behind. All can be missing after the SSD was replaced,
+    because nightly backups do not hold them.
+    """
     with Session(engine) as session:
         known = set(session.scalars(select(Photo.content_hash)))
-    for file in storage.previews.glob("*/*.jpg"):
-        try:
-            content_hash = bytes.fromhex(file.stem)
-        except ValueError:
+    # After the question above, so that a photo that was just added is not taken for one without.
+    sizes = list_previews(storage)
+    delete_needless_previews(engine, storage, list(sizes.keys() - known))
+    ask_for_previews(engine, storage, list(known - sizes.keys()))
+    note = {"size": sum(sizes[one] for one in sizes.keys() & known), "counted_at": func.now()}
+    with Session(engine) as session, session.begin():
+        session.execute(
+            upsert(PreviewSpace)
+            .values(id=1, **note)
+            .on_conflict_do_update(index_elements=[PreviewSpace.id], set_=note)
+        )
+
+
+def list_previews(storage: Storage) -> dict[bytes, int]:
+    """The size of each. Raises OSError rather than leaving some out."""
+    sizes: dict[bytes, int] = {}
+    if not storage.previews.exists():
+        return sizes
+    for part in storage.previews.iterdir():
+        if not part.is_dir():
             continue
-        if content_hash not in known:
-            left.append(content_hash)
-    delete_needless_previews(engine, storage, left)
+        with os.scandir(part) as files:
+            for file in files:
+                name = Path(file.name)
+                with contextlib.suppress(ValueError, FileNotFoundError):
+                    if name.suffix == ".jpg":
+                        sizes[bytes.fromhex(name.stem)] = file.stat().st_size
+    return sizes
+
+
+def ask_for_previews(engine: Engine, storage: Storage, content_hashes: list[bytes]) -> None:
+    """Puts the files of these photos back on the waiting list. `PhotoScanner.scan` then makes only
+    the preview, so faces, names and answers stay as they are.
+
+    All files of a photo, because one can be in a folder that is off. The first that can be read
+    gives the preview, and the others are only looked at.
+    """
+    if not content_hashes:
+        return
+    # Without its file, an upload would wait for ever. The connected folder has its own checks.
+    no_uploads = storage.uploads_are_off()
+    asked = 0
+    for start in range(0, len(content_hashes), 1000):
+        with Session(engine) as session:
+            rows = session.execute(
+                select(PhotoFile.id, PhotoFile.path, Source.kind)
+                .join(Photo, Photo.id == PhotoFile.photo_id)
+                .join(Source, Source.id == PhotoFile.source_id)
+                .join(ScanJob, ScanJob.photo_file_id == PhotoFile.id)
+                .where(
+                    Photo.content_hash.in_(content_hashes[start : start + 1000]),
+                    PhotoFile.missing_since.is_(None),
+                    ScanJob.state == JobState.DONE,
+                )
+            ).all()
+        # Before the lock below, because the disk with the uploads may take its time.
+        files = [
+            row.id
+            for row in rows
+            if row.kind is not SourceKind.UPLOADS
+            or (not no_uploads and storage.upload(row.path).is_file())
+        ]
+        with Session(engine) as session, session.begin():
+            limit_waiting(session)
+            wait_for_other_changes(session)
+            changed = session.execute(
+                update(ScanJob)
+                .where(ScanJob.photo_file_id.in_(files), ScanJob.state == JobState.DONE)
+                .values(state=JobState.WAITING, attempts=0)
+                .returning(ScanJob.id)
+            )
+            asked += len(changed.all())
+    if asked:
+        log.info("Files to read again for a lost preview: %d", asked)
 
 
 def is_lent(job_id: ColumnElement[int] | InstrumentedAttribute[int] | int):
@@ -261,9 +333,12 @@ class WaitingList:
 
     def is_known(self, content_hash: bytes) -> bool:
         """The same photo in another file. There is nothing left to find out about it (A7)."""
+        return self.has_photo(content_hash) and self.storage.preview(content_hash).exists()
+
+    def has_photo(self, content_hash: bytes) -> bool:
         with Session(self.engine) as session:
-            known = session.scalar(select(Photo.id).where(Photo.content_hash == content_hash))
-        return known is not None and self.storage.preview(content_hash).exists()
+            photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == content_hash))
+        return photo_id is not None
 
     def why_not_now(
         self, job: Job, error: OSError | SkippedPhoto, folder_is_off: Callable[[], bool]
@@ -294,8 +369,11 @@ class WaitingList:
 
     def finish(self, job: Job, result: Scanned | SkipReason) -> None:
         picture = result.picture if isinstance(result, Scanned) else None
+        data = picture.preview if picture else None
+        if isinstance(result, Scanned) and result.preview:
+            data = result.preview
         try:
-            preview = self.write_preview(picture.preview) if picture else None
+            preview = self.write_preview(data) if data else None
         except OSError as error:
             raise self.storage_problem(error) from error
         try:
@@ -503,6 +581,12 @@ class PhotoScanner(WaitingList):
             raise not_now from error
         if self.is_known(content_hash):
             return Scanned(content_hash, None)
+        if self.has_photo(content_hash):
+            return Scanned(
+                content_hash,
+                None,
+                self.aside.do(lambda: photos.make_preview(photos.read(data).image)),
+            )
         return Scanned(content_hash, self.aside.do(lambda: look_at(data, recognizer)))
 
 

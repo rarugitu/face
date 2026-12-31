@@ -53,6 +53,15 @@ class AnswerKind(StrEnum):
     NOT_SURE = "not sure"
 
 
+class BackupProblem(StrEnum):
+    """Why the last nightly backup failed. The web interface turns these into sentences."""
+
+    FOLDER = "folder"  # the NAS is off or not connected, or lets nobody write
+    NO_SPACE = "no space"
+    DAMAGED = "damaged"  # what arrived on the NAS is not what was sent
+    FAILED = "failed"
+
+
 class JobState(StrEnum):
     WAITING = "waiting"
     DONE = "done"
@@ -452,3 +461,30 @@ class Lease(Table):
     modified_ns: Mapped[int]
     # Of what the server sent. Empty until the helper has all of it.
     content_hash: Mapped[bytes | None]
+
+
+class NightlyBackup(Table):
+    """How the nightly backups are doing. One row at most, see `nightly.py`.
+
+    Not in a backup, because it is about the folder on the NAS and not about the library.
+    """
+
+    __tablename__ = "nightly_backup"
+    __table_args__ = (CheckConstraint("id = 1", name="only_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    tried_at: Mapped[datetime]
+    problem: Mapped[BackupProblem | None] = mapped_column(one_of(BackupProblem, "problem"))
+    good_at: Mapped[datetime | None]  # what the last good one holds is from this moment
+    good_size: Mapped[int | None]
+
+
+class PreviewSpace(Table):
+    """How much space the previews take. One row at most. The scanner adds it up regularly."""
+
+    __tablename__ = "preview_space"
+    __table_args__ = (CheckConstraint("id = 1", name="only_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    size: Mapped[int]
+    counted_at: Mapped[datetime]

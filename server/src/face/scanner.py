@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from face import database, folder, logs, matching
 from face.backup import forget_interrupted
-from face.scan import PhotoScanner, Stopping, Stuck, remove_leftovers
+from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
 from face.settings import Settings
 from face.storage import Storage, find_storage
 from face.uploads import clear_incoming, finish_deletions
@@ -95,10 +95,11 @@ def run(settings: Settings, stop: threading.Event) -> None:
 
 
 def tidy(engine: Engine, storage: Storage) -> None:
-    """Deletes files that nobody needs any more. One that refuses does not keep the others."""
+    """Deletes files that nobody needs any more, and looks for previews that are missing. A step
+    that fails does not keep the others from their work."""
     steps: list[Callable[[], None]] = [
         lambda: finish_deletions(engine, storage),
-        lambda: remove_leftovers(engine, storage),
+        lambda: look_through_previews(engine, storage),
         lambda: forget_interrupted(engine, storage),
         lambda: clear_incoming(storage),
     ]

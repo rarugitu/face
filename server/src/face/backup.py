@@ -67,6 +67,7 @@ BACKUP_LOCK = 7_302  # any fixed number that differs from folder.CHECK_LOCK
 # Leases end after a few minutes.
 # Unfinished deletions are about the disk of one computer. Visitors stay out until the owner lets
 # them in again, because the library may be somewhere else now, where more people can reach it.
+# The last two are about the disks of one computer.
 LEFT_OUT = {
     "alembic_version",
     "sessions",
@@ -76,6 +77,8 @@ LEFT_OUT = {
     "failed_logins",
     "unfinished_deletions",
     "visitor_access",
+    "nightly_backup",
+    "preview_space",
 }
 
 NAMES = re.compile(
