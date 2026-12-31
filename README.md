@@ -121,6 +121,10 @@ This also updates the database. It keeps everything, or stops without changing a
 
 To go back, get the old version of Face again and restore the backup you made before the update. A backup from an older version works in a newer one, but not the other way round.
 
+## Run it on a Raspberry Pi
+
+Version 2 runs on a Raspberry Pi 5 with k3s, with the photos on a NAS. It is not finished: there is no backup there yet. `docs/PI.md` explains how to set it up.
+
 ## Work on it
 
 Read `AGENTS.md`. It applies to people as well as coding agents.
