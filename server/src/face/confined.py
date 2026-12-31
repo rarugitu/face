@@ -8,6 +8,7 @@ the server and could otherwise ask the system for all that the server can reach.
 
 import ctypes
 import os
+import re
 import resource
 import struct
 import sys
@@ -17,6 +18,14 @@ from pathlib import Path
 
 # In bytes. A photo with 200 megapixels, the largest that the app takes, needs less.
 MOST_MEMORY = 4 * 1024**3
+
+CONTAINER = Path("/sys/fs/cgroup")  # what Linux allows the container
+LEAVE_FREE = 256 * 1024**2  # of that, for the server itself and the processes it keeps ready
+LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
+# Where all of them have to share, see `limit_of_all`. The server checks one upload, converts one
+# photo and looks at one example at a time, and only the last one needs the face models.
+PART_FOR_EXAMPLE = 1 / 2
+PART_FOR_PHOTO = 1 / 4
 
 PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
@@ -80,10 +89,49 @@ def leave_others_alone() -> bool:
         os.close(ruleset)
 
 
-def limit_memory() -> None:
-    """Beyond this, opening a photo fails, instead of slowing down or stopping everything else."""
+def limit_of_all() -> int | None:
+    """The memory limit of the container, if Linux stops everything in it once that is reached.
+
+    Kubernetes asks for that. In Docker Compose, only the process that opens a photo is stopped, so
+    nothing has to share there.
+    """
+    try:
+        together = (CONTAINER / "memory.oom.group").read_text().strip() == "1"
+        limit = (CONTAINER / "memory.max").read_text().strip()
+    except OSError:
+        return None
+    return int(limit) if together and limit != "max" else None
+
+
+def most_memory(part: float) -> int:
+    """`part` counts only where the memory has to be shared."""
+    limit = limit_of_all()
+    return min(MOST_MEMORY, int((limit - LEAVE_FREE) * part)) if limit else MOST_MEMORY
+
+
+def limit_memory(part: float) -> None:
+    """Beyond this, opening a photo fails, instead of slowing down or stopping everything else.
+
+    Has to happen after the face models are loaded, see `allow`.
+    """
     if sys.platform == "linux":
-        resource.setrlimit(resource.RLIMIT_DATA, (MOST_MEMORY, MOST_MEMORY))
+        allow(most_memory(part), for_good=True)
+
+
+def limit_scanner() -> None:
+    """The scanner opens photos itself. A failed photo is better than a scanner that is killed."""
+    if sys.platform == "linux" and (limit := limit_of_all()):
+        allow(limit - LEAVE_FREE_BESIDE_SCANNER, for_good=False)
+
+
+def allow(most: int, *, for_good: bool) -> None:
+    """Linux also counts what a process has reserved and never used. OpenCV and NumPy reserve
+    hundreds of megabytes, more with every processor core. That takes no memory, so it is added."""
+    status = Path("/proc/self/status").read_text()
+    sizes = {name: int(size) * 1024 for name, size in re.findall(r"(\w+):\s+(\d+) kB", status)}
+    limit = most + max(0, sizes["VmData"] - sizes["RssAnon"])
+    _, most_ever = resource.getrlimit(resource.RLIMIT_DATA)
+    resource.setrlimit(resource.RLIMIT_DATA, (limit, limit if for_good else most_ever))
 
 
 def used_much_memory() -> bool:
@@ -92,7 +140,8 @@ def used_much_memory() -> bool:
     Not every decoder says so when it runs out of memory.
     """
     used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    return sys.platform == "linux" and used > MOST_MEMORY / 2
+    allowed, _ = resource.getrlimit(resource.RLIMIT_DATA)
+    return sys.platform == "linux" and used > allowed / 2
 
 
 def open_nothing_more() -> None:
