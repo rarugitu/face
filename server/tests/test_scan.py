@@ -807,6 +807,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "done": 0,
         "waiting": 3,
         "skipped": 0,
+        "per_minute": None,
         "checking": False,
         "problem": None,
         "photos": 0,
@@ -816,6 +817,39 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
     progress = library.client.get("/api/scan").json()
     assert (progress["total"], progress["done"], progress["waiting"]) == (3, 2, 0)
     assert (progress["skipped"], progress["photos"], progress["faces"]) == (1, 2, 3)
+
+
+def test_the_speed_comes_from_the_last_photos(library: Library):
+    for number in range(50):
+        library.add(f"{number}.png", picture(RED, number))
+    library.check()
+
+    def speeds() -> list[float | None]:
+        return [library.client.get(f"/api/{of}").json()["per_minute"] for of in ("scan", "folder")]
+
+    def finish(photos: str, ago: str) -> None:
+        library.run(
+            f"UPDATE scan_jobs SET state = 'done', updated_at = now() - {ago} WHERE id IN"
+            f" (SELECT id FROM scan_jobs ORDER BY id {photos})"
+        )
+
+    assert speeds() == [None, None]
+    finish("LIMIT 1", "interval '2 hours'")
+    finish("OFFSET 1 LIMIT 8", "interval '20 seconds'")  # all at once, so nobody scanned them
+    assert speeds() == [None, None]
+    finish("OFFSET 9 LIMIT 5", "id * interval '1 second'")
+    library.run("UPDATE scan_jobs SET updated_at = updated_at + interval '9 seconds'")
+    for speed in speeds():
+        assert speed
+        assert 20 < speed < 30, "5 photos in about 11 seconds"
+
+    # Only the last 30 count, and only while something is waiting.
+    finish("OFFSET 9 LIMIT 40", "((SELECT max(id) FROM scan_jobs) - id) * interval '0.1 seconds'")
+    for speed in speeds():
+        assert speed
+        assert 300 < speed <= 600
+    finish("OFFSET 49", "interval '0'")
+    assert speeds() == [None, None]
 
 
 def test_photos_of_a_folder_that_was_disconnected_are_not_waited_for(library: Library):

@@ -18,6 +18,7 @@ const quiet: ScanProgress = {
   total: 0,
   done: 0,
   waiting: 0,
+  per_minute: null,
   skipped: 0,
   checking: false,
   problem: null,
@@ -200,7 +201,10 @@ test("says that there are no photos yet", async () => {
 });
 
 test("follows the scan by itself until it is done", async () => {
-  library.progress = { ...quiet, total: 3, done: 1, waiting: 2, photos: 1 };
+  library.progress = {
+    ...quiet,
+    ...{ total: 3, done: 1, waiting: 2, photos: 1, per_minute: 12 },
+  };
   library.photos = [1];
   open();
   choose(photo("one.jpg"));
@@ -208,7 +212,7 @@ test("follows the scan by itself until it is done", async () => {
   expect(bar).toHaveAttribute("value", "1");
   expect(bar).toHaveAttribute("max", "3");
   expect(bar).toHaveAccessibleDescription(
-    `${text.scanned(1, 3)} ${text.found(1, 0)}`,
+    `${text.scanned(1, 3)} ${text.scanSpeed(12, 2)} ${text.found(1, 0)}`,
   );
   // Screen readers read this aloud, so it must not hold the numbers.
   const announced = screen.getByText(text.scanning);

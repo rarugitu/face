@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from face import folder
 from face.ids import Id
-from face.library import delete_needless_previews, is_gone, remove_gone_photos
+from face.library import delete_needless_previews, is_gone, photos_per_minute, remove_gone_photos
 from face.settings import Settings
 from face.storage import Storage
 from face.tables import FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source
@@ -39,6 +39,7 @@ class FolderState(BaseModel):
     problem: FolderProblem | None
     files: int  # photos that are there now, including those that still have to be scanned
     waiting: int
+    per_minute: float | None  # how fast the scan is, while there is one
     gone_count: int
     gone: list[GonePhoto]  # at most LONGEST_LIST
     skipped_count: int
@@ -88,6 +89,7 @@ def folder_state(session: Session, connected: bool) -> FolderState:
         problem=source.problem if source else None,
         files=counts.get(JobState.DONE, 0) + counts.get(JobState.WAITING, 0),
         waiting=counts.get(JobState.WAITING, 0),
+        per_minute=photos_per_minute(session) if counts.get(JobState.WAITING) else None,
         gone_count=session.scalar(select(func.count(Photo.id)).where(is_gone())) or 0,
         gone=[GonePhoto(id=row[0], path=row[1], missing_since=row[2]) for row in gone],
         skipped_count=counts.get(JobState.SKIPPED, 0),

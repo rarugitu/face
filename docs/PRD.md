@@ -114,7 +114,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | ID | Requirement | Version | Priority |
 |---|---|---|---|
 | S1 | Scan in the background. Closing the browser does not stop it. | 1 | Must |
-| S2 | Show progress as photos done out of the total. | 1 | Must |
+| S2 | Show progress as photos done out of the total, with the speed and the time left. | 1 | Must |
 | S3 | Continue from where it stopped after a restart, without scanning finished photos again. | 1 | Must |
 | S4 | Find every face in a photo, including group photos. | 1 | Must |
 | S5 | Show groups while the scan is still running. | 1 | Should |
