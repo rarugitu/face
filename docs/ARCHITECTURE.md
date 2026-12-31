@@ -858,7 +858,7 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 
 **Versions.** The image is copied to the Pi over ssh, and k3s never downloads it. Its name holds the commit and a number that depends on its content, so newer base images also start a new version. Postgres gets there the same way.
 
-**Images on GitHub.** After all checks pass on `main`, `.github/workflows/images.yaml` runs `deploy/publish.sh`. It builds the same two images as `deploy.sh`, for ARM64 only, and uploads them to `ghcr.io` as `face` and `face-database`. Each has a tag with its number, as on the Pi, and `latest`. The numbers can differ from those on the Pi, because each computer builds its own image. On other branches, GitHub only tries the build, and only when these files change. Nothing uses the uploaded images yet: `make deploy` still builds and copies its own.
+**Images on GitHub.** After all checks pass on `main`, `.github/workflows/images.yaml` runs `deploy/publish.sh`. It builds the same two images as `deploy.sh`, for ARM64 only, and uploads them to `ghcr.io` as `face` and `face-database`. Each has a tag with its number, as on the Pi, and `latest`. Face also has one with only the commit. On other branches, GitHub only tries the build, and only when these files change. With `FROM=ghcr`, `deploy.sh` downloads them to the owner's computer, by the commit it has there, and copies them to the Pi as always. So k3s still downloads nothing, and the Pi needs no password for GitHub.
 
 ## Version 2 is already in view
 

@@ -16,10 +16,10 @@ certificates_sha256=7c99af3441710ffb4c0988c87a36a1448b293d4c99bf4e5ca8d3adbfc1f6
 work=$(mktemp -d /tmp/face-k3s-test.XXXXXX)
 
 clean_up() {
-  docker rm --force --volumes "$name" "$name-second" "$name-outside" "$name-client" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$name-second" "$name-outside" "$name-client" "$name-store" >/dev/null 2>&1 || true
   docker volume rm "$name" >/dev/null 2>&1 || true
   docker network rm "$name" >/dev/null 2>&1 || true
-  docker image rm "$FACE_IMAGE" >/dev/null 2>&1 || true
+  docker image rm "$FACE_IMAGE" ${store:+"$store/face-database:latest"} >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 
@@ -579,6 +579,32 @@ newer=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.co
 [ "$(kubectl get secret database --output jsonpath='{.data.password}')" = "$password" ] \
   || fail "the password of the database has changed"
 client nas-is-on || fail "the new version does not know the old library"
+
+step "A version that was built elsewhere"
+# A small image store takes the place of ghcr.io.
+docker run --detach --name "$name-store" --publish 127.0.0.1::5000 registry:2 >/dev/null
+store=$(docker port "$name-store" 5000/tcp | head -n 1)/test
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  curl --silent --fail "http://${store%/test}/v2/" >/dev/null && break
+  [ "$try" != 10 ] || fail "the image store does not start"
+  sleep 1
+done
+if FROM=$store deploy >"$work/said" 2>&1; then fail "it deployed an image that nobody has built"; fi
+grep -q "cannot be downloaded" "$work/said" || fail "it does not say that there is no image"
+commit=$(git rev-parse --short=10 HEAD)
+echo "FROM $FACE_IMAGE" | docker build --quiet --provenance=false --label test=3 \
+  --tag "$store/face:$commit" - >/dev/null
+docker tag pgvector/pgvector:pg18-trixie "$store/face-database:latest"
+for built in "face:$commit" face-database:latest; do
+  docker push --quiet --platform linux/arm64 "$store/$built" >/dev/null || fail "$built cannot be uploaded"
+  docker image rm "$store/$built" >/dev/null
+done
+FROM=$store deploy || fail "the downloaded version does not start"
+downloaded=$(kubectl get deployment server --output jsonpath='{.spec.template.spec.containers[0].image}')
+[ "$downloaded" != "$newer" ] || fail "the downloaded version does not run"
+[ "$(docker image inspect --format '{{.Config.Labels.test}}' "$FACE_IMAGE")" = 3 ] \
+  || fail "it did not take the downloaded image"
+client nas-is-on || fail "the downloaded version does not know the old library"
 
 step "A folder is taken away for good"
 on_node "umount $photos/Family '$photos/Zdjęcia Anny' && rmdir '$photos/Zdjęcia Anny'"

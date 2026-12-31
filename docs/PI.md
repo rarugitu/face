@@ -130,6 +130,17 @@ This also gets the newest security updates for Python, Debian and Postgres, so r
 
 Changes to your settings also need `make deploy`.
 
+**Without building:** GitHub builds Face too, after each change on `main` has passed all checks. This downloads the images from there, and copies them to the Pi:
+
+```sh
+git pull
+make deploy PI=anna@raspberrypi.local FROM=ghcr
+```
+
+- It takes the images of exactly the commit that you have here. If GitHub has none for it, because the checks still run or have failed, it says so and changes nothing.
+- If the images are private, run `docker login ghcr.io` once on your computer. The password is a GitHub token that may read packages (`read:packages`).
+- The security updates are those from the day when GitHub built the images. Without `FROM`, you get the newest ones.
+
 ## The first scan
 
 With many photos, the first scan can take the Pi very long. Your Mac can help: see "Let your Mac help with a long scan" in the README.

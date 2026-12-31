@@ -25,7 +25,7 @@ stop: ## Stop the app and keep its data
 logs: ## Follow what the app reports
 	$(COMPOSE) logs --follow
 
-# FACE, WORKERS, TO, FILE and REPLACE reach the scripts through the environment, so paths may contain
+# FACE, FROM, WORKERS, TO, FILE and REPLACE reach the scripts through the environment, so paths may contain
 # spaces.
 help-scan: ## Let this Mac help with a long scan: make help-scan FACE=https://face.example.com
 	@for image in $(BASE_IMAGES); do \
@@ -69,7 +69,7 @@ check-backup: ## Back up and restore separate copies of the app (needs Docker)
 check-k3s: ## Deploy to a k3s in Docker, and check version 2 there (needs Docker and the internet)
 	./deploy/k3s/test.sh
 
-deploy: ## Build Face, and start it on the Pi: make deploy PI=user@host
+deploy: ## Build Face, or download it with FROM=ghcr, and start it on the Pi: make deploy PI=user@host
 	@./deploy/k3s/deploy.sh "$$PI"
 
 cleanup: ## Take Face out of the k3s on the Pi, after a question: make cleanup PI=user@host

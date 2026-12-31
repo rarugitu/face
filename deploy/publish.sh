@@ -50,11 +50,12 @@ if [ -z "$to" ]; then
   exit 0
 fi
 
+# deploy.sh asks for the image of a commit, so there is a tag without the number too.
 # Postgres first, and "latest" last, so that nobody gets half of a new version.
 say "Uploading $to/$database"
 docker buildx imagetools create --tag "$to/$database" --tag "$to/face-database:latest" \
   "${postgres%:*}@$digest" || fail "$database cannot be uploaded"
-for name in "$app" face:latest; do
+for name in "$app" "face:$commit" face:latest; do
   say "Uploading $to/$name"
   docker tag face:publish "$to/$name"
   docker push --quiet "$to/$name" || fail "$name cannot be uploaded"

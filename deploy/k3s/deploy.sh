@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds Face on this computer, copies it to the Pi and starts it there: deploy.sh user@pi
 # This computer needs Docker and ssh, and the Pi needs k3s. See docs/PI.md.
+# With FROM=ghcr it does not build Face, but downloads what GitHub built from the same commit. FROM can
+# also be another place that ../publish.sh uploaded to.
 # For tests: HOME_FOLDER is another folder like "example", FACE_IMAGE another name for the image
 # here, NEWEST=no uses the base images that are here already, and BUILD_OPTIONS go to "docker build".
 set -eu
@@ -10,6 +12,9 @@ pi=${1:-}
 settings=${HOME_FOLDER:-mine}
 image=${FACE_IMAGE:-face:pi}
 postgres=pgvector/pgvector:pg18-trixie # the same as in ../compose.yaml
+from=${FROM:-}
+[ "$from" != ghcr ] || from=ghcr.io/rarugitu
+commit=$(git rev-parse --short=10 HEAD)
 
 say() { echo "==> $1"; }
 
@@ -115,20 +120,35 @@ for folder in uploads backups; do
   esac
 done
 
-say "Building Face"
-if [ "${NEWEST:-yes}" = yes ]; then # with the newest security updates
-  for base in "$postgres" $(awk '$1 == "FROM" && $2 ~ /:/ { print $2 }' ../Dockerfile | sort -u); do
-    docker pull --quiet "$base" >/dev/null || docker image inspect "$base" >/dev/null 2>&1 \
-      || fail "$base cannot be downloaded"
-  done
+download() {
+  docker pull --quiet --platform linux/arm64 "$1" >/dev/null && return
+  fail "$1 cannot be downloaded. GitHub makes the images of a commit after its checks on main have passed. If they are private, run \"docker login ghcr.io\" first. Without FROM, this computer builds Face itself"
+}
+if [ -n "$from" ]; then
+  say "Downloading Face from $from"
+  postgres=$from/face-database:latest
+  download "$from/face:$commit"
+  download "$postgres"
+  docker tag "$from/face:$commit" "$image"
+  docker image rm "$from/face:$commit" >/dev/null # only this name
+else
+  say "Building Face"
+  if [ "${NEWEST:-yes}" = yes ]; then # with the newest security updates
+    for base in "$postgres" $(awk '$1 == "FROM" && $2 ~ /:/ { print $2 }' ../Dockerfile | sort -u); do
+      docker pull --quiet "$base" >/dev/null || docker image inspect "$base" >/dev/null 2>&1 \
+        || fail "$base cannot be downloaded"
+    done
+  fi
+  # Without a note of when it was built, so that the same image keeps the same number.
+  # shellcheck disable=SC2086 # a list
+  docker build --quiet --provenance=false ${BUILD_OPTIONS:-} --tag "$image" --file ../Dockerfile ../.. >/dev/null \
+    || fail "the image cannot be built. \"docker build --file deploy/Dockerfile .\" shows why"
 fi
-# Without a note of when it was built, so that the same image keeps the same number.
-# shellcheck disable=SC2086 # a list
-docker build --quiet --provenance=false ${BUILD_OPTIONS:-} --tag "$image" --file ../Dockerfile ../.. >/dev/null \
-  || fail "the image cannot be built. \"docker build --file deploy/Dockerfile .\" shows why"
 
-commit=$(git rev-parse --short=10 HEAD)
-[ -z "$(git status --porcelain --untracked-files=no)" ] || commit=$commit-changed
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  commit=$commit-changed
+  [ -z "$from" ] || say "Note: files here have changed since the last commit. The downloaded Face does not have that"
+fi
 
 number() {
   docker image inspect --format '{{.Architecture}} {{.Id}}' "$1" \
