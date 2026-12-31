@@ -177,6 +177,8 @@ export const text = {
 
   search: "Search",
   searchButton: "Search",
+  changeSearch: "Change the search",
+  searchedFor: (conditions: string[]) => `Photos ${listOf(conditions)}`,
   newSearch: "Start a new search",
   choicesProblem:
     "The people, dates and places to choose from could not be loaded.",

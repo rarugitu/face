@@ -618,3 +618,30 @@ test("returns to the login page when the login has ended", async () => {
   render(<App />);
   await screen.findByRole("heading", { name: text.loginTitle });
 });
+
+test("on a small screen, a search closes the form and says what was searched", async () => {
+  await open();
+  // The styles only use this on small screens, where it hides the form.
+  const isClosed = () => document.querySelector(".search-form.closed") !== null;
+  const change = () => button(text.changeSearch);
+  expect(isClosed()).toBe(false);
+  expect(screen.queryByRole("button", { name: text.changeSearch })).toBeNull();
+  tick(text.peopleInPhoto, "Anna");
+  tick(text.peopleInPhoto, "Tom");
+  await search();
+  expect(isClosed()).toBe(true);
+  expect(change()).toHaveAttribute("aria-expanded", "false");
+  screen.getByText(text.searchedFor(["with Anna", "with Tom"]));
+
+  fireEvent.click(change());
+  expect(isClosed()).toBe(false);
+  expect(change()).toHaveAttribute("aria-expanded", "true");
+  await search(); // the same again
+  expect(isClosed()).toBe(true);
+
+  fireEvent.click(change());
+  fireEvent.click(button(text.newSearch));
+  await settle();
+  expect(address()).toBe("");
+  expect(isClosed()).toBe(false);
+});

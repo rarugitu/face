@@ -46,7 +46,7 @@ function Ways(props: { ways: Way[] }) {
 const isDay = (day: string) => !Number.isNaN(Date.parse(`${day}T00:00:00`));
 
 /** Every condition of a search, with the search that is left without it. */
-function conditionsOf(
+export function conditionsOf(
   params: URLSearchParams,
   nameOf: NameOf,
   choices: SearchChoices | undefined,

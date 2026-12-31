@@ -14,6 +14,9 @@
   color: var(--text);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+  /* Phones that are turned must not make some of the text larger. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 * {
@@ -22,6 +25,7 @@
 
 body {
   margin: 0;
+  overflow-wrap: break-word; /* long names */
 }
 
 :focus-visible {
@@ -54,7 +58,8 @@ nav a[aria-current="page"] {
 
 nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0 1rem;
 }
 
 .account {
@@ -86,6 +91,7 @@ button,
 input {
   font: inherit;
   color: inherit;
+  max-width: 100%;
   min-height: 2.75rem;
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--line);
@@ -94,6 +100,7 @@ input {
 }
 
 button {
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -105,6 +112,7 @@ button.main {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* no wider than the place it is in */
   gap: 0.25rem;
   margin-block: 1rem;
 }
@@ -164,6 +172,7 @@ dialog h2 {
 
 .drop {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   max-width: 40rem;
   padding: 1rem;
@@ -509,8 +518,15 @@ select {
   font: inherit;
 }
 
+/* Only on small screens, see the end of this file. */
+.search-form .summary,
+.for-fingers {
+  display: none;
+}
+
 .search {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   max-width: 50rem;
 }
@@ -662,4 +678,141 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
+}
+
+/*
+ * Phones and tablets. No computer window is as narrow as 30rem, and some phones with a pen say that
+ * they have something more exact than a finger.
+ */
+@media (pointer: coarse), (max-width: 30rem) {
+  /* Large enough for a finger. Photos and faces are links that are larger anyway. */
+  :where(main, footer, header nav, dialog) a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .people a:has(.face) {
+    display: block;
+  }
+
+  summary,
+  .choice {
+    min-height: 2.75rem;
+  }
+
+  summary,
+  .search summary {
+    padding-block: 0.625rem;
+  }
+
+  small {
+    font-size: 0.875rem;
+  }
+
+  .for-keys {
+    display: none;
+  }
+
+  .for-fingers {
+    display: block;
+  }
+
+  /* These would cover most of a phone, and what has the focus below them. */
+  main .tools {
+    position: static;
+  }
+
+  .people :is(a, input, button) {
+    scroll-margin-block: 1rem 6rem;
+  }
+}
+
+/* Phones, upright and sideways. */
+@media (max-width: 30rem),
+  (pointer: coarse) and (max-width: 50rem),
+  (pointer: coarse) and (max-height: 30rem) {
+  header {
+    gap: 0 0.75rem;
+    padding: 0.25rem 1rem;
+  }
+
+  header nav {
+    flex: 1 1 calc(100% - 4rem); /* beside the name of the app */
+    gap: 0 0.75rem;
+  }
+
+  header button {
+    padding-inline: 0.6rem;
+    font-size: 0.875rem;
+  }
+
+  .account {
+    flex: 1 1 4rem;
+    overflow: hidden;
+    text-align: end;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  main.narrow {
+    margin-block: 0;
+  }
+
+  h1 {
+    margin-block: 0.5rem;
+    font-size: 1.5rem;
+  }
+
+  h2 {
+    margin-block: 1rem 0.5rem;
+    font-size: 1.25rem;
+  }
+
+  .photo-grid {
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+    gap: 0.25rem;
+  }
+
+  /* About a program on a Mac. */
+  .on-computers {
+    display: none;
+  }
+
+  /* After a search, its results come first. */
+  .search-form .summary {
+    display: block;
+  }
+
+  .search-form .summary p {
+    margin-block: 0 0.5rem;
+  }
+
+  .search-form.closed .search {
+    display: none;
+  }
+
+  .search {
+    margin-block: 0.75rem;
+  }
+
+  .search fieldset {
+    padding-inline: 0.75rem;
+  }
+
+  .search ul {
+    max-height: min(20rem, 60vh);
+  }
+
+  .search .side-by-side .field {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  /* Safari on iPhone gives fields for dates a width of their own. */
+  .search .field :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
 }

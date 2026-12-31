@@ -279,7 +279,9 @@ export function PhotosPage(props: {
           }}
         />
         <small id="add-photos-hint">{text.addPhotosHint}</small>
-        <small id="add-photos-mac">{text.addPhotosFromMac}</small>
+        <small id="add-photos-mac" className="on-computers">
+          {text.addPhotosFromMac}
+        </small>
         <p role="status">
           {uploading.total > 0 &&
             text.uploading(uploading.done + 1, uploading.total)}

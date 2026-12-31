@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { findPhotos } from "../api";
 import { FaceLink } from "../parts/FaceLink";
@@ -10,7 +10,7 @@ import {
   searchAddress,
 } from "../parts/searchAddress";
 import { SearchForm } from "../parts/SearchForm";
-import { SearchResults } from "../parts/SearchResults";
+import { conditionsOf, SearchResults } from "../parts/SearchResults";
 import { PhotoViewer } from "../parts/PhotoViewer";
 import { useResultNeighbours } from "../parts/useResultNeighbours";
 import { useSearch } from "../parts/useSearch";
@@ -52,23 +52,70 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
     ...new Set([...peopleIn(params), ...peopleOutside(params)]),
   ]);
 
+  // On a small screen, the form makes room for the results after each search. The styles of
+  // .search-form decide what is small. Elsewhere, the form is always there.
+  const conditions = change(params, []).toString();
+  const searchedFor = conditionsOf(params, nameOf, choices);
+  const isNew = conditions === "";
+  const [form, setForm] = useState({ conditions, open: isNew });
+  // Another search was opened, for example with Back.
+  if (form.conditions !== conditions) setForm({ conditions, open: isNew });
+  const formId = useId();
+  const openForm = useRef<HTMLButtonElement>(null);
+  const hasSearched = useRef(false);
+  useLayoutEffect(() => {
+    const button = openForm.current;
+    if (!hasSearched.current || !button) return;
+    hasSearched.current = false;
+    // Where the form is always there, this button is hidden and there is nothing to do.
+    if (!button.offsetParent) return;
+    // The button that was pressed has just disappeared.
+    button.focus({ preventScroll: true });
+    button.parentElement?.scrollIntoView();
+  });
+
   return (
     <Page title={text.search}>
       <p>
         <Link to="/search/example">{text.searchWithPhoto}</Link>
       </p>
       {choices && (
-        <SearchForm
-          query={change(params, []).toString()}
-          choices={choices}
-          people={people}
-          busy={busy}
-          onSearch={(next) => {
-            // The same search again is not another step for Back.
-            if (next.toString() === query) again();
-            else void navigate(searchAddress(next));
-          }}
-        />
+        <div className={form.open ? "search-form" : "search-form closed"}>
+          {!isNew && (
+            <div className="summary">
+              {searchedFor.length > 0 && (
+                <p>{text.searchedFor(searchedFor.map(({ label }) => label))}</p>
+              )}
+              <button
+                type="button"
+                ref={openForm}
+                aria-expanded={form.open}
+                aria-controls={formId}
+                onClick={() => {
+                  setForm({ conditions, open: !form.open });
+                }}
+              >
+                {text.changeSearch}
+              </button>
+            </div>
+          )}
+          <div id={formId}>
+            <SearchForm
+              query={conditions}
+              choices={choices}
+              people={people}
+              busy={busy}
+              onSearch={(next) => {
+                // The same search again is not another step for Back.
+                if (next.toString() === query) again();
+                else void navigate(searchAddress(next));
+                if (next.size === 0) return;
+                setForm({ conditions, open: false });
+                hasSearched.current = true;
+              }}
+            />
+          </div>
+        </div>
       )}
       {!choices && !failed && <p>{text.loading}</p>}
       {failed && !choices && answer?.outcome.kind !== "failed" && (
