@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,3 +19,14 @@ class Settings(BaseSettings):
     # Names of the website besides 127.0.0.1 and localhost, with spaces or commas between them.
     # Requests for other names are refused.
     allowed_hosts: str = ""
+    # Where people open the website, such as https://face.example.com. Only needed for iam, and only
+    # when that is not this computer.
+    address: str | None = None
+    # The login service for everyone but the first account, such as https://iam.example.com.
+    iam_address: str | None = None
+    iam_client: str = "face"  # what iam calls this app
+
+    @field_validator("address", "iam_address")
+    @classmethod
+    def without_slash(cls, address: str | None) -> str | None:
+        return address.rstrip("/") if address else None

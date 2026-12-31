@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { findSimilarToFace, type SimilarPhoto } from "../api";
 import { describePhoto } from "../parts/describePhoto";
 import { FacePicture } from "../parts/FacePicture";
+import { useMayChange } from "../parts/mayChange";
 import { Page } from "../parts/Page";
 import { lastOf } from "../parts/searchAddress";
 import { SimilarPhotos } from "../parts/SimilarPhotos";
@@ -69,6 +70,7 @@ function OneFace(props: { id: number; onLoggedOut: () => void }) {
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const [changes, setChanges] = useState(0);
   const undone = useUndone();
+  const mayChange = useMayChange();
   const find = useCallback(
     (query: string) => findSimilarToFace(id, query),
     [id],
@@ -97,18 +99,22 @@ function OneFace(props: { id: number; onLoggedOut: () => void }) {
         address={address}
         inHistory
         version={changes + undone}
-        below={(photo) => (
-          <SimilarFace
-            photo={photo}
-            chosen={chosen.has(photo.face_id)}
-            onChoose={(isChosen) => {
-              const next = new Set(chosen);
-              if (isChosen) next.add(photo.face_id);
-              else next.delete(photo.face_id);
-              setChosen(next);
-            }}
-          />
-        )}
+        below={
+          mayChange
+            ? (photo) => (
+                <SimilarFace
+                  photo={photo}
+                  chosen={chosen.has(photo.face_id)}
+                  onChoose={(isChosen) => {
+                    const next = new Set(chosen);
+                    if (isChosen) next.add(photo.face_id);
+                    else next.delete(photo.face_id);
+                    setChosen(next);
+                  }}
+                />
+              )
+            : undefined
+        }
         onLoggedOut={props.onLoggedOut}
       />
       <p>

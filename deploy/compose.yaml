@@ -23,7 +23,7 @@ x-app: &app
   build:
     context: ..
     dockerfile: deploy/Dockerfile
-  environment:
+  environment: &settings
     FACE_DATABASE_URL: postgresql+psycopg://face:${FACE_DB_PASSWORD}@database:5432/face
     FACE_PHOTOS_DIR: ${FACE_PHOTO_FOLDER:+/photos}
     FACE_STORAGE_DIR: /storage
@@ -74,6 +74,13 @@ services:
 
   server:
     <<: *app
+    environment:
+      <<: *settings
+      # Logging in through iam, see "Family accounts" in the README. Without it, only the first
+      # account can log in.
+      FACE_ADDRESS: ${FACE_ADDRESS:-}
+      FACE_IAM_ADDRESS: ${FACE_IAM_ADDRESS:-}
+      FACE_IAM_CLIENT: ${FACE_IAM_CLIENT:-face}
     ports:
       - 127.0.0.1:${FACE_PORT:-8080}:8080 # this computer only
     networks: [inside, outside]

@@ -2,13 +2,15 @@
 export interface Account {
   name: string;
   role: "owner" | "family";
-  /** The owner set the password. Until they choose another one, they can do nothing else. */
-  must_choose_password: boolean;
 }
 
 export interface SessionState {
   needs_setup: boolean;
   account: Account | null;
+  /** The name of the login service on the internet, if there is one. */
+  iam: string | null;
+  /** Whether people can look at everything without a login. */
+  visitors_may_look: boolean;
 }
 
 export interface GonePhoto {
@@ -287,8 +289,10 @@ export async function logIn(name: string, password: string): Promise<Account> {
   return (await response.json()) as Account;
 }
 
-export async function logOut(): Promise<void> {
-  await post("/api/logout");
+/** Gives the address that also ends the login at the login service, if that is needed. */
+export async function logOut(): Promise<string | null> {
+  const response = await post("/api/logout");
+  return ((await response.json()) as { next: string | null }).next;
 }
 
 export async function changePassword(
@@ -298,33 +302,22 @@ export async function changePassword(
   await post("/api/password", { current, new: password });
 }
 
-/** Replaces the first password, which was used a moment ago to log in. */
-export async function chooseOwnPassword(password: string): Promise<void> {
-  await post("/api/password", { new: password });
-}
-
 export interface ListedAccount extends Account {
   id: number;
 }
 
-/** Everyone who can log in. Only for the owner, as are the three below. */
+/** Everyone who has logged in. Only for the owner, as are the two below. */
 export async function getAccounts(): Promise<ListedAccount[]> {
   const response = await request("/api/accounts");
   return ((await response.json()) as { accounts: ListedAccount[] }).accounts;
 }
 
-export async function createAccount(
-  name: string,
-  password: string,
-): Promise<void> {
-  await post("/api/accounts", { name, password });
-}
-
-export async function resetPassword(
-  id: number,
-  password: string,
-): Promise<void> {
-  await post(`/api/accounts/${String(id)}/password`, { password });
+export async function letVisitorsLook(mayLook: boolean): Promise<void> {
+  await request("/api/visitors", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ may_look: mayLook }),
+  });
 }
 
 export async function removeAccount(id: number): Promise<void> {

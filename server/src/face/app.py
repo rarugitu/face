@@ -70,8 +70,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     refuse_removed_accounts(app)
     passwords = Passwords()
-    app.include_router(login_routes(engine, passwords))
-    app.include_router(account_routes(engine, passwords))
+    app.include_router(login_routes(engine, passwords, settings))
+    app.include_router(account_routes(engine))
     app.include_router(folder_routes(engine, settings, storage))
     app.include_router(upload_routes(engine, storage))
     app.include_router(photo_routes(engine, settings, storage))

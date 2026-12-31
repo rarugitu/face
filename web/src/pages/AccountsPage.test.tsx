@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ListedAccount } from "../api";
 import { Messages } from "../parts/Messages";
@@ -14,14 +15,30 @@ let refuse: number | undefined;
 beforeEach(() => {
   vi.resetAllMocks();
   accounts = [
-    { id: 1, name: "Owner", role: "owner", must_choose_password: false },
-    { id: 2, name: "Eve <b>", role: "family", must_choose_password: false },
+    { id: 1, name: "Owner", role: "owner" },
+    { id: 2, name: "Eve <b>", role: "family" },
   ];
   changes = [];
   refuse = undefined;
 });
 
-async function open() {
+/** The page, with what the app remembers around it. */
+function Accounts(props: { iam: string | null }) {
+  const [mayLook, setMayLook] = useState(false);
+  const account = { name: "Owner", role: "owner" as const };
+  return (
+    <AccountsPage
+      session={{
+        ...{ needs_setup: false, account, iam: props.iam },
+        visitors_may_look: mayLook,
+      }}
+      onVisitors={setMayLook}
+      onLoggedOut={onLoggedOut}
+    />
+  );
+}
+
+async function open({ iam = "iam.example.com" }: { iam?: string | null } = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn((address: string, options?: RequestInit) => {
@@ -32,66 +49,56 @@ async function open() {
       if (refuse)
         return Promise.resolve(new Response(null, { status: refuse }));
       if (method === "DELETE") accounts = accounts.slice(0, 1);
-      else if (address === "/api/accounts")
-        accounts.push({
-          id: 3,
-          name: (JSON.parse(body) as { name: string }).name,
-          role: "family",
-          must_choose_password: true,
-        });
       return Promise.resolve(new Response("{}"));
     }),
   );
   render(
     <Messages>
-      <AccountsPage onLoggedOut={onLoggedOut} />
+      <Accounts iam={iam} />
     </Messages>,
   );
   await screen.findByText("Owner", { selector: ".path" });
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
-const fill = (field: HTMLElement, value: string) =>
-  fireEvent.change(field, { target: { value } });
 
-test("creates an account and empties the form for the next one", async () => {
+test("explains how someone new gets an account", async () => {
   await open();
-  fill(screen.getByLabelText(text.name), " Tom ");
-  fill(screen.getByLabelText(text.firstPassword), "a first password");
-  fireEvent.click(button(text.createAccount));
-  await screen.findByText(text.accountCreated("Tom"));
-  await screen.findByText(text.accountStates.new);
-  expect(changes).toEqual([
-    'POST /api/accounts {"name":"Tom","password":"a first password"}',
-  ]);
-  expect(screen.getByLabelText(text.name)).toHaveValue("");
-  expect(screen.getByLabelText(text.firstPassword)).toHaveValue("");
+  for (const step of text.addAccountSteps("iam.example.com"))
+    screen.getByText(step);
 });
 
-test("keeps the form when the name is taken", async () => {
+test("says when no login service is set up", async () => {
+  await open({ iam: null });
+  screen.getByText(text.noIam);
+});
+
+test("lets visitors look, and keeps them out again", async () => {
   await open();
-  refuse = 409;
-  fill(screen.getByLabelText(text.name), "eve");
-  fill(screen.getByLabelText(text.firstPassword), "a first password");
-  fireEvent.click(button(text.createAccount));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    text.accountNameTaken,
+  const box = screen.getByRole("checkbox", { name: text.visitorsMayLook });
+  expect(box).not.toBeChecked();
+  expect(box).toHaveAccessibleDescription(
+    `${text.visitorsExplanation} ${text.visitorsWarning}`,
   );
-  expect(screen.getByLabelText(text.name)).toHaveValue("eve");
+  fireEvent.click(box);
+  await screen.findByText(text.visitorsLetIn);
+  expect(box).toBeChecked();
+  fireEvent.click(box);
+  await screen.findByText(text.visitorsKeptOut);
+  expect(box).not.toBeChecked();
+  expect(changes).toEqual([
+    'PUT /api/visitors {"may_look":true}',
+    'PUT /api/visitors {"may_look":false}',
+  ]);
 });
 
-test("resets a password", async () => {
+test("the box stays as it was when that did not work", async () => {
   await open();
-  fireEvent.click(button(text.resetPasswordOf("Eve <b>")));
-  const dialog = within(screen.getByRole("dialog"));
-  dialog.getByText(text.resetExplanation("Eve <b>"));
-  fill(dialog.getByLabelText(text.firstPassword), "another password");
-  fireEvent.click(dialog.getByRole("button", { name: text.resetPassword }));
-  await screen.findByText(text.passwordWasReset("Eve <b>"));
-  expect(changes).toEqual([
-    'POST /api/accounts/2/password {"password":"another password"}',
-  ]);
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  refuse = 500;
+  const box = screen.getByRole("checkbox", { name: text.visitorsMayLook });
+  fireEvent.click(box);
+  await screen.findByText(text.serverProblem);
+  expect(box).not.toBeChecked();
 });
 
 test("removes an account only after explaining what stays", async () => {
@@ -111,7 +118,7 @@ test("removes an account only after explaining what stays", async () => {
   expect(changes).toEqual(["DELETE /api/accounts/2"]);
 });
 
-test("the owner account can be neither reset nor removed here", async () => {
+test("the owner account cannot be removed here", async () => {
   await open();
   const owner = screen
     .getAllByRole("listitem")

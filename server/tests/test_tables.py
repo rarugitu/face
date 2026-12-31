@@ -60,8 +60,11 @@ def test_deleting_a_person_keeps_the_photos_and_faces(library: Connection):
 @pytest.mark.parametrize(
     "wrong",
     [
-        "INSERT INTO users (name, password_hash, role) VALUES ('OWNER', 'x', 'family')",
+        "INSERT INTO users (name, iam_id, role) VALUES ('OWNER', 'x', 'family')",
         "INSERT INTO users (name, password_hash, role) VALUES ('Tom', 'x', 'admin')",
+        "INSERT INTO users (name, password_hash, role) VALUES ('Tom', 'x', 'family')",
+        "INSERT INTO users (name, iam_id, role) VALUES ('Tom', 'x', 'owner')",
+        "INSERT INTO visitor_access (id, is_open) VALUES (2, true)",
         "INSERT INTO photos (content_hash, width, height) VALUES (sha256('one'), 1, 1)",
         "INSERT INTO photos (content_hash, width, height) VALUES ('short', 1, 1)",
         "UPDATE photos SET latitude = 50 WHERE id = 2",

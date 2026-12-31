@@ -100,14 +100,19 @@ class User(Table):
     __table_args__ = (
         CheckConstraint("name <> ''", name="name_not_empty"),
         Index("uq_users_name", func.lower(text("name")), unique=True),
+        # The first account has a password. Everyone else logs in through iam.
+        CheckConstraint(
+            "(role = 'owner') = (password_hash IS NOT NULL)"
+            " AND (role = 'family') = (iam_id IS NOT NULL)",
+            name="way_to_log_in",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str]
-    password_hash: Mapped[str]
+    password_hash: Mapped[str | None]
+    iam_id: Mapped[str | None] = mapped_column(unique=True)
     role: Mapped[Role] = mapped_column(one_of(Role, "role"))
-    # The owner has set the password, and so knows it.
-    must_choose_password: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -119,6 +124,17 @@ class LoginSession(Table):
     token_hash: Mapped[bytes] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey(User.id, ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime]
+    iam_token: Mapped[str | None]  # what iam said, for logging out there too
+
+
+class VisitorAccess(Table):
+    """Whether people may look at the library without a login. Without a row, they may not."""
+
+    __tablename__ = "visitor_access"
+    __table_args__ = (CheckConstraint("id = 1", name="only_one"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    is_open: Mapped[bool]
 
 
 class FailedLogin(Table):

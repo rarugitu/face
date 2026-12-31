@@ -14,6 +14,8 @@ case $COMPOSE_PROJECT_NAME in
     ;;
 esac
 export FACE_PORT="${SMOKE_PORT:-18080}"
+export FACE_IAM_PORT="$((FACE_PORT + 1))"
+export FACE_IAM_ADDRESS="http://127.0.0.1:$FACE_IAM_PORT"
 export FACE_DB_PASSWORD=smoke-test
 FACE_PHOTO_FOLDER=$(mktemp -d)
 export FACE_PHOTO_FOLDER

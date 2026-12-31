@@ -1,52 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  createAccount,
   getAccounts,
+  letVisitorsLook,
   type ListedAccount,
   removeAccount,
   RequestFailed,
-  resetPassword,
+  type SessionState,
 } from "../api";
 import { Dialog } from "../parts/Dialog";
-import { Field, Form } from "../parts/Form";
+import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
 import { text } from "../text/en";
 
-function describeState(account: ListedAccount): string {
-  if (account.role === "owner") return text.accountStates.owner;
-  return account.must_choose_password
-    ? text.accountStates.new
-    : text.accountStates.family;
-}
-
-/** Readable, because the owner has to pass it on. */
-function FirstPassword() {
-  return (
-    <div className="first-password">
-      <Field
-        label={text.firstPassword}
-        name="password"
-        autoComplete="off"
-        hint={text.firstPasswordHint}
-        minLength={10}
-        maxLength={200}
-      />
-    </div>
-  );
-}
-
-/** Where the owner creates, resets and removes the accounts of the family. */
-export function AccountsPage(props: { onLoggedOut: () => void }) {
-  const { onLoggedOut } = props;
+/** Where the owner sees and removes the accounts of the family, and lets visitors look. */
+export function AccountsPage(props: {
+  session: SessionState;
+  onVisitors: (mayLook: boolean) => void;
+  onLoggedOut: () => void;
+}) {
+  const { session, onVisitors, onLoggedOut } = props;
   const [accounts, setAccounts] = useState<ListedAccount[]>();
   const [failed, setFailed] = useState(false);
-  const [asking, setAsking] = useState<{
-    about: ListedAccount;
-    to: "reset" | "remove";
-  }>();
-  const [created, setCreated] = useState(0);
+  const [removing, setRemoving] = useState<ListedAccount>();
+  const [busy, setBusy] = useState(false);
   const list = useRef<HTMLHeadingElement>(null);
+  const hint = useId();
   const showMessage = useMessage();
 
   const look = useCallback(async () => {
@@ -63,29 +42,24 @@ export function AccountsPage(props: { onLoggedOut: () => void }) {
     void Promise.resolve().then(look);
   }, [look]);
 
-  /** The form explains every other problem. */
-  async function change(act: () => Promise<void>, message: string) {
+  async function letLook(mayLook: boolean) {
+    if (busy) return;
+    setBusy(true);
     try {
-      await act();
+      await letVisitorsLook(mayLook);
+      onVisitors(mayLook);
+      showMessage(mayLook ? text.visitorsLetIn : text.visitorsKeptOut);
     } catch (error) {
-      if (!(error instanceof RequestFailed) || error.status !== 401)
-        throw error;
-      onLoggedOut();
-      return;
+      if (error instanceof RequestFailed && error.status === 401) onLoggedOut();
+      else showMessage(text.serverProblem);
+    } finally {
+      setBusy(false);
     }
-    showMessage(message);
-    setAsking(undefined);
-    await look();
   }
 
   const close = () => {
-    setAsking(undefined);
+    setRemoving(undefined);
   };
-  const cancel = (
-    <button type="button" onClick={close}>
-      {text.cancel}
-    </button>
-  );
 
   return (
     <Page title={text.accounts}>
@@ -104,97 +78,78 @@ export function AccountsPage(props: { onLoggedOut: () => void }) {
             {accounts.map((account) => (
               <li key={account.id}>
                 <span className="path">{account.name}</span>
-                <span>{describeState(account)}</span>
+                <span>{text.accountStates[account.role]}</span>
                 {account.role === "family" && (
-                  <>
-                    <button
-                      type="button"
-                      aria-label={text.resetPasswordOf(account.name)}
-                      onClick={() => {
-                        setAsking({ about: account, to: "reset" });
-                      }}
-                    >
-                      {text.resetPassword}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={text.removeAccountOf(account.name)}
-                      onClick={() => {
-                        setAsking({ about: account, to: "remove" });
-                      }}
-                    >
-                      {text.removeAccount}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    aria-label={text.removeAccountOf(account.name)}
+                    onClick={() => {
+                      setRemoving(account);
+                    }}
+                  >
+                    {text.removeAccount}
+                  </button>
                 )}
               </li>
             ))}
           </ul>
         </section>
       )}
-      <section className="narrow-form">
+      <section>
         <h2>{text.addAccount}</h2>
-        <Form
-          button={text.createAccount}
-          reasons={{ 409: text.accountNameTaken, 422: text.setupRefused }}
-          onSend={async (value) => {
-            const name = value("name").trim();
-            await change(
-              () => createAccount(name, value("password")),
-              text.accountCreated(name),
-            );
-            setCreated((before) => before + 1);
-          }}
-        >
-          {/* The key empties the fields for the next one. The button keeps the focus. */}
-          <div key={created}>
-            <Field
-              label={text.name}
-              name="name"
-              autoComplete="off"
-              maxLength={100}
-            />
-            <FirstPassword />
-          </div>
-        </Form>
+        {session.iam ? (
+          <ol>
+            {text.addAccountSteps(session.iam).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        ) : (
+          <p>{text.noIam}</p>
+        )}
       </section>
-      {asking?.to === "reset" && (
-        <Dialog title={text.resetPasswordOf(asking.about.name)} onClose={close}>
-          <Form
-            button={text.resetPassword}
-            reasons={{ 404: text.accountGone, 422: text.setupRefused }}
-            onSend={(value) =>
-              change(
-                () => resetPassword(asking.about.id, value("password")),
-                text.passwordWasReset(asking.about.name),
-              )
-            }
-            extraButton={cancel}
-          >
-            <p>{text.resetExplanation(asking.about.name)}</p>
-            <FirstPassword />
-          </Form>
-        </Dialog>
-      )}
-      {asking?.to === "remove" && (
-        <Dialog
-          title={text.removeAccountTitle(asking.about.name)}
-          onClose={close}
-        >
+      <section>
+        <h2>{text.visitors}</h2>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={session.visitors_may_look}
+            aria-describedby={hint}
+            onChange={(event) => void letLook(event.target.checked)}
+          />
+          {text.visitorsMayLook}
+        </label>
+        <div id={hint}>
+          <p>{text.visitorsExplanation}</p>
+          <p>{text.visitorsWarning}</p>
+        </div>
+      </section>
+      {removing && (
+        <Dialog title={text.removeAccountTitle(removing.name)} onClose={close}>
           <Form
             button={text.removeAccount}
             reasons={{ 404: text.accountGone }}
             onSend={async () => {
-              await change(
-                () => removeAccount(asking.about.id),
-                text.accountRemoved(asking.about.name),
-              );
+              try {
+                await removeAccount(removing.id);
+              } catch (error) {
+                if (!(error instanceof RequestFailed) || error.status !== 401)
+                  throw error;
+                onLoggedOut();
+                return;
+              }
+              showMessage(text.accountRemoved(removing.name));
+              close();
+              await look();
               // The button that opened this is gone.
               list.current?.focus();
             }}
-            extraButton={cancel}
+            extraButton={
+              <button type="button" onClick={close}>
+                {text.cancel}
+              </button>
+            }
           >
-            {text.removeAccountExplanation(asking.about.name).map((part) => (
+            {text.removeAccountExplanation(removing.name).map((part) => (
               <p key={part}>{part}</p>
             ))}
           </Form>

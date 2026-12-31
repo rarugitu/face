@@ -14,6 +14,7 @@ dependencies = [
     "pillow-heif",
     "psycopg[binary]",
     "pydantic-settings",
+    "pyjwt[crypto]",
     "sqlalchemy",
     "uvicorn",
 ]

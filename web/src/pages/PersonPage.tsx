@@ -20,6 +20,7 @@ import {
 import { Dialog } from "../parts/Dialog";
 import { FacePicture } from "../parts/FacePicture";
 import { Field, Form } from "../parts/Form";
+import { useMayChange } from "../parts/mayChange";
 import { NameForm } from "../parts/NameForm";
 import { Page } from "../parts/Page";
 import { Pages } from "../parts/Pages";
@@ -104,6 +105,7 @@ function OnePerson(props: {
     "rename" | "merge" | "move" | "delete"
   >();
   const [question, setQuestion] = useState<SamePersonQuestion>();
+  const mayChange = useMayChange();
   const newestLook = useRef(0);
   const navigate = useNavigate();
   const showMessage = useMessage();
@@ -284,24 +286,26 @@ function OnePerson(props: {
       {person.face_id !== null && (
         <div className="main-picture">
           <FacePicture face={person.face_id} alt={text.mainPicture} />
-          <div>
-            <p>
-              {person.face_chosen
-                ? text.mainPictureChosen
-                : text.mainPictureAutomatic}
-            </p>
-            {/* Always here, so that the focus is not lost after using it. */}
-            <button
-              type="button"
-              aria-disabled={!person.face_chosen || busy}
-              onClick={pickAutomatically}
-            >
-              {text.pickAutomatically}
-            </button>
-          </div>
+          {mayChange && (
+            <div>
+              <p>
+                {person.face_chosen
+                  ? text.mainPictureChosen
+                  : text.mainPictureAutomatic}
+              </p>
+              {/* Always here, so that the focus is not lost after using it. */}
+              <button
+                type="button"
+                aria-disabled={!person.face_chosen || busy}
+                onClick={pickAutomatically}
+              >
+                {text.pickAutomatically}
+              </button>
+            </div>
+          )}
         </div>
       )}
-      {isGroup && (
+      {isGroup && mayChange && (
         <div className="narrow-form">
           <NameForm
             label={text.whoIsThis}
@@ -323,7 +327,7 @@ function OnePerson(props: {
             {isGroup ? text.allPhotosOfGroup : text.allPhotosOf(name)}
           </Link>
         )}
-        {!isGroup && (
+        {!isGroup && mayChange && (
           <>
             <button
               type="button"
@@ -343,15 +347,17 @@ function OnePerson(props: {
             </button>
           </>
         )}
-        <button
-          type="button"
-          aria-disabled={busy}
-          onClick={() => {
-            hide(!person.hidden);
-          }}
-        >
-          {person.hidden ? text.showAgain : text.hide}
-        </button>
+        {mayChange && (
+          <button
+            type="button"
+            aria-disabled={busy}
+            onClick={() => {
+              hide(!person.hidden);
+            }}
+          >
+            {person.hidden ? text.showAgain : text.hide}
+          </button>
+        )}
         {!isGroup && props.isOwner && (
           <button
             type="button"
@@ -368,95 +374,89 @@ function OnePerson(props: {
         {person.faces === 0 ? (
           <p>{text.noFacesOfPerson}</p>
         ) : (
-          <>
-            <p>{text.facesHint}</p>
-            <div className="tools">
-              <span role="status">{text.chosenFaces(chosenFaces.length)}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setChosen(
-                    new Set([
-                      ...chosenFaces,
-                      ...faces.faces.map((face) => face.id),
-                    ]),
-                  );
-                }}
-              >
-                {text.chooseAllFaces}
-              </button>
-              <button
-                type="button"
-                aria-disabled={chosenFaces.length === 0}
-                onClick={() => {
-                  setChosen(new Set());
-                }}
-              >
-                {text.chooseNone}
-              </button>
-              <button
-                type="button"
-                aria-disabled={nobodyChosen}
-                onClick={() => {
-                  changeFaces(async () => {
-                    const { answers } = await moveFaces(id, chosenFaces);
-                    return [text.facesConfirmed(chosenFaces.length), answers];
-                  });
-                }}
-              >
-                {text.confirmFaces}
-              </button>
-              <button
-                type="button"
-                aria-disabled={onlyFace === undefined}
-                onClick={() => {
-                  if (onlyFace === undefined) return;
-                  changeFaces(async () => {
-                    await choosePicture(id, onlyFace);
-                    return [text.mainPictureChanged];
-                  });
-                }}
-              >
-                {text.useAsMainPicture}
-              </button>
-              <button
-                type="button"
-                aria-disabled={nobodyChosen}
-                onClick={() => {
-                  if (!nobodyChosen) setDialog("move");
-                }}
-              >
-                {text.moveFaces}
-              </button>
-              <button
-                type="button"
-                aria-disabled={nobodyChosen}
-                onClick={() => {
-                  changeFaces(async () => {
-                    const { answers } = await takeFacesAway(id, chosenFaces);
-                    return [text.facesTakenAway(chosenFaces.length), answers];
-                  });
-                }}
-              >
-                {isGroup ? text.takeOutOfGroup : text.takeFacesAway(name)}
-              </button>
-            </div>
-          </>
+          mayChange && (
+            <>
+              <p>{text.facesHint}</p>
+              <div className="tools">
+                <span role="status">
+                  {text.chosenFaces(chosenFaces.length)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChosen(
+                      new Set([
+                        ...chosenFaces,
+                        ...faces.faces.map((face) => face.id),
+                      ]),
+                    );
+                  }}
+                >
+                  {text.chooseAllFaces}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={chosenFaces.length === 0}
+                  onClick={() => {
+                    setChosen(new Set());
+                  }}
+                >
+                  {text.chooseNone}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={nobodyChosen}
+                  onClick={() => {
+                    changeFaces(async () => {
+                      const { answers } = await moveFaces(id, chosenFaces);
+                      return [text.facesConfirmed(chosenFaces.length), answers];
+                    });
+                  }}
+                >
+                  {text.confirmFaces}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={onlyFace === undefined}
+                  onClick={() => {
+                    if (onlyFace === undefined) return;
+                    changeFaces(async () => {
+                      await choosePicture(id, onlyFace);
+                      return [text.mainPictureChanged];
+                    });
+                  }}
+                >
+                  {text.useAsMainPicture}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={nobodyChosen}
+                  onClick={() => {
+                    if (!nobodyChosen) setDialog("move");
+                  }}
+                >
+                  {text.moveFaces}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={nobodyChosen}
+                  onClick={() => {
+                    changeFaces(async () => {
+                      const { answers } = await takeFacesAway(id, chosenFaces);
+                      return [text.facesTakenAway(chosenFaces.length), answers];
+                    });
+                  }}
+                >
+                  {isGroup ? text.takeOutOfGroup : text.takeFacesAway(name)}
+                </button>
+              </div>
+            </>
+          )
         )}
         <ul className="people faces">
-          {faces.faces.map((face, index) => (
-            <li key={face.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={chosen.has(face.id)}
-                  onChange={(event) => {
-                    const next = new Set(chosen);
-                    if (event.target.checked) next.add(face.id);
-                    else next.delete(face.id);
-                    setChosen(next);
-                  }}
-                />
+          {faces.faces.map((face, index) => {
+            const picture = (
+              <>
                 <FacePicture
                   face={face.id}
                   alt={text.faceNumber(
@@ -467,18 +467,39 @@ function OnePerson(props: {
                 {face.id === person.face_id && (
                   <small>{text.isMainPicture}</small>
                 )}
-              </label>
-              <Link
-                to={`/photos/${String(face.photo_id)}`}
-                state={FROM_LIST}
-                aria-label={text.photoOfFace(
-                  pagesBefore.length * FACES_ON_A_PAGE + index + 1,
+              </>
+            );
+            return (
+              <li key={face.id}>
+                {mayChange ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={chosen.has(face.id)}
+                      onChange={(event) => {
+                        const next = new Set(chosen);
+                        if (event.target.checked) next.add(face.id);
+                        else next.delete(face.id);
+                        setChosen(next);
+                      }}
+                    />
+                    {picture}
+                  </label>
+                ) : (
+                  picture
                 )}
-              >
-                {text.photoOf}
-              </Link>
-            </li>
-          ))}
+                <Link
+                  to={`/photos/${String(face.photo_id)}`}
+                  state={FROM_LIST}
+                  aria-label={text.photoOfFace(
+                    pagesBefore.length * FACES_ON_A_PAGE + index + 1,
+                  )}
+                >
+                  {text.photoOf}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
         <Pages
           label={text.facePages}

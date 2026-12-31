@@ -4,8 +4,8 @@ import { LICENCES } from "../licences";
 import { App } from "./App";
 import { text } from "./text/en";
 
-const owner = { name: "Owner", role: "owner", must_choose_password: false };
-const eve = { name: "Eve", role: "family", must_choose_password: false };
+const owner = { name: "Owner", role: "owner" };
+const eve = { name: "Eve", role: "family" };
 
 /** Answers each address with what the test gives, and fails for any other. */
 function serverAnswers(answers: Record<string, () => Response>) {
@@ -20,8 +20,13 @@ function serverAnswers(answers: Record<string, () => Response>) {
   );
 }
 
-function session(needs_setup: boolean, account: typeof owner | null) {
-  return () => Response.json({ needs_setup, account });
+function session(
+  needs_setup: boolean,
+  account: typeof owner | null,
+  more: { iam?: string; visitors_may_look?: boolean } = {},
+) {
+  const others = { iam: null, visitors_may_look: false, ...more };
+  return () => Response.json({ needs_setup, account, ...others });
 }
 
 function fill(label: string, value: string) {
@@ -156,33 +161,97 @@ test("can try again when the server cannot be reached", async () => {
   await screen.findByRole("heading", { name: text.loginTitle });
 });
 
-test("whoever has a first password chooses another one before anything else", async () => {
-  window.history.replaceState(null, "", "/people");
-  let status = 409;
+test("the first choice is to log in with a passkey", async () => {
   serverAnswers({
-    "/api/session": session(false, { ...eve, must_choose_password: true }),
-    "/api/password": () => new Response(null, { status }),
+    "/api/session": session(false, null, { iam: "iam.example.com" }),
   });
   render(<App />);
-  const title = { name: text.choosePasswordTitle };
-  expect(await screen.findByRole("heading", title)).toHaveFocus();
-  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
-  fill(text.newPassword, "the first password");
-  fill(text.repeatPassword, "the first password");
-  const save = screen.getByRole("button", { name: text.choosePassword });
-  fireEvent.click(save);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    text.stillFirstPassword,
+  const link = await screen.findByRole("link", { name: text.loginWithIam });
+  expect(link).toHaveAttribute("href", "/api/login/iam");
+  screen.getByText(text.iamExplanation("iam.example.com"));
+  expect(screen.getByLabelText(text.password)).not.toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: text.lookWithoutLogin }),
+  ).not.toBeInTheDocument();
+});
+
+test.each([
+  ["no_role", text.iamProblems.no_role],
+  ["unavailable", text.iamProblems.unavailable],
+  ["<b>anything</b>", text.iamProblems.failed],
+])("explains the problem %s once", async (problem, explanation) => {
+  const query = new URLSearchParams({ problem }).toString();
+  window.history.replaceState(null, "", `/login?${query}`);
+  serverAnswers({
+    "/api/session": session(false, null, { iam: "iam.example.com" }),
+  });
+  render(<App />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(explanation ?? "");
+  expect(window.location.search).toBe("");
+});
+
+const VISITORS = { iam: "iam.example.com", visitors_may_look: true };
+const LIBRARY = {
+  "/api/scan": () => Response.json({ total: 0, waiting: 0, photos: 0 }),
+  "/api/photos": () => Response.json({ photos: [], has_older: false }),
+};
+
+test("visitors look around without a login", async () => {
+  serverAnswers({ "/api/session": session(false, null, VISITORS), ...LIBRARY });
+  render(<App />);
+  await screen.findByText(text.noPhotosForVisitors);
+  expect(screen.queryByLabelText(text.addPhotos)).not.toBeInTheDocument();
+  for (const name of [text.people, text.search, text.location])
+    screen.getByRole("link", { name });
+  for (const name of [text.questions, text.folder, text.accounts])
+    expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+  for (const name of [text.logOut, text.changePassword])
+    expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  // Neither what others have uploaded, nor the number of questions.
+  const asked = vi.mocked(fetch).mock.calls.map(([address]) => address);
+  expect(new Set(asked)).toEqual(
+    new Set(["/api/session", "/api/scan", "/api/photos"]),
   );
-  status = 204;
-  fireEvent.click(save);
-  await screen.findByRole("heading", { name: text.people });
-  expect(fetch).toHaveBeenCalledWith(
-    "/api/password",
-    expect.objectContaining({
-      body: JSON.stringify({ new: "the first password" }),
-    }),
-  );
+  fireEvent.click(screen.getByRole("link", { name: text.loginButton }));
+  await screen.findByRole("heading", { name: text.loginTitle });
+  expect(
+    screen.getByRole("link", { name: text.lookWithoutLogin }),
+  ).toHaveAttribute("href", "/");
+});
+
+test.each(["/questions", "/folder", "/accounts"])(
+  "visitors have to log in for %s",
+  async (address) => {
+    window.history.replaceState(null, "", address);
+    serverAnswers({ "/api/session": session(false, null, VISITORS) });
+    render(<App />);
+    await screen.findByText(text.needsLogin);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("visitors have to log in once the owner does not let them look any more", async () => {
+  const refused = () => new Response(null, { status: 401 });
+  serverAnswers({
+    "/api/session": session(false, null, VISITORS),
+    "/api/scan": refused,
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: text.loginTitle });
+  expect(
+    screen.queryByRole("link", { name: text.lookWithoutLogin }),
+  ).not.toBeInTheDocument();
+});
+
+test("the login page leads whoever is logged in to the photos", async () => {
+  window.history.replaceState(null, "", "/login");
+  serverAnswers({ "/api/session": session(false, eve) });
+  render(<App />);
+  await screen.findByRole("heading", { name: text.photos });
+  expect(window.location.pathname).toBe("/");
+  expect(
+    screen.queryByRole("button", { name: text.changePassword }),
+  ).not.toBeInTheDocument();
 });
 
 test.each([

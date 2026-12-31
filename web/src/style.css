@@ -104,7 +104,7 @@ button {
   cursor: pointer;
 }
 
-button.main {
+.main:is(button, .button) {
   border-color: var(--main);
   background: var(--main);
   color: var(--on-main);

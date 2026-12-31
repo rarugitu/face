@@ -32,9 +32,34 @@ The "Photos" page takes photos from the file picker, or dropped anywhere on the 
 
 ## Add your family
 
-The owner creates accounts on the "Family accounts" page, with a name and a first password for each person. Tell them both. At the first login, everyone chooses a password that only they know. If someone forgets it, the owner can reset it there.
+The first account has a password. Everyone else logs in with a passkey through [iam](https://github.com/rarugitu/iam), a small login service that you run yourself. Face never sees a password of theirs, and iam only learns who logs in to Face and when.
+
+**In iam,** open "Clients and roles" and create a client named `face`:
+
+| | Value |
+|---|---|
+| Redirect URI | `https://face.example.com/api/login/iam/back` |
+| Post-logout redirect URI | `https://face.example.com/login` |
+| Roles | `owner` and `family` |
+
+Use the address of your Face instead of `face.example.com`. Then give each person a role: `family` for family members, and `owner` for yourself. The role `owner` opens the first account, so give it to nobody else.
+
+**In Face,** add these lines to `deploy/.env` and run `make up`:
+
+```sh
+FACE_ADDRESS=https://face.example.com
+FACE_IAM_ADDRESS=https://iam.example.com
+```
+
+To try it on your own computer, without HTTPS, create a second client named `face-dev`. Its addresses are `http://127.0.0.1/api/login/iam/back` and `http://127.0.0.1:8080/login`. In `deploy/.env`, leave out `FACE_ADDRESS` and add `FACE_IAM_CLIENT=face-dev`.
+
+- **A family member gets an account at their first login.** You then see it on the "Family accounts" page.
+- **To remove someone,** first take their role away in iam, and then remove the account in Face. If you only do it in iam, they can stay logged in for up to 7 days.
+- **If iam or the internet is down,** nobody new can log in through it. The first account still works with its password.
 
 Everyone sees the same photos and people. Only the owner can manage accounts and the photo folder, and delete photos that others have added.
+
+**Looking without a login.** On the same page, the owner can let everyone look at the library without logging in. This is off at first. Visitors see all photos, names and places, and can search and download the originals, but change nothing. It is for everyone who can open the address, such as every guest in your Wi-Fi. After restoring a backup it is off again.
 
 ## Back up
 
@@ -68,7 +93,7 @@ make restore FILE=~/face-backups/face-backup-2026-12-30-224501.tar
 1. Face checks the whole file. If it is damaged, incomplete or from a newer version, nothing changes.
 2. If there is a library already, Face says what it holds and asks. The backup replaces all of it. Run `make backup` first if you want to keep it.
 3. Face stops for a moment, restores the backup and starts again. If something goes wrong, your old library stays as it was.
-4. Everyone has to log in again, with the password they had when the backup was made.
+4. Everyone has to log in again. The first account has the password from when the backup was made.
 
 Restoring needs free space for the backup next to the old library. In a script, where nobody can answer the question, add `REPLACE=yes`.
 

@@ -79,43 +79,50 @@ export const text = {
   passwordChanged:
     "Your password was changed. Other browsers have been logged out.",
 
-  forgotPassword:
-    "Forgotten your password? The owner of this library can give you a new one.",
-  choosePasswordTitle: "Choose your own password",
-  choosePasswordExplanation:
-    "The owner knows your first password, so choose another one that only you know. You can change it again later.",
-  choosePassword: "Save and continue",
-  stillFirstPassword: "This is your first password. Choose a different one.",
+  loginWithIam: "Log in with a passkey",
+  iamExplanation: (iam: string) =>
+    `This opens ${iam}, where you log in with your passkey. Then you come back here.`,
+  loginWithPassword: "Log in with a password",
+  passwordExplanation: "Only the first account has a password.",
+  lookWithoutLogin: "Look at the photos without logging in",
+  iamProblems: {
+    failed: "Logging in did not work. Try again.",
+    no_role:
+      "You have no access to this library yet. Ask its owner to give you the role “family” for Face in the login service.",
+    unavailable:
+      "The login service cannot be reached at the moment. Try again later. The first account can still log in with its password.",
+  } as Partial<Record<string, string>> & { failed: string },
+  visitor: "Visitor",
+  needsLogin: "Log in to use this page.",
 
   accounts: "Family accounts",
   accountsExplanation:
     "Everyone with an account sees the same photos and people. Family members can search, add photos, and name or correct people. Only you can manage accounts and the photo folder, and delete photos that others have added.",
   accountList: (count: number) => `Accounts (${String(count)})`,
-  accountStates: {
-    owner: "Owner",
-    family: "Family member",
-    new: "Has not chosen a password yet",
-  },
+  accountStates: { owner: "Owner", family: "Family member" },
   addAccount: "Add a family member",
-  createAccount: "Create account",
-  firstPassword: "First password",
-  firstPasswordHint:
-    "At least 10 characters. You can see it here, because you have to pass it on. It is replaced at the first login.",
-  accountCreated: (name: string) =>
-    `The account for ${name} was created. Tell them the name and the first password.`,
-  accountNameTaken: "There is already an account with this name.",
+  addAccountSteps: (iam: string) => [
+    `Invite them on ${iam}, if they have no passkey there yet.`,
+    "Give them the role “family” for Face there.",
+    "They log in here, and then appear in the list above.",
+  ],
+  noIam:
+    "Family members log in through a login service, and none is set up yet. The README of Face explains how.",
+  visitors: "Without a login",
+  visitorsMayLook: "Everyone can look at the library without logging in",
+  visitorsExplanation:
+    "They see all photos, albums, names and places, can search, and can download the originals. They cannot change or add anything.",
+  visitorsWarning:
+    "This is for everyone who can open this address, such as every guest in your Wi-Fi. Logins are not needed any more to see your family’s photos.",
+  visitorsLetIn: "Everyone can look at the library now.",
+  visitorsKeptOut: "Now only people with a login see the library.",
   accountGone: "This account was already removed.",
-  resetPassword: "Reset password",
-  resetPasswordOf: (name: string) => `Reset password of ${name}`,
-  resetExplanation: (name: string) =>
-    `${name} is logged out everywhere, and has to choose a new password after logging in with this one.`,
-  passwordWasReset: (name: string) =>
-    `The password was reset. Tell ${name} the new first password.`,
   removeAccount: "Remove account",
   removeAccountOf: (name: string) => `Remove account of ${name}`,
   removeAccountTitle: (name: string) => `Remove the account of ${name}?`,
   removeAccountExplanation: (name: string) => [
-    `${name} is logged out everywhere and cannot log in any more. This cannot be undone.`,
+    `First take the role for Face away from ${name} in the login service. Otherwise ${name} can log in again, and gets a new account.`,
+    `${name} is logged out everywhere. This cannot be undone.`,
     `Everything ${name} added stays: photos, names and answers. Face forgets who added it, and only shows “${nameOf({ by: null, by_you: false })}”.`,
     `Photos and faces of ${name} stay too. To delete those, use the pages Photos and People. Backups you made before still hold the account.`,
   ],
@@ -155,6 +162,7 @@ export const text = {
 
   photos: "Photos",
   noPhotos: "There are no photos yet. Add some below.",
+  noPhotosForVisitors: "There are no photos yet.",
   scanning: "Scanning photos",
   scanFinished: "Scan finished",
   scanned: (done: number, total: number) =>
@@ -255,6 +263,7 @@ export const text = {
   noFaces: "No faces were found in this photo.",
   aboutPerson: (name: string) => `About ${name}`,
   nameThisFace: "Who is this?",
+  sameGroup: "Same person",
   unnamedFace: (number: number) => `Face ${String(number)}, without a name`,
   unknownPhoto: "This photo is not in your library. It may have been removed.",
   originalProblems: {
@@ -529,6 +538,7 @@ export const text = {
   groups: (count: number) => `Who is this? (${String(count)})`,
   groupsHint:
     "Each group holds faces that look alike. Type a name and press Enter to go on to the next group. If someone has several groups, give them all the same name.",
+  groupsForVisitors: (count: number) => `Without a name (${String(count)})`,
   noGroups: "All groups have a name or are hidden.",
   updateList: "Update the list",
   moreGroups: "Show more groups",

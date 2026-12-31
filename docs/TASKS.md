@@ -155,4 +155,5 @@ Only outlined for now. Split these into proper tasks after T23, using what versi
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
 - [ ] **T36 Resized and converted copies:** `A13`
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
+- [x] **T39 Logging in through iam, and visitors:** `U9` `U10` `U4`. Replaces the family passwords of T34. T30 has to set `FACE_ADDRESS`, `FACE_IAM_ADDRESS` and the way to iam in the network policy.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

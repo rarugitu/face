@@ -8,11 +8,21 @@ down_revision = "0008"
 
 
 def upgrade() -> None:
-    op.add_column(
+    op.alter_column("users", "password_hash", nullable=True)
+    op.add_column("users", sa.Column("iam_id", sa.Text(), nullable=True))
+    op.create_unique_constraint(op.f("uq_users_iam_id"), "users", ["iam_id"])
+    op.create_check_constraint(
+        op.f("ck_users_way_to_log_in"),
         "users",
-        sa.Column(
-            "must_choose_password", sa.Boolean(), server_default=sa.text("false"), nullable=False
-        ),
+        "(role = 'owner') = (password_hash IS NOT NULL) AND (role = 'family') = (iam_id IS NOT NULL)",
+    )
+    op.add_column("sessions", sa.Column("iam_token", sa.Text(), nullable=True))
+    op.create_table(
+        "visitor_access",
+        sa.Column("id", sa.BigInteger(), autoincrement=False, nullable=False),
+        sa.Column("is_open", sa.Boolean(), nullable=False),
+        sa.CheckConstraint("id = 1", name=op.f("ck_visitor_access_only_one")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_visitor_access")),
     )
     op.create_table(
         "uploaders",

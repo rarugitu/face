@@ -13,6 +13,7 @@ import {
   type ScanProgress,
 } from "../api";
 import { FacePicture } from "../parts/FacePicture";
+import { useMayChange } from "../parts/mayChange";
 import { NameForm } from "../parts/NameForm";
 import { Page } from "../parts/Page";
 import { SamePerson, type SamePersonQuestion } from "../parts/SamePerson";
@@ -89,6 +90,7 @@ function GroupCard(props: {
 }) {
   const { number } = props;
   const { person, state } = props.group;
+  const mayChange = useMayChange();
   if (state === "named")
     return (
       <li>
@@ -121,26 +123,30 @@ function GroupCard(props: {
         <FacePicture face={person.face_id} alt={text.facesOfGroup(number)} />
       </Link>
       <small id={`${id}-photos`}>{text.photoCount(person.photos)}</small>
-      <NameForm
-        label={text.whoIsGroup(number)}
-        button={text.saveName}
-        people={props.people}
-        fieldId={id}
-        describedBy={`${id}-photos`}
-        busy={props.busy}
-        onName={props.onName}
-        onPerson={props.onPerson}
-      />
-      <label className="choice">
-        <input
-          type="checkbox"
-          checked={props.chosen}
-          onChange={(event) => {
-            props.onChoose(event.target.checked);
-          }}
-        />
-        {text.chooseGroup(number)}
-      </label>
+      {mayChange && (
+        <>
+          <NameForm
+            label={text.whoIsGroup(number)}
+            button={text.saveName}
+            people={props.people}
+            fieldId={id}
+            describedBy={`${id}-photos`}
+            busy={props.busy}
+            onName={props.onName}
+            onPerson={props.onPerson}
+          />
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={props.chosen}
+              onChange={(event) => {
+                props.onChoose(event.target.checked);
+              }}
+            />
+            {text.chooseGroup(number)}
+          </label>
+        </>
+      )}
     </li>
   );
 }
@@ -174,6 +180,7 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
   const newestLook = useRef(0);
   const showMessage = useMessage();
   const undone = useUndone();
+  const mayChange = useMayChange();
 
   /** `anew` also puts the groups in order again, and leaves out those that are done. */
   const look = useCallback(
@@ -341,39 +348,47 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
             ))}
           </ul>
         )}
-        {progress && !nobody && (
+        {progress && !nobody && (mayChange || groupCount > 0) && (
           <section ref={groupsSection}>
-            <h2>{text.groups(groupCount)}</h2>
-            <p>{groupCount > 0 ? text.groupsHint : text.noGroups}</p>
-            <div className="tools">
-              <button
-                type="button"
-                id={UPDATE_BUTTON}
-                onClick={() => void look(true)}
-              >
-                {text.updateList}
-              </button>
-              {groups.length > 0 && (
-                <>
+            <h2>
+              {mayChange
+                ? text.groups(groupCount)
+                : text.groupsForVisitors(groupCount)}
+            </h2>
+            {mayChange && (
+              <>
+                <p>{groupCount > 0 ? text.groupsHint : text.noGroups}</p>
+                <div className="tools">
                   <button
                     type="button"
-                    aria-disabled={open.length === 0}
-                    onClick={() => {
-                      setChosen(new Set(allChosen ? [] : open));
-                    }}
+                    id={UPDATE_BUTTON}
+                    onClick={() => void look(true)}
                   >
-                    {allChosen ? text.chooseNone : text.chooseAll}
+                    {text.updateList}
                   </button>
-                  <button
-                    type="button"
-                    aria-disabled={chosenGroups.length === 0 || busy}
-                    onClick={hideChosen}
-                  >
-                    {text.hideChosen(chosenGroups.length)}
-                  </button>
-                </>
-              )}
-            </div>
+                  {groups.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-disabled={open.length === 0}
+                        onClick={() => {
+                          setChosen(new Set(allChosen ? [] : open));
+                        }}
+                      >
+                        {allChosen ? text.chooseNone : text.chooseAll}
+                      </button>
+                      <button
+                        type="button"
+                        aria-disabled={chosenGroups.length === 0 || busy}
+                        onClick={hideChosen}
+                      >
+                        {text.hideChosen(chosenGroups.length)}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
             <ul className="people groups">
               {groups.map((group, index) => (
                 <GroupCard
@@ -430,17 +445,19 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
                 {hidden.people.map((person) => (
                   <li key={person.id}>
                     <PersonLink person={person} />
-                    <button
-                      type="button"
-                      aria-label={text.showAgainWho(
-                        person.name ?? text.groupWithoutName,
-                      )}
-                      onClick={() => {
-                        showAgain(person, HIDDEN_SUMMARY);
-                      }}
-                    >
-                      {text.showAgain}
-                    </button>
+                    {mayChange && (
+                      <button
+                        type="button"
+                        aria-label={text.showAgainWho(
+                          person.name ?? text.groupWithoutName,
+                        )}
+                        onClick={() => {
+                          showAgain(person, HIDDEN_SUMMARY);
+                        }}
+                      >
+                        {text.showAgain}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -14,6 +14,9 @@ async function expectNoAccessibilityProblems(page: Page) {
 test("logging in and out with only the keyboard", async ({ page }) => {
   await page.goto("/");
   await expect(title(page)).toBeFocused();
+  // Past the way to iam. Safari on a Mac skips links with Tab, depending on its settings.
+  await page.getByText(text.loginWithPassword).focus();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   await page.keyboard.type(owner.name);
   await page.keyboard.press("Tab");

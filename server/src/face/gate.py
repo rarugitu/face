@@ -4,6 +4,8 @@ FastAPI reads the whole body of a request before it asks the guard in login.py. 
 welcome has to be sent away here.
 """
 
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
@@ -12,8 +14,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from face.login import find_login
-from face.rights import OPEN_ROUTES
+from face.login import find_login, visitors_may_look
+from face.rights import OPEN_ROUTES, VISITOR_POSTS
 from face.settings import Settings
 
 THIS_COMPUTER = ["127.0.0.1", "localhost"]
@@ -75,10 +77,12 @@ class Gate:
         if request.headers.get("sec-fetch-site", "none") not in {"same-origin", "none"}:
             raise HTTPException(403, "request from another site")
         # The guard asks again. It decides, and this only keeps strangers from sending much.
-        if request.url.path not in OPEN_ROUTES and not await run_in_threadpool(
-            find_login, self.engine, request
-        ):
-            raise HTTPException(401, "not logged in")
+        path = request.url.path
+        if path in OPEN_ROUTES or await run_in_threadpool(find_login, self.engine, request):
+            return
+        if path in VISITOR_POSTS and await run_in_threadpool(visitors_may_look, self.engine):
+            return
+        raise HTTPException(401, "not logged in")
 
 
 def limited(receive: Receive) -> Receive:
@@ -101,9 +105,11 @@ def protect(app: FastAPI, engine: Engine, settings: Settings) -> None:
     app.add_middleware(Gate, engine=engine)
     # Another website can give its own name the address of this computer. The browser then takes
     # both for the same website, and only the name in the request tells them apart.
+    own = urlsplit(settings.address or "").hostname
+    more = settings.allowed_hosts.replace(",", " ").split()
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=[*THIS_COMPUTER, *settings.allowed_hosts.replace(",", " ").split()],
+        allowed_hosts=[*THIS_COMPUTER, *([own] if own else []), *more],
         www_redirect=False,
     )
     app.add_middleware(SafeHeaders)

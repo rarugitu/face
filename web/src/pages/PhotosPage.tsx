@@ -16,6 +16,7 @@ import {
 import { Dialog } from "../parts/Dialog";
 import { FaceLink } from "../parts/FaceLink";
 import { Form } from "../parts/Form";
+import { useMayChange } from "../parts/mayChange";
 import { Page } from "../parts/Page";
 import { PhotoGrid } from "../parts/PhotoGrid";
 import { LARGEST, PHOTO_KINDS } from "../parts/photoFiles";
@@ -185,6 +186,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
   const [failed, setFailed] = useState(false);
   const [deleting, setDeleting] = useState<Upload>();
   const showMessage = useMessage();
+  const mayChange = useMayChange();
   const viewer = useViewer("/", "/photos");
   const neighbours = useNeighbours(viewer.id, onLoggedOut);
 
@@ -194,7 +196,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
       // The progress first: when it says that all is done, the lists that follow are complete.
       const nextProgress = await getProgress();
       const [nextUploads, nextPhotos] = await Promise.all([
-        getUploads(),
+        mayChange ? getUploads() : undefined,
         getPhotos(pagesBefore.at(-1)),
       ]);
       if (number !== newestLook.current) return; // a later look knows better
@@ -210,7 +212,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
       if (error instanceof RequestFailed && error.status === 401) onLoggedOut();
       else setFailed(true);
     }
-  }, [onLoggedOut, pagesBefore]);
+  }, [mayChange, onLoggedOut, pagesBefore]);
   useEffect(() => {
     void Promise.resolve().then(look);
   }, [look]);
@@ -228,7 +230,12 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
   } = useUploading(lookNow, onLoggedOut);
   const scanning = !!progress && (progress.waiting > 0 || progress.checking);
   useRepeat(look, scanning || uploading.total > 0);
-  const addFiles = useCallback((files: File[]) => void add(files), [add]);
+  const addFiles = useCallback(
+    (files: File[]) => {
+      if (mayChange) void add(files);
+    },
+    [add, mayChange],
+  );
   const hovering = useDroppedFiles(addFiles);
 
   function showNewer() {
@@ -261,28 +268,30 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
         </p>
       )}
       {progress && <ScanStatus progress={progress} />}
-      <div className={hovering ? "drop hovering" : "drop"}>
-        <label htmlFor="add-photos">{text.addPhotos}</label>
-        <input
-          id="add-photos"
-          type="file"
-          multiple
-          accept={PHOTO_KINDS}
-          aria-describedby="add-photos-hint add-photos-mac"
-          onChange={(event) => {
-            addFiles([...(event.target.files ?? [])]);
-            event.target.value = ""; // so that the same file can be chosen again
-          }}
-        />
-        <small id="add-photos-hint">{text.addPhotosHint}</small>
-        <small id="add-photos-mac" className="on-computers">
-          {text.addPhotosFromMac}
-        </small>
-        <p role="status">
-          {uploading.total > 0 &&
-            text.uploading(uploading.done + 1, uploading.total)}
-        </p>
-      </div>
+      {mayChange && (
+        <div className={hovering ? "drop hovering" : "drop"}>
+          <label htmlFor="add-photos">{text.addPhotos}</label>
+          <input
+            id="add-photos"
+            type="file"
+            multiple
+            accept={PHOTO_KINDS}
+            aria-describedby="add-photos-hint add-photos-mac"
+            onChange={(event) => {
+              addFiles([...(event.target.files ?? [])]);
+              event.target.value = ""; // so that the same file can be chosen again
+            }}
+          />
+          <small id="add-photos-hint">{text.addPhotosHint}</small>
+          <small id="add-photos-mac" className="on-computers">
+            {text.addPhotosFromMac}
+          </small>
+          <p role="status">
+            {uploading.total > 0 &&
+              text.uploading(uploading.done + 1, uploading.total)}
+          </p>
+        </div>
+      )}
       {problems.length > 0 && (
         <section role="alert">
           <h2>{text.notUploaded(problems.length)}</h2>

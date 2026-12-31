@@ -1,14 +1,15 @@
 """An owner and family members, each with a browser of their own. For the tests of their rights."""
 
+from typing import Any
+
+import httpx2
+from conftest import shared_iam
+from fake_iam import FakeIam
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx2 import Response
 
 OWNER = {"name": "Owner", "password": "a long password"}
-FIRST = "the first password"
-
-
-def password_of(name: str) -> str:
-    return f"the password of {name}"
 
 
 def make_owner(app: FastAPI) -> TestClient:
@@ -17,23 +18,34 @@ def make_owner(app: FastAPI) -> TestClient:
     return client
 
 
-def create(owner: TestClient, name: str) -> int:
-    """An account that nobody has used yet."""
-    answer = owner.post("/api/accounts", json={"name": name, "password": FIRST})
-    assert answer.status_code == 201
-    return answer.json()["id"]
+def someone(name: str, *roles: str) -> dict[str, Any]:
+    return {"sub": f"id of {name}", "preferred_username": name, "roles": [*roles]}
 
 
-def log_in(app: FastAPI, name: str, password: str) -> TestClient:
+def way_back(client: httpx2.Client, iam: FakeIam) -> str:
+    """Goes to iam like a browser, and gives the address to which it sends the browser back."""
+    there = client.get("/api/login/iam", follow_redirects=False)
+    assert there.status_code == 303
+    address = there.headers["location"]
+    assert address.startswith(f"{iam.address}/authorize?"), address
+    return httpx2.get(address, follow_redirects=False).headers["location"]
+
+
+def come_back(client: httpx2.Client, address: str) -> Response:
+    return client.get(address, follow_redirects=False)
+
+
+def log_in(app: FastAPI, person: dict[str, Any], iam: FakeIam | None = None) -> TestClient:
+    iam = iam or shared_iam()
     client = TestClient(app)
-    answer = client.post("/api/login", json={"name": name, "password": password})
-    assert answer.status_code == 200
+    iam.person = person
+    answer = come_back(client, way_back(client, iam))
+    assert (answer.status_code, answer.headers["location"]) == (303, "/")
     return client
 
 
 def join(app: FastAPI, owner: TestClient, name: str) -> tuple[int, TestClient]:
-    """The number of a new family member, and the browser in which they have chosen a password."""
-    number = create(owner, name)
-    client = log_in(app, name, FIRST)
-    assert client.post("/api/password", json={"new": password_of(name)}).status_code == 204
-    return number, client
+    """The number of a new family member, and their browser."""
+    client = log_in(app, someone(name, "family"))
+    accounts = owner.get("/api/accounts").json()["accounts"]
+    return next(one["id"] for one in accounts if one["name"] == name), client

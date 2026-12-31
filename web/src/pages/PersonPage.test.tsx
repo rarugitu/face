@@ -333,3 +333,19 @@ test("an address without a person", async () => {
   });
   await screen.findByRole("heading", { level: 1, name: text.notFoundTitle });
 });
+
+test.each([
+  [1, "Anna"],
+  [3, text.groupWithoutName],
+])(
+  "U10: visitors see person %i, but have nothing to change",
+  async (id, name) => {
+    server.isVisitor = true;
+    await open(id, name);
+    await screen.findByRole("link", { name: text.photoOfFace(1) });
+    screen.getByRole("img", { name: text.faceNumber(1) });
+    const main = within(screen.getByRole("main"));
+    for (const role of ["button", "combobox", "checkbox"])
+      expect(main.queryAllByRole(role)).toEqual([]);
+  },
+);

@@ -80,14 +80,16 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 
 | ID | Requirement | Version | Priority |
 |---|---|---|---|
-| U1 | Every page and every photo requires a login, except the login page itself. | 1 | Must |
+| U1 | Every page and every photo requires a login, except the login page itself, and what `U10` allows. | 1 | Must |
 | U2 | The first account is the owner. There is no public sign-up. | 1 | Must |
-| U3 | Users can change their own password and log out. | 1 | Must |
-| U4 | The owner creates, resets and removes family accounts. | 2 | Must |
+| U3 | The owner can change their password. Everyone can log out. | 1 | Must |
+| U4 | The owner decides who gets a family account, and can remove it. | 2 | Must |
 | U5 | Everyone sees the same library. | 2 | Must |
 | U6 | Family members can search, view, upload, and name or correct people. | 2 | Must |
 | U7 | Only the owner can manage accounts, connect folders, delete photos added by others, and delete people. Family members can name, correct, merge and hide people. | 2 | Must |
 | U8 | Show who named or corrected a face, and let the owner undo it. | 2 | Should |
+| U9 | Everyone but the first account logs in through iam, the login service that the owner runs. The owner can also use it for the first account. | 2 | Must |
+| U10 | The owner can let everyone look at the library and search it without a login. Visitors can change nothing. This is off at first. | 2 | Must |
 
 ### Adding photos
 
@@ -175,14 +177,14 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 
 **Privacy**
 
-- The app makes no connections to outside services. Models, place names, the map and fonts are part of the app. There are no analytics or outside scripts.
+- The app makes no connections to outside services, except to iam for logging in (`U9`), if the owner has set that up. iam learns who logs in and when, and nothing about photos. Models, place names, the map and fonts are part of the app. There are no analytics or outside scripts.
 - On k3s, a network policy blocks outgoing connections, so this is enforced and not only promised.
 - Deleting a photo also deletes its face data. Deleting a person deletes their name and all answers about them. The faces stay as long as their photos do, without a name.
 - In version 2, old nightly backups expire on a set schedule. In version 1, the owner deletes old backups.
 
 **Security**
 
-- Passwords are stored only as strong hashes, and repeated failed logins are slowed down.
+- Only the first account has a password, so that the owner gets in when iam is down. It is stored only as a strong hash, and repeated failed logins are slowed down.
 - In version 1 the app answers only on the Mac itself, not on the network.
 - In version 2 it is reachable only from the home network and the VPN, always over HTTPS.
 - The database is never reachable from outside the app.
@@ -319,7 +321,7 @@ Face data is sensitive personal data in many countries. Private use within a hou
 - The accuracy targets in section 6 are met on a test set of real family photos, used with the consent of the people in them and never stored in the repo.
 - With 1,000 photos loaded, the owner can find any photo of two named people together in under a minute.
 - With all outgoing connections blocked, scanning and searching still work fully.
-- Without a login, no page, photo or preview can be opened, even with its direct address.
+- Without a login, no page, photo or preview can be opened, even with its direct address. In version 2 this holds unless the owner lets visitors look (`U10`).
 - A backup restored into an empty installation brings back every name and answer.
 
 **Version 2**

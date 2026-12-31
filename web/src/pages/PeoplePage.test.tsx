@@ -267,3 +267,19 @@ test.each([
     expect(await screen.findByText(explanation)).toBeInTheDocument();
   },
 );
+
+test("U10: visitors see everyone, but have nothing to change", async () => {
+  server.isVisitor = true;
+  server.add(1, "Tom");
+  server.add(2, null, 3);
+  server.add(3, "Anna", 2, true);
+  await open();
+  await link("Tom", 2);
+  screen.getByRole("heading", { name: text.groupsForVisitors(1) });
+  screen.getByRole("link", { name: text.facesOfGroup(1) });
+  fireEvent.click(screen.getByText(text.hiddenPeople(1)));
+  await link("Anna", 2);
+  const main = within(screen.getByRole("main"));
+  for (const role of ["button", "combobox", "checkbox"])
+    expect(main.queryAllByRole(role)).toEqual([]);
+});

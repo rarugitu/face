@@ -10,23 +10,32 @@ import secrets
 import threading
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import count
 from typing import Annotated, Self
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from face.iam import Iam, LoginError, Person, Problem, Visit
 from face.rights import Who, who_may
-from face.tables import FailedLogin, LoginSession, Role, User
+from face.settings import Settings
+from face.tables import FailedLogin, LoginSession, Role, User, VisitorAccess
 
 COOKIE = "face_session"
 SESSION_LENGTH = timedelta(days=30)
+# Shorter, because only a new login shows whether iam still lets this person in.
+IAM_SESSION_LENGTH = timedelta(days=7)
+VISIT_COOKIE = "face_iam"  # for the way to iam and back
+BACK = "/api/login/iam/back"
+VISIT_LENGTH = 10 * 60  # seconds. iam does not wait longer either.
 
 FREE_ATTEMPTS = 5  # typing mistakes happen
 FIRST_WAIT = 5  # seconds, doubled after each further failure
@@ -54,23 +63,28 @@ class NewOwner(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current: Password | None = None  # not needed for replacing a first password
+    current: Password
     new: NewPassword
 
 
 class Account(BaseModel):
     name: str
     role: Role
-    must_choose_password: bool  # until then, this account can do nothing else
 
     @classmethod
     def of(cls, user: User) -> Self:
-        return cls(name=user.name, role=user.role, must_choose_password=user.must_choose_password)
+        return cls(name=user.name, role=user.role)
 
 
 class SessionState(BaseModel):
     needs_setup: bool  # there is no owner yet
     account: Account | None
+    iam: str | None  # its name on the internet, if people can log in there
+    visitors_may_look: bool
+
+
+class LoggedOut(BaseModel):
+    next: str | None  # where the browser has to go to log out of iam too
 
 
 @dataclass(frozen=True)
@@ -128,6 +142,11 @@ def find_login(engine: Engine, request: Request) -> Login | None:
         return Login(user.id, Account.of(user), token_hash)
 
 
+def visitors_may_look(engine: Engine) -> bool:
+    with Session(engine) as session:
+        return bool(session.scalar(select(VisitorAccess.is_open)))
+
+
 def current_login(request: Request) -> Login:
     """For routes that need to know who is asking. The guard has already checked the login."""
     return request.state.login
@@ -143,9 +162,9 @@ def make_guard(engine: Engine):
             return
         login = find_login(engine, request)
         if login is None:
+            if who is Who.VISITOR and visitors_may_look(engine):
+                return
             raise HTTPException(401, "not logged in")
-        if login.account.must_choose_password and who is not Who.NEW:
-            raise HTTPException(403, "choose a password first")
         if who is Who.OWNER and not login.is_owner:
             raise HTTPException(403, "only for the owner")
         request.state.login = login
@@ -218,24 +237,32 @@ def name_key(name: str):
     return func.sha256(func.convert_to(func.lower(name), "UTF8"))
 
 
-def start_session(session: Session, user_id: int, request: Request, response: Response) -> None:
+def start_session(
+    session: Session,
+    user_id: int,
+    response: Response,
+    *,
+    secure: bool,
+    iam_token: str | None = None,
+) -> None:
     token = secrets.token_urlsafe(32)
+    length = IAM_SESSION_LENGTH if iam_token else SESSION_LENGTH
     session.execute(delete(LoginSession).where(LoginSession.expires_at <= func.now()))
     session.add(
         LoginSession(
             token_hash=hash_token(token),
             user_id=user_id,
-            expires_at=func.now() + SESSION_LENGTH,
+            expires_at=func.now() + length,
+            iam_token=iam_token,
         )
     )
     response.set_cookie(
         COOKIE,
         token,
-        max_age=int(SESSION_LENGTH.total_seconds()),
+        max_age=int(length.total_seconds()),
         httponly=True,
         samesite="lax",
-        # On the Mac the app has no HTTPS, and Safari would then refuse a secure cookie.
-        secure=request.url.scheme == "https",
+        secure=secure,
     )
 
 
@@ -243,15 +270,52 @@ def has_users(session: Session) -> bool:
     return session.scalar(select(User.id).limit(1)) is not None
 
 
-def login_routes(engine: Engine, passwords: Passwords) -> APIRouter:
+def find_or_add(session: Session, person: Person) -> int:
+    """The account of someone who comes from iam. Family members get one at their first login.
+
+    There is only one owner account. Whoever has that role in iam uses it.
+    """
+    owner = session.scalar(select(User.id).where(User.role == Role.OWNER))
+    if owner is None:  # it has to come first, because /api/setup only works without any account
+        raise LoginError(Problem.FAILED)
+    if person.role is Role.OWNER:
+        return owner
+    known = select(User.id).where(User.iam_id == person.iam_id)
+    for number in count(1):
+        if found := session.scalar(known):
+            return found
+        # The owner chose a name freely, and iam gives the name of a removed person away again.
+        name = person.name if number == 1 else f"{person.name} {number}"
+        session.execute(
+            insert(User)
+            .values(name=name, role=Role.FAMILY, iam_id=person.iam_id)
+            .on_conflict_do_nothing()
+        )
+    raise AssertionError
+
+
+def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> APIRouter:
     router = APIRouter(prefix="/api")
+    iam = Iam(settings.iam_address, settings.iam_client) if settings.iam_address else None
+
+    def is_secure(request: Request) -> bool:
+        """On the Mac the app has no HTTPS, and Safari would then refuse a secure cookie."""
+        return (settings.address or str(request.base_url)).startswith("https:")
+
+    def own_address(request: Request) -> str:
+        """As iam knows it. It does not take "localhost" for the same as 127.0.0.1."""
+        here = str(request.base_url).rstrip("/")
+        return settings.address or here.replace("://localhost", "://127.0.0.1", 1)
 
     @router.get("/session")
     def session_state(request: Request) -> SessionState:  # pyright: ignore[reportUnusedFunction]
         login = find_login(engine, request)
         with Session(engine) as session:
             return SessionState(
-                needs_setup=not has_users(session), account=login.account if login else None
+                needs_setup=not has_users(session),
+                account=login.account if login else None,
+                iam=iam.host if iam else None,
+                visitors_may_look=visitors_may_look(engine),
             )
 
     @router.post("/setup")
@@ -269,7 +333,7 @@ def login_routes(engine: Engine, passwords: Passwords) -> APIRouter:
             )
             session.add(user)
             session.flush()
-            start_session(session, user.id, request, response)
+            start_session(session, user.id, response, secure=is_secure(request))
             return Account.of(user)
 
     @router.post("/login")
@@ -291,40 +355,90 @@ def login_routes(engine: Engine, passwords: Passwords) -> APIRouter:
             if not matches or not user:
                 raise HTTPException(401, "wrong name or password")
             forget_failures(session, credentials.name)
-            start_session(session, user.id, request, response)
+            start_session(session, user.id, response, secure=is_secure(request))
             return Account.of(user)
 
-    @router.post("/logout", status_code=204)
-    def log_out(login: CurrentLogin, response: Response) -> None:  # pyright: ignore[reportUnusedFunction]
+    @router.get("/login/iam")
+    def go_to_iam(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
+        if iam is None:
+            raise HTTPException(404, "not set up")
+        address = own_address(request)
+        if urlsplit(address).netloc != request.url.netloc:
+            # The cookies have to belong to the address that iam leads back to.
+            return RedirectResponse(f"{address}/api/login/iam", 303)
+        visit = Visit.new()
+        try:
+            way = iam.way_there(visit, f"{address}{BACK}")
+        except LoginError as failure:
+            return RedirectResponse(f"/login?problem={failure.problem}", 303)
+        response = RedirectResponse(way, 303)
+        response.set_cookie(
+            VISIT_COOKIE,
+            str(visit),
+            max_age=VISIT_LENGTH,
+            path=BACK,
+            httponly=True,
+            samesite="lax",
+            secure=is_secure(request),
+        )
+        return response
+
+    @router.get("/login/iam/back")
+    def come_back(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """iam sends the browser here. Whatever happens, the code leaves the address at once."""
+        if iam is None:
+            raise HTTPException(404, "not set up")
+        response = RedirectResponse("/", 303)
+        try:
+            visit = Visit.read(request.cookies.get(VISIT_COOKIE))
+            back = f"{own_address(request)}{BACK}"
+            person = iam.arrive(visit, dict(request.query_params), back)
+            with Session(engine) as session, session.begin():
+                user_id = find_or_add(session, person)
+                start_session(
+                    session,
+                    user_id,
+                    response,
+                    secure=is_secure(request),
+                    iam_token=person.token,
+                )
+        except LoginError as failure:
+            response = RedirectResponse(f"/login?problem={failure.problem}", 303)
+        response.delete_cookie(VISIT_COOKIE, path=BACK)  # each one is good for one try
+        return response
+
+    @router.post("/logout")
+    def log_out(login: CurrentLogin, request: Request, response: Response) -> LoggedOut:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session, session.begin():
-            session.execute(delete(LoginSession).where(LoginSession.token_hash == login.token_hash))
+            iam_token = session.scalar(
+                delete(LoginSession)
+                .where(LoginSession.token_hash == login.token_hash)
+                .returning(LoginSession.iam_token)
+            )
         response.delete_cookie(COOKIE)
+        if iam is None or iam_token is None:
+            return LoggedOut(next=None)
+        # Otherwise the next person at this computer would be logged in with one click.
+        return LoggedOut(next=iam.way_out(iam_token, f"{own_address(request)}/login"))
 
     @router.post("/password", status_code=204)
     def change_password(change: PasswordChange, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
-        """Also logs the user out everywhere else, in case someone else knew the password.
+        """Only the first account has one.
 
-        Whoever has a first password has just used it to log in, so it is not asked for again. But
-        the owner knows it, so it cannot stay.
+        Also logs the owner out everywhere else, in case someone else knew the password.
         """
-        new = change.new.get_secret_value()
         with Session(engine) as session:
             old_hash = session.scalar(select(User.password_hash).where(User.id == login.user_id))
-        if login.account.must_choose_password:
-            if passwords.matches(new, old_hash):
-                raise HTTPException(409, "the first password")
-        else:
-            count_attempt(engine, login.account.name)
-            current = change.current.get_secret_value() if change.current else ""
-            if not passwords.matches(current, old_hash):
-                raise HTTPException(403, "wrong password")
-        new_hash = passwords.hash(new)
+        count_attempt(engine, login.account.name)
+        if not passwords.matches(change.current.get_secret_value(), old_hash):
+            raise HTTPException(403, "wrong password")
+        new_hash = passwords.hash(change.new.get_secret_value())
         with Session(engine) as session, session.begin():
             changed = session.scalar(
                 update(User)
-                # Not if the owner has reset it, or removed the account, in the meantime.
+                # Not if another change was quicker.
                 .where(User.id == login.user_id, User.password_hash == old_hash)
-                .values(password_hash=new_hash, must_choose_password=False)
+                .values(password_hash=new_hash)
                 .returning(User.id)
             )
             if changed is None:

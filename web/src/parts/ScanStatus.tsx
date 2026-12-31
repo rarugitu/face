@@ -1,14 +1,17 @@
 import { useId } from "react";
 import type { ScanProgress } from "../api";
 import { text } from "../text/en";
+import { useMayChange } from "./mayChange";
 
 /** How far the scan is, and what it has found so far. */
 export function ScanStatus(props: { progress: ScanProgress }) {
   const { total, waiting, skipped, photos, faces, problem } = props.progress;
+  const mayChange = useMayChange();
   const label = useId();
   const numbers = useId();
   const scanning = waiting > 0;
-  if (total === 0 && photos === 0) return <p>{text.noPhotos}</p>;
+  if (total === 0 && photos === 0)
+    return <p>{mayChange ? text.noPhotos : text.noPhotosForVisitors}</p>;
   return (
     <section>
       {/* Read aloud when a scan starts and ends. The numbers are not, because they keep changing. */}

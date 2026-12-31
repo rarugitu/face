@@ -413,7 +413,7 @@ def test_without_a_folder_there_is_nothing_to_check(engine: Engine):
 
 
 def test_family_members_cannot_remove_photos(engine: Engine, owner: TestClient):
-    run(engine, "UPDATE users SET role = 'family'")
+    run(engine, "UPDATE users SET role = 'family', password_hash = NULL, iam_id = '1'")
     assert owner.post("/api/folder/remove", json={"ids": []}).status_code == 403
     assert owner.post("/api/folder/check").status_code == 403
     assert owner.get("/api/folder").status_code == 403

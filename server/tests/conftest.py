@@ -3,8 +3,10 @@ import subprocess
 import time
 import uuid
 from collections.abc import Iterator
+from functools import cache
 
 import pytest
+from fake_iam import FakeIam
 from pydantic import SecretStr
 from sqlalchemy import Engine, make_url, text
 
@@ -78,9 +80,21 @@ class Databases:
         return len(self._made)
 
 
+@cache
+def shared_iam() -> FakeIam:
+    """One for all tests that only need family members. It ends with the tests."""
+    iam = FakeIam()
+    iam.start()
+    return iam
+
+
 def settings_for(url: str) -> Settings:
     # "testserver" is what the client of the tests calls it.
-    return Settings(database_url=SecretStr(url), allowed_hosts="testserver, face.test")
+    return Settings(
+        database_url=SecretStr(url),
+        allowed_hosts="testserver, face.test",
+        iam_address=shared_iam().address,
+    )
 
 
 @pytest.fixture(scope="session")

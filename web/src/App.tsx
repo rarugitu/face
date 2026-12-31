@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { type Account, getSession, type SessionState } from "./api";
 import { AccountsPage } from "./pages/AccountsPage";
-import { ChoosePasswordPage } from "./pages/ChoosePasswordPage";
 import { ExamplePage } from "./pages/ExamplePage";
 import { FolderPage } from "./pages/FolderPage";
 import { LocationPage } from "./pages/LocationPage";
@@ -17,6 +16,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SimilarFacesPage } from "./pages/SimilarFacesPage";
 import { Layout } from "./parts/Layout";
+import { MayChange } from "./parts/mayChange";
 import { Messages } from "./parts/Messages";
 import { text } from "./text/en";
 
@@ -32,12 +32,23 @@ export function App() {
   }, []);
   useEffect(load, [load]);
 
+  const change = useCallback((news: Partial<SessionState>) => {
+    setSession((before) =>
+      typeof before === "string" ? before : { ...before, ...news },
+    );
+  }, []);
+
   function logIn(account: Account) {
-    setSession({ needs_setup: false, account });
+    change({ needs_setup: false, account });
   }
 
   function logOut() {
-    setSession({ needs_setup: false, account: null });
+    setSession((before) => {
+      if (typeof before === "string") return before;
+      // Visitors only get here when the owner does not let them look any more.
+      const visitors_may_look = !!before.account && before.visitors_may_look;
+      return { ...before, account: null, visitors_may_look };
+    });
   }
 
   if (session === "loading") {
@@ -58,89 +69,104 @@ export function App() {
     );
   }
   if (session.needs_setup) return <SetupPage onLoggedIn={logIn} />;
-  if (!session.account) return <LoginPage onLoggedIn={logIn} />;
-  if (session.account.must_choose_password)
-    return (
-      <ChoosePasswordPage
-        account={session.account}
-        onChosen={logIn}
-        onLoggedOut={logOut}
-      />
-    );
+  const login = <LoginPage session={session} onLoggedIn={logIn} />;
+  const { account } = session;
+  if (!account && !session.visitors_may_look) return login;
 
-  const isOwner = session.account.role === "owner";
-  const layout = <Layout account={session.account} onLoggedOut={logOut} />;
+  const isOwner = account?.role === "owner";
+  const layout = <Layout account={account} onLoggedOut={logOut} />;
   return (
-    <Messages>
-      <BrowserRouter>
-        <Routes>
-          <Route element={layout}>
-            {/* One page for both, so that the list and uploads go on behind an open photo. */}
-            <Route element={<PhotosPage onLoggedOut={logOut} />}>
-              <Route index element={null} />
-              <Route path="photos/:photoId" element={null} />
-            </Route>
-            <Route path="search" element={<SearchPage onLoggedOut={logOut} />}>
-              <Route index element={null} />
-              <Route path="photos/:photoId" element={null} />
-            </Route>
+    <MayChange value={!!account}>
+      <Messages>
+        <BrowserRouter>
+          <Routes>
             <Route
-              path="location"
-              element={<LocationPage onLoggedOut={logOut} />}
-            >
-              <Route index element={null} />
-              <Route path="photos/:photoId" element={null} />
-            </Route>
-            <Route
-              path="search/face/:faceId"
-              element={<SimilarFacesPage onLoggedOut={logOut} />}
-            >
-              <Route index element={null} />
-              <Route path="photos/:photoId" element={null} />
-            </Route>
-            <Route
-              path="search/example"
-              element={<ExamplePage onLoggedOut={logOut} />}
-            >
-              <Route index element={null} />
-              <Route path="photos/:photoId" element={null} />
-            </Route>
-            <Route
-              path="folder"
-              element={
-                isOwner ? (
-                  <FolderPage onLoggedOut={logOut} />
-                ) : (
-                  <OnlyOwnerPage title={text.folder} />
-                )
-              }
+              path="login"
+              element={account ? <Navigate to="/" replace /> : login}
             />
-            <Route
-              path="accounts"
-              element={
-                isOwner ? (
-                  <AccountsPage onLoggedOut={logOut} />
-                ) : (
-                  <OnlyOwnerPage title={text.accounts} />
-                )
-              }
-            />
-            <Route
-              path="people"
-              element={<PeoplePage onLoggedOut={logOut} />}
-            />
-            <Route
-              path="people/:id"
-              element={<PersonPage isOwner={isOwner} onLoggedOut={logOut} />}
-            />
-            <Route
-              path="questions"
-              element={<QuestionsPage onLoggedOut={logOut} />}
-            />
-            <Route path="*" element={<NotFoundPage />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </Messages>
+            <Route element={layout}>
+              {/* One page for both, so that the list and uploads go on behind an open photo. */}
+              <Route element={<PhotosPage onLoggedOut={logOut} />}>
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
+              <Route
+                path="search"
+                element={<SearchPage onLoggedOut={logOut} />}
+              >
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
+              <Route
+                path="location"
+                element={<LocationPage onLoggedOut={logOut} />}
+              >
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
+              <Route
+                path="search/face/:faceId"
+                element={<SimilarFacesPage onLoggedOut={logOut} />}
+              >
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
+              <Route
+                path="search/example"
+                element={<ExamplePage onLoggedOut={logOut} />}
+              >
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
+              <Route
+                path="folder"
+                element={
+                  isOwner ? (
+                    <FolderPage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.folder} />
+                  )
+                }
+              />
+              <Route
+                path="accounts"
+                element={
+                  isOwner ? (
+                    <AccountsPage
+                      session={session}
+                      onVisitors={(visitors_may_look) => {
+                        change({ visitors_may_look });
+                      }}
+                      onLoggedOut={logOut}
+                    />
+                  ) : (
+                    <OnlyOwnerPage title={text.accounts} />
+                  )
+                }
+              />
+              <Route
+                path="people"
+                element={<PeoplePage onLoggedOut={logOut} />}
+              />
+              <Route
+                path="people/:id"
+                element={<PersonPage isOwner={isOwner} onLoggedOut={logOut} />}
+              />
+              <Route
+                path="questions"
+                element={
+                  account ? (
+                    <QuestionsPage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.questions} />
+                  )
+                }
+              />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </Messages>
+    </MayChange>
   );
 }

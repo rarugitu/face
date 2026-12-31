@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test as base, expect } from "@playwright/test";
+import { IAM } from "./iam";
 
 /**
  * Use this `test` in every journey. It fails when a page tries to load anything from outside the
- * app, and names it.
+ * app and the stand-in for iam, and names it.
  *
  * All that is not for this computer goes to a proxy that refuses it. That also shows what never
  * becomes a request of the page, such as connecting early to a server for fonts. The requests of the
@@ -44,12 +45,12 @@ export const test = base.extend<
 
   nothingFromOutside: [
     async ({ outside: { attempts }, context, baseURL }, run) => {
-      const app = new URL(baseURL ?? "").host;
+      const own = [baseURL ?? "", IAM].map((address) => new URL(address).host);
       attempts.clear();
       const check = (address: string) => {
         const { protocol, host } = new URL(address);
         // The other kinds, such as data:, hold their content themselves.
-        if (/^(http|ws)s?:$/.test(protocol) && host !== app)
+        if (/^(http|ws)s?:$/.test(protocol) && !own.includes(host))
           attempts.add(address);
       };
       context.on("request", (request) => {

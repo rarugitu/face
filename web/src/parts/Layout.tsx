@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { type Account, countQuestions, logOut, RequestFailed } from "../api";
 import { text } from "../text/en";
 import { ChangePassword } from "./ChangePassword";
 import { useMessage, useUndone } from "./useMessage";
 
-/** What surrounds every page after logging in. */
-export function Layout(props: { account: Account; onLoggedOut: () => void }) {
+/** What surrounds every page, except for the login. */
+export function Layout(props: {
+  /** Null for visitors without a login. */
+  account: Account | null;
+  onLoggedOut: () => void;
+}) {
+  const { account } = props;
+  const isOwner = account?.role === "owner";
+  const isVisitor = !account;
   const [changingPassword, setChangingPassword] = useState(false);
   const [openQuestions, setOpenQuestions] = useState(0);
   const { pathname } = useLocation();
@@ -15,7 +22,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
 
   // Once for each page someone opens. The page with the questions tells the number by itself.
   useEffect(() => {
-    if (pathname === "/questions") return;
+    if (isVisitor || pathname === "/questions") return;
     let isOld = false;
     countQuestions().then(
       (open) => {
@@ -28,11 +35,12 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
     return () => {
       isOld = true;
     };
-  }, [pathname, undone]);
+  }, [isVisitor, pathname, undone]);
 
   async function leave() {
+    let next: string | null = null;
     try {
-      await logOut();
+      next = await logOut();
     } catch (error) {
       const wasLoggedOut =
         error instanceof RequestFailed && error.status === 401;
@@ -44,6 +52,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
     // Someone else may log in next, and should not start on the page of this person.
     window.history.replaceState(null, "", "/");
     props.onLoggedOut();
+    if (next) window.location.assign(next);
   }
 
   return (
@@ -58,26 +67,38 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
           <NavLink to="/people">{text.people}</NavLink>
           <NavLink to="/search">{text.search}</NavLink>
           <NavLink to="/location">{text.location}</NavLink>
-          <NavLink to="/questions">{text.questionsLink(openQuestions)}</NavLink>
-          {props.account.role === "owner" && (
+          {!isVisitor && (
+            <NavLink to="/questions">
+              {text.questionsLink(openQuestions)}
+            </NavLink>
+          )}
+          {isOwner && (
             <>
               <NavLink to="/folder">{text.folder}</NavLink>
               <NavLink to="/accounts">{text.accounts}</NavLink>
             </>
           )}
         </nav>
-        <span className="account">{props.account.name}</span>
-        <button
-          type="button"
-          onClick={() => {
-            setChangingPassword(true);
-          }}
-        >
-          {text.changePassword}
-        </button>
-        <button type="button" onClick={() => void leave()}>
-          {text.logOut}
-        </button>
+        <span className="account">{account?.name ?? text.visitor}</span>
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => {
+              setChangingPassword(true);
+            }}
+          >
+            {text.changePassword}
+          </button>
+        )}
+        {isVisitor ? (
+          <Link className="button" to="/login">
+            {text.loginButton}
+          </Link>
+        ) : (
+          <button type="button" onClick={() => void leave()}>
+            {text.logOut}
+          </button>
+        )}
       </header>
       <main id="content" tabIndex={-1}>
         <Outlet context={setOpenQuestions} />

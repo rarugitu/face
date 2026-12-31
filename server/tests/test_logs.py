@@ -9,10 +9,12 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
-from conftest import settings_for
+from conftest import settings_for, shared_iam
+from family import come_back, someone, way_back
 from sqlalchemy import Engine
 
 from face.logs import DiscreetFormatter
@@ -34,6 +36,7 @@ class Server:
                 "FACE_DATABASE_URL": settings.database_url.get_secret_value(),
                 "FACE_STORAGE_DIR": str(storage),
                 "FACE_PORT": str(port),
+                "FACE_IAM_ADDRESS": str(settings.iam_address),
             },
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -82,9 +85,12 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
     assert server.client.get(f"/api/map?{part}").status_code == 200
     assert server.client.get("/api/map/photos?zoom=9&column=2275&row=1331").status_code == 200
     assert server.client.get(f"/{SECRET}").status_code == 404
-    family = {"name": f"{SECRET} the second", "password": "a long password"}
-    account = server.client.post("/api/accounts", json=family).json()["id"]
-    assert server.client.post("/api/accounts", json=family).status_code == 409
+    shared_iam().person = someone(SECRET, "family")
+    with httpx2.Client(base_url=server.client.base_url) as family:
+        way = way_back(family, shared_iam())
+        assert come_back(family, way).headers["location"] == "/"
+        code = parse_qs(urlsplit(way).query)["code"][0]
+    account = server.client.get("/api/accounts").json()["accounts"][1]["id"]
     assert server.client.delete(f"/api/accounts/{account}").status_code == 204
     # This error has the path of the folder in its text.
     storage.mkdir()
@@ -93,7 +99,7 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
     assert answer.status_code == 500
 
     log = server.log()
-    for private in (SECRET, "4711", "1987", "long password", "photo\n", "0.5512", "2275"):
+    for private in (SECRET, code, "4711", "1987", "long password", "photo\n", "0.5512", "2275"):
         assert private not in log
     for useful in (
         "POST /api/setup: 200",
@@ -101,7 +107,7 @@ def test_the_log_of_the_server_holds_no_searches_names_or_numbers(server: Server
         "GET /api/people/{person_id}: 404",
         "GET /api/map: 200",
         "GET (no API address): 404",
-        "POST /api/accounts: 409",
+        "GET /api/login/iam/back: 303",
         "DELETE /api/accounts/{account_id}: 204",
         "POST /api/uploads: failed",
     ):

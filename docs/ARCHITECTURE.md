@@ -75,8 +75,9 @@ The details are in `server/src/face/tables.py`.
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users` | Name, password hash, role, whether they still have to choose a password | Roles are `owner` and `family`. There is exactly one owner. |
-| `sessions` | Hash of the login cookie, user, when it ends | One row per logged-in browser. Changing a password removes the user's other rows. |
+| `users` | Name, role, and a password hash or the number of the person in iam | Roles are `owner` and `family`. There is exactly one owner, and only that account has a password. |
+| `sessions` | Hash of the login cookie, user, when it ends, and what iam said | One row per logged-in browser. Changing a password removes the user's other rows. |
+| `visitor_access` | Whether people may look without a login | One row at most. Without it, they may not. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
@@ -398,23 +399,45 @@ How the page stays quick without mixing up answers:
 
 ## Family accounts
 
-`accounts.py` holds what the owner does with accounts, `login.py` the logins, and `rights.py` who may use which route.
+`iam.py` talks to the login service, `login.py` holds the logins, `accounts.py` what the owner does with accounts, and `rights.py` who may use which route.
+
+**Logging in through iam** (`U9`)
+
+iam is a login service that the owner runs. It speaks OpenID Connect: a code that is good for one minute and one use, with PKCE, and no secret that Face would have to keep. Its guide is `docs/integration.md` in the repo `rarugitu/iam`.
+
+1. `GET /api/login/iam` makes three random values, keeps them in a cookie for 10 minutes, and sends the browser to iam.
+2. The person logs in there with a passkey. iam sends the browser to `/api/login/iam/back` with a code.
+3. The server exchanges the code for a signed note, and checks the signature, who made it, whom it is for, its age, and the random values. So nobody can log someone else in to an account of their choice.
+4. The note says who this is and which roles they have in Face. Then Face makes a login of its own, as for the password. iam is not asked again.
+
+- **Roles.** Without `owner` or `family`, nobody gets in. With `family`, someone gets an account at their first login, found by their number in iam and never by their name. If the name is taken, a number follows it. The role `owner` opens the first account, so there is always exactly one owner, and no route changes a role.
+- **Nobody gets in through iam before the first account exists.**
+- **How long.** These logins last 7 days, and those with the password 30. Only a new login shows whether iam still lets someone in, so that is how long a role that was taken away can still work. Removing the account in Face ends its logins at once.
+- **Logging out** also ends the login at iam. Otherwise the next person at the same computer would be in with one click.
+- **When iam cannot be reached,** the login page says so. The first account has a password for that. Nothing contacts iam before someone wants to log in.
+- **The address of the website** has to be the one that iam knows. `FACE_ADDRESS` names it, also because Traefik takes the HTTPS away before the server sees a request. Without it, the server uses the address of the request, and 127.0.0.1 instead of `localhost`.
+- iam must use HTTPS. The only exception is this computer, for the stand-in in the tests.
 
 **Accounts** (`U4`)
 
-- The owner creates an account with a name and a first password, and passes both on. There is no email.
-- **Everyone chooses their own password at the first login,** because the owner knows the first one. Until then, the server refuses everything except choosing it and logging out. The first password is not asked for again, and cannot be kept. Later, people can change their password like the owner does.
-- **Resetting** sets a new first password. It ends all logins of that account at once, and forgets its failed logins. A password change that is on its way at that moment does not win over the reset.
-- **Removing** deletes the name and the password, and ends all logins at once. Everything that person added stays (`P5`): photos, names and answers. Only whose they were is forgotten, because that is data about a person who has left. The history then says "Someone whose account was removed". A new account with the same name is somebody else. Old backups still hold the removed account, and restoring one brings it back.
+- **Removing** deletes the name and the number in iam, and ends all logins at once. Everything that person added stays (`P5`): photos, names and answers. Only whose they were is forgotten, because that is data about a person who has left. The history then says "Someone whose account was removed". Whoever still has a role in iam can log in again, as somebody new. Old backups still hold the removed account, and restoring one brings it back.
 - Whoever is removed while an action of theirs is waiting for its turn gets a 401, and nothing of it is stored.
-- **The owner account** cannot be reset or removed, and no route changes a role. So there is always exactly one owner.
+- **The owner account** cannot be removed.
+
+**Visitors** (`U10`)
+
+- The owner can let everyone look without a login. Then all routes with `VISITOR` in `rights.py` also answer without one. They only read, and a test holds a second list of them.
+- Two of them are searches with a POST: for faces from outside, and with a photo. That photo is opened like every other, see "Opening photos from users".
+- What stays closed: uploads, questions, the history of a face, because it names family members, and everything that changes something.
+- The web interface leaves out all of that. `useMayChange` tells the parts of a page.
+- The server looks this up for each request, so switching it off works at once. It is not restored from a backup, because the library may then be somewhere else, where more people can reach it.
 
 **Rights** (`U5` to `U7`)
 
 | In `rights.py` | Who |
 |---|---|
 | `ANYONE` | Also without a login |
-| `NEW` | Also before choosing an own password |
+| `VISITOR` | Everyone with an account, and also without a login if the owner allows it |
 | `FAMILY` | Everyone with an account |
 | `OWN` | Everyone for what they did themselves, and the owner for everything. The route checks whose it is. |
 | `OWNER` | Only the owner: accounts, the connected folder with its missing photos, and deleting people |
@@ -532,7 +555,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 | `contents.json` | Size and SHA-256 of everything before it. It comes last, so half a file never has it. |
 
 - **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
-- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, failed logins and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
+- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, failed logins, whether visitors may look, and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
 - **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
 - **The connected folder is not included,** and neither is `deploy/.env`.
 - **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.
@@ -556,11 +579,11 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 
 ## Security
 
-- `RIGHTS` in `server/src/face/rights.py` says for every route who may use it, see "Family accounts". Every route needs a login unless it is open to `ANYONE` there. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if one is open by accident, or missing in that table.
-- Image files are served through the server after a login check, never from a public folder.
-- Logins use a session cookie that scripts cannot read. It lasts 30 days, and the database holds only a hash of it. Passwords are hashed with Argon2.
+- `RIGHTS` in `server/src/face/rights.py` says for every route who may use it, see "Family accounts". Every route needs a login unless it is open to `ANYONE` there, or to visitors while the owner allows that. The files of the web interface are open too, because they contain the login page. They hold no photos or names. A test goes through all routes and fails if one is open by accident, or missing in that table.
+- Image files are served through the server after the same check, never from a public folder.
+- Logins use a session cookie that scripts cannot read. It lasts 30 days, or 7 through iam, and the database holds only a hash of it. The password is hashed with Argon2.
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
-- **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login. It stops reading JSON after 1 MB, also when no length was announced. The two routes that take photos have their own limit. The guard in `login.py` still decides about every route.
+- **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login, except for the searches of visitors. It stops reading JSON after 1 MB, also when no length was announced. The two routes that take photos have their own limit. The guard in `login.py` still decides about every route.
 - **Names of the website.** Only requests for `127.0.0.1` and `localhost` are answered. Otherwise another website could give its own name the address of this computer (DNS rebinding), and the browser would take both for the same website. `FACE_ALLOWED_HOSTS` adds names, with commas between them. Version 2 needs it, and its health checks have to send an allowed name as `Host`.
 - **Headers.** Every answer has a content security policy that allows only the app itself, and pictures as `data:` addresses for the preview of a photo from outside. No other website can show the app in a frame, and no address is passed on to other websites. The browser never keeps JSON. A route that sets one of these headers itself keeps its own.
 - **Numbers from outside** use `Id` in `ids.py`, which refuses what the database cannot hold. `test_hostile_input.py` tries such numbers in all addresses.
@@ -597,6 +620,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - `make check-app` also proves that the app works without the internet, and does not even try to reach it. From the first start to the last journey, every attempt makes the check fail and is named:
+  - **iam.** `server/tests/fake_iam.py` takes its place, in the tests of the server too. It shares the network of the server, so talking to it never leaves that container.
   - **Containers.** `compose.smoke-test.yaml` gives them all a network that leads nowhere, because on the real one an attempt fails before anything is sent, and nobody would notice. `watch-network.py` starts before them and reads what they send there: questions for names, connections and other packets, over IPv4 and IPv6. At the end, each container tries to reach something on purpose, so a watcher that sees nothing fails too.
   - **The real network.** The script checks the settings in `compose.yaml` itself, and that a container on the network `inside` finds no way out.
   - **Pages.** Every journey uses the `test` from `web/journeys/offline.ts`. Requests to anything but the app go to a proxy that refuses them. ESLint reports a journey that forgets this.

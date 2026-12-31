@@ -1,4 +1,4 @@
-"""U4 to U7: family accounts, and who may do what."""
+"""U4 to U7 and U10: family accounts and visitors, and who may do what."""
 
 import re
 import threading
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import settings_for
-from family import FIRST, create, join, log_in, make_owner, password_of
+from family import join, make_owner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
@@ -19,7 +19,6 @@ from test_uploads import picture, scan, stored_files, upload
 
 from face.app import create_app
 from face.database import wait_for_other_changes
-from face.login import FREE_ATTEMPTS, Passwords
 from face.rights import RIGHTS, Who
 from face.storage import Storage
 from face.update_database import update
@@ -84,9 +83,9 @@ def test_what_needs_the_owner():
     """Written down twice on purpose, because a slip in the table would open a route to everyone."""
     assert {route for route, who in RIGHTS.items() if who is Who.OWNER} == {
         "GET /api/accounts",
-        "POST /api/accounts",
-        "POST /api/accounts/{account_id}/password",
         "DELETE /api/accounts/{account_id}",
+        "PUT /api/visitors",
+        "POST /api/password",
         "GET /api/folder",
         "POST /api/folder/check",
         "POST /api/folder/remove",
@@ -100,24 +99,24 @@ def test_what_needs_the_owner():
     }
 
 
+def address_of(route: str) -> tuple[str, str]:
+    """Of something that does not exist, so that nothing changes."""
+    method, path = route.split(" ")
+    return method, re.sub(r"\{[^}]+\}", "999", path)
+
+
 def test_the_guard_does_what_the_table_says(app: FastAPI, owner: TestClient):
-    """Asks for things that do not exist, so that nothing changes."""
     _, eve = join(app, owner, "Eve")
-    create(owner, "Tom")
-    tom = log_in(app, "Tom", FIRST)
     for route, who in RIGHTS.items():
-        if route == "POST /api/logout":
+        if route == "POST /api/logout" or who is Who.ANYONE:
             continue
 
-        def is_told(client: TestClient, reason: str, route: str = route) -> bool:
-            method, path = route.split(" ")
-            answer = client.request(method, re.sub(r"\{[^}]+\}", "999", path), json={})
-            return answer.status_code == 403 and answer.json() == {"detail": reason}
+        def is_refused(client: TestClient, route: str = route) -> bool:
+            answer = client.request(*address_of(route), json={})
+            return answer.status_code == 403 and answer.json() == {"detail": "only for the owner"}
 
-        assert not is_told(owner, "only for the owner"), route
-        assert is_told(eve, "only for the owner") == (who is Who.OWNER), route
-        is_for_new = who in {Who.ANYONE, Who.NEW}
-        assert is_told(tom, "choose a password first") != is_for_new, route
+        assert not is_refused(owner), route
+        assert is_refused(eve) == (who is Who.OWNER), route
 
 
 def test_family_members_see_and_name_the_same_library(
@@ -152,93 +151,94 @@ def test_moved_faces_are_undone_by_whoever_moved_them_or_the_owner(
         assert "Zoe" not in [one["name"] for one in owner.get("/api/people").json()["people"]]
 
 
-# U4: creating accounts
+# U10: looking without a login
 
 
-def test_a_new_account_has_to_choose_a_password_first(app: FastAPI, owner: TestClient):
-    create(owner, "Eve")
-    eve = log_in(app, "eve", FIRST)
-    assert eve.get("/api/session").json()["account"] == {
-        "name": "Eve",
-        "role": "family",
-        "must_choose_password": True,
+def let_visitors_look(owner: TestClient, may_look: bool = True) -> None:
+    assert owner.put("/api/visitors", json={"may_look": may_look}).status_code == 204
+
+
+def test_visitors_may_only_look_and_search():
+    """Written down twice on purpose, like what needs the owner."""
+    assert {route for route, who in RIGHTS.items() if who is Who.VISITOR} == {
+        "GET /api/scan",
+        "GET /api/photos",
+        "GET /api/photos/{photo_id}",
+        "GET /api/photos/{photo_id}/preview",
+        "GET /api/photos/{photo_id}/neighbours",
+        "GET /api/photos/{photo_id}/full",
+        "GET /api/photos/{photo_id}/original",
+        "GET /api/photos/{photo_id}/original/state",
+        "GET /api/search",
+        "GET /api/search/choices",
+        "GET /api/search/similar",
+        "POST /api/search/similar",
+        "POST /api/search/example",
+        "GET /api/map",
+        "GET /api/map/photos",
+        "GET /api/map/places",
+        "GET /api/people",
+        "GET /api/people/{person_id}",
+        "GET /api/people/{person_id}/faces",
+        "GET /api/faces/{face_id}",
+        "GET /api/faces/{face_id}/picture",
     }
-    assert eve.get("/api/people").status_code == 403
-    same = eve.post("/api/password", json={"new": FIRST})
-    assert (same.status_code, same.json()["detail"]) == (409, "the first password")
-    assert eve.post("/api/password", json={"new": "short"}).status_code == 422
-
-    assert eve.post("/api/password", json={"new": password_of("Eve")}).status_code == 204
-    assert eve.get("/api/people").status_code == 200
-    listed = owner.get("/api/accounts").json()["accounts"]
-    assert [(one["name"], one["role"], one["must_choose_password"]) for one in listed] == [
-        ("Owner", "owner", False),
-        ("Eve", "family", False),
-    ]
-    assert "password_hash" not in listed[0]
 
 
-def test_later_changes_need_the_current_password(app: FastAPI, owner: TestClient):
-    _, eve = join(app, owner, "Eve")
-    new = "yet another password"
-    assert eve.post("/api/password", json={"new": new}).status_code == 403
-    change = {"current": password_of("Eve"), "new": new}
-    assert eve.post("/api/password", json=change).status_code == 204
-    log_in(app, "Eve", new)
+def test_visitors_get_in_only_while_the_owner_allows_it(app: FastAPI, owner: TestClient):
+    visitor = TestClient(app)
+
+    def refused() -> set[str]:
+        return {
+            route
+            for route, who in RIGHTS.items()
+            if who is not Who.ANYONE
+            and visitor.request(*address_of(route), json={}).status_code == 401
+        }
+
+    needs_login = {route for route, who in RIGHTS.items() if who is not Who.ANYONE}
+    for_visitors = {route for route, who in RIGHTS.items() if who is Who.VISITOR}
+    assert refused() == needs_login, "nobody gets in before the owner has said so"
+    let_visitors_look(owner)
+    state = visitor.get("/api/session").json()
+    assert (state["account"], state["visitors_may_look"]) == (None, True)
+    assert refused() == needs_login - for_visitors
+    let_visitors_look(owner, may_look=False)
+    assert refused() == needs_login
 
 
-def test_names_are_taken_whatever_their_capitals(owner: TestClient):
-    create(owner, "Eve")
-    for name in ("eve", " EVE ", "owner"):
-        answer = owner.post("/api/accounts", json={"name": name, "password": FIRST})
-        assert (answer.status_code, answer.json()["detail"]) == (409, "name taken")
-    assert names(owner) == ["Owner", "Eve"]
-
-
-@pytest.mark.parametrize("wrong", [{"name": " "}, {"name": "a\0b"}, {"password": "too short"}])
-def test_unusable_names_and_passwords_are_refused(owner: TestClient, wrong: dict[str, str]):
-    body = {"name": "Eve", "password": FIRST, **wrong}
-    assert owner.post("/api/accounts", json=body).status_code == 422
-
-
-# U4: resetting passwords
-
-
-def test_a_reset_ends_all_logins_at_once(app: FastAPI, owner: TestClient):
-    number, eve = join(app, owner, "Eve")
-    phone = log_in(app, "Eve", password_of("Eve"))
-    body = {"name": "Eve", "password": "a wrong password"}
-    for _ in range(FREE_ATTEMPTS + 1):  # as people do before they ask for help
-        TestClient(app).post("/api/login", json=body)
-
-    again = {"password": "another first password"}
-    assert owner.post(f"/api/accounts/{number}/password", json=again).status_code == 204
-    assert not is_logged_in(eve)
-    assert not is_logged_in(phone)
-    assert is_logged_in(owner)
-    old = {"name": "Eve", "password": password_of("Eve")}
-    assert TestClient(app).post("/api/login", json=old).status_code == 401
-    eve = log_in(app, "Eve", again["password"])
-    assert eve.get("/api/people").status_code == 403, "has to choose a password again"
-
-
-def test_a_password_change_never_wins_over_a_reset(
-    app: FastAPI, engine: Engine, owner: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_visitors_see_the_same_library(
+    app: FastAPI, owner: TestClient, engine: Engine, storage: Storage
 ):
-    """Someone who knows the old password must not get around the reset in the last moment."""
-    number, thief = join(app, owner, "Eve")
-    real = Passwords.hash
-    first = {"password": "another first password"}
+    upload(owner, picture())
+    scan(engine, storage, picture())
+    owner.post("/api/people", json={"faces": [1], "name": "Tom"})
+    let_visitors_look(owner)
+    visitor = TestClient(app)
+    before = ask(engine, "SELECT count(*) FROM answers")
+    for address in (
+        "photos",
+        "photos/1",
+        "people",
+        "people/2/faces",
+        "search?with=2",
+        "map/places",
+    ):
+        answer = visitor.get(f"/api/{address}")
+        assert answer.status_code == 200, address
+        assert answer.json() == owner.get(f"/api/{address}").json(), address
+    assert visitor.get("/api/photos/1/preview").content == b"preview"
+    assert visitor.post("/api/people", json={"faces": [1], "name": "Zoe"}).status_code == 401
+    assert upload(visitor, picture("blue")).status_code == 401
+    assert ask(engine, "SELECT count(*) FROM answers") == before
 
-    def reset_meanwhile(self: Passwords, password: str) -> str:
-        if password == "the password of a thief":
-            assert owner.post(f"/api/accounts/{number}/password", json=first).status_code == 204
-        return real(self, password)
 
-    monkeypatch.setattr(Passwords, "hash", reset_meanwhile)
-    change = {"current": password_of("Eve"), "new": "the password of a thief"}
-    assert thief.post("/api/password", json=change).status_code == 401
-    log_in(app, "Eve", first["password"])
+def test_only_the_owner_lets_visitors_in(app: FastAPI, owner: TestClient):
+    _, eve = join(app, owner, "Eve")
+    for client in (eve, TestClient(app)):
+        answer = client.put("/api/visitors", json={"may_look": True})
+        assert answer.status_code in {401, 403}
+    assert not owner.get("/api/session").json()["visitors_may_look"]
 
 
 # U4: removing accounts
@@ -262,8 +262,6 @@ def test_removing_an_account_keeps_what_that_person_did(
     assert ask(engine, answers) == before
     assert len(stored_files(storage)) == 2
     assert names(owner) == ["Owner"]
-    body = {"name": "Eve", "password": password_of("Eve")}
-    assert TestClient(app).post("/api/login", json=body).status_code == 401
     assert owner.delete(f"/api/accounts/{number}").status_code == 404
 
 
@@ -280,11 +278,7 @@ def test_a_new_account_with_the_same_name_is_somebody_else(
 def test_the_owner_stays_the_owner(owner: TestClient, engine: Engine):
     [[number]] = ask(engine, "SELECT id FROM users")
     assert owner.delete(f"/api/accounts/{number}").status_code == 409
-    first = {"password": FIRST}
-    assert owner.post(f"/api/accounts/{number}/password", json=first).status_code == 409
     assert is_logged_in(owner)
-    body = {"name": "Eve", "password": FIRST, "role": "owner"}
-    assert owner.post("/api/accounts", json=body).json()["role"] == "family"
 
 
 def test_whoever_is_removed_while_answering_is_just_logged_out(

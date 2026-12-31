@@ -1,8 +1,10 @@
 -- One row or more in every table of version 0009. Everything here is made up.
-INSERT INTO users (id, name, password_hash, role, must_choose_password) OVERRIDING SYSTEM VALUE
+INSERT INTO users (id, name, password_hash, iam_id, role) OVERRIDING SYSTEM VALUE
 VALUES
-    (1, 'Owner', 'not a real hash', 'owner', false),
-    (2, 'Eve', 'not a real hash either', 'family', true);
+    (1, 'Owner', 'not a real hash', NULL, 'owner'),
+    (2, 'Eve', NULL, 'a number from iam', 'family');
+
+INSERT INTO visitor_access (id, is_open) VALUES (1, true);
 
 INSERT INTO sources (id, kind, name, check_requested_at, checked_at, problem) OVERRIDING SYSTEM VALUE
 VALUES

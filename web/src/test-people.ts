@@ -21,6 +21,8 @@ export class FakePeople {
   waiting = 0;
   photos = 10;
   role: "owner" | "family" = "owner";
+  /** Nobody is logged in, and the owner lets everyone look. */
+  isVisitor = false;
   private nextId = 1000;
 
   constructor() {
@@ -101,10 +103,9 @@ export class FakePeople {
     if (api === "api" && kind === "session")
       return Response.json({
         needs_setup: false,
-        account: {
-          ...{ name: "Owner", role: this.role },
-          must_choose_password: false,
-        },
+        account: this.isVisitor ? null : { name: "Owner", role: this.role },
+        iam: null,
+        visitors_may_look: this.isVisitor,
       });
     if (kind === "questions") return Response.json({ open: 0, questions: [] });
     if (kind === "scan")

@@ -9,6 +9,7 @@ import {
 } from "../api";
 import { text } from "../text/en";
 import { FacePicture } from "./FacePicture";
+import { useMayChange } from "./mayChange";
 import { NameForm } from "./NameForm";
 import { useChange } from "./useChange";
 import { useGiveFaces } from "./useGiveFaces";
@@ -27,6 +28,7 @@ export function WhoIsFace(props: {
   const [people, setPeople] = useState<Person[]>([]);
   const newestLook = useRef(0);
   const showMessage = useMessage();
+  const mayChange = useMayChange();
   const undone = useUndone();
 
   const look = useCallback(async () => {
@@ -80,7 +82,7 @@ export function WhoIsFace(props: {
           <p role="status">
             {others.length > 0 && text.alsoChosen(others.length)}
           </p>
-          {person && name && !isSettled && (
+          {mayChange && person && name && !isSettled && (
             <button
               type="button"
               className="main"
@@ -92,20 +94,22 @@ export function WhoIsFace(props: {
               {text.thisIs(name)}
             </button>
           )}
-          <NameForm
-            // Empty again once the name was used.
-            key={`${String(person?.id)} ${String(face.confirmed)}`}
-            label={name ? text.someoneElseIs : text.whoIsThis}
-            button={text.saveName}
-            busy={busy}
-            people={people.filter((one) => one.id !== person?.id)}
-            onPerson={(other) => {
-              giveTo(other, all);
-            }}
-            onName={(newName) => {
-              giveToName(newName, all);
-            }}
-          />
+          {mayChange && (
+            <NameForm
+              // Empty again once the name was used.
+              key={`${String(person?.id)} ${String(face.confirmed)}`}
+              label={name ? text.someoneElseIs : text.whoIsThis}
+              button={text.saveName}
+              busy={busy}
+              people={people.filter((one) => one.id !== person?.id)}
+              onPerson={(other) => {
+                giveTo(other, all);
+              }}
+              onName={(newName) => {
+                giveToName(newName, all);
+              }}
+            />
+          )}
         </div>
       )}
       {question}

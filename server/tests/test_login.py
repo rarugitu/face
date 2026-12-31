@@ -17,7 +17,8 @@ from face.rights import OPEN_ROUTES
 
 OWNER = {"name": "Owner", "password": "a long password"}
 WRONG = {"name": "Owner", "password": "a wrong password"}
-ACCOUNT = {"name": "Owner", "role": "owner", "must_choose_password": False}
+ACCOUNT = {"name": "Owner", "role": "owner"}
+STATE = {"needs_setup": False, "account": None, "visitors_may_look": False}
 
 NewVisitor = Callable[[], TestClient]
 
@@ -79,7 +80,14 @@ def test_every_route_needs_a_login_except_the_listed_ones(engine: Engine, tmp_pa
     settings = settings_for(engine.url.render_as_string(hide_password=False))
     app = create_app(settings.model_copy(update={"web_dir": tmp_path}))
     routes = list(api_routes(app.routes))
-    assert {"/api/health", "/api/session", "/api/setup", "/api/login"} == OPEN_ROUTES
+    assert {
+        "/api/health",
+        "/api/session",
+        "/api/setup",
+        "/api/login",
+        "/api/login/iam",
+        "/api/login/iam/back",
+    } == OPEN_ROUTES
     assert {route.path for route in routes} > OPEN_ROUTES
 
     stranger = TestClient(app)
@@ -97,7 +105,7 @@ def test_a_new_route_is_only_for_the_owner_without_doing_anything(
     app.add_api_route("/api/new", lambda: "private")
     assert owner.get("/api/new").json() == "private"
     assert TestClient(app).get("/api/new").status_code == 401
-    run(engine, "UPDATE users SET role = 'family'")
+    run(engine, "UPDATE users SET role = 'family', password_hash = NULL, iam_id = '1'")
     assert owner.get("/api/new").status_code == 403
 
 
@@ -145,12 +153,18 @@ def test_the_database_holds_no_passwords_or_tokens(engine: Engine, owner: TestCl
 
 def test_the_first_account_is_the_owner_and_there_is_no_second(visitor: NewVisitor):
     client = visitor()
-    assert client.get("/api/session").json() == {"needs_setup": True, "account": None}
+
+    def state(client: TestClient) -> dict[str, object]:
+        said = client.get("/api/session").json()
+        assert said.pop("iam").startswith("127.0.0.1:")
+        return said
+
+    assert state(client) == {**STATE, "needs_setup": True}
     assert client.post("/api/setup", json=OWNER).json() == ACCOUNT
-    assert client.get("/api/session").json() == {"needs_setup": False, "account": ACCOUNT}
+    assert state(client) == {**STATE, "account": ACCOUNT}
     late = visitor()
     assert late.post("/api/setup", json={**OWNER, "name": "Other"}).status_code == 409
-    assert late.get("/api/session").json() == {"needs_setup": False, "account": None}
+    assert state(late) == STATE
 
 
 def test_two_visitors_at_the_same_moment_cannot_both_become_owner(app: FastAPI):
@@ -174,7 +188,7 @@ def test_logging_in_and_out(owner: TestClient, visitor: NewVisitor):
     answer = client.post("/api/login", json={**OWNER, "name": " OWNER "})
     assert (answer.status_code, answer.json()["name"]) == (200, "Owner")
     token = client.cookies[COOKIE]
-    assert client.post("/api/logout").status_code == 204
+    assert client.post("/api/logout").json() == {"next": None}
     assert COOKIE not in client.cookies
 
     client.cookies.set(COOKIE, token)

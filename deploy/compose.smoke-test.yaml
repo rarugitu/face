@@ -41,9 +41,25 @@ services:
       outside: { mac_address: "02:00:00:00:00:02" }
   server:
     <<: *nowhere
+    ports:
+      - 127.0.0.1:${FACE_IAM_PORT}:${FACE_IAM_PORT}
     networks:
       inside: { mac_address: "02:00:00:00:00:03" }
       outside: { mac_address: "02:00:00:00:00:03" }
+  # A stand-in for iam. It shares the network of the server, so both the server and the browser find
+  # it at the same address of their own computer, and the server never has to leave its container.
+  iam:
+    image: ${FACE_IMAGE:-face:local} # only for its Python
+    platform: linux/arm64
+    command: python /fake_iam.py ${FACE_IAM_PORT}
+    volumes:
+      - ../server/tests/fake_iam.py:/fake_iam.py:ro
+    network_mode: service:server
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:${FACE_IAM_PORT}/jwks.json')"
+      interval: 1s
+    restart: "no"
+
   scanner:
     <<: *nowhere
     networks:
