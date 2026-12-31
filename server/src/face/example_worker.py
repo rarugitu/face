@@ -49,7 +49,10 @@ def main() -> None:
         open_nothing_more()
         answer = look_at(sys.stdin.buffer.read(), recognizer)
     except SkippedPhoto as skipped:
-        answer = {"problem": skipped.reason}
+        too_large = skipped.reason is SkipReason.DAMAGED and used_much_memory()
+        answer = {"problem": SkipReason.TOO_LARGE if too_large else skipped.reason}
+    except MemoryError:
+        answer = {"problem": SkipReason.TOO_LARGE}
     except Exception:  # without the text of the error, which could say something about the photo
         answer = {"problem": SkipReason.TOO_LARGE if used_much_memory() else SkipReason.FAILED}
     sys.stdout.write(json.dumps(answer))

@@ -1,8 +1,8 @@
 """Takes the place of iam in tests: the same addresses and signed notes, but no passkeys.
 
 Whoever `person` names is logged in at once. The tests of the server run it in their own process,
-and smoke-test.sh next to the server: python fake_iam.py <port>. A POST to /person then chooses who
-comes next.
+smoke-test.sh next to the server: python fake_iam.py <port>, and deploy/k3s/test.sh behind Traefik:
+python fake_iam.py <port> <address>. A POST to /person then chooses who comes next.
 """
 
 import base64
@@ -152,4 +152,6 @@ def go(request: BaseHTTPRequestHandler, address: str) -> None:
 
 
 if __name__ == "__main__":
-    FakeIam(int(sys.argv[1])).server.serve_forever()
+    iam = FakeIam(int(sys.argv[1]))
+    iam.address = sys.argv[2] if len(sys.argv) > 2 else iam.address
+    iam.server.serve_forever()

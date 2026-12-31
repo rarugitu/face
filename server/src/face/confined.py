@@ -27,6 +27,8 @@ LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
 PART_FOR_EXAMPLE = 1 / 2
 PART_FOR_PHOTO = 1 / 4
 
+may_use = MOST_MEMORY  # by this process, see `allow`
+
 PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
 
@@ -129,6 +131,8 @@ def allow(most: int, *, for_good: bool) -> None:
     hundreds of megabytes, more with every processor core. That takes no memory, so it is added."""
     status = Path("/proc/self/status").read_text()
     sizes = {name: int(size) * 1024 for name, size in re.findall(r"(\w+):\s+(\d+) kB", status)}
+    global may_use
+    may_use = most
     limit = most + max(0, sizes["VmData"] - sizes["RssAnon"])
     _, most_ever = resource.getrlimit(resource.RLIMIT_DATA)
     resource.setrlimit(resource.RLIMIT_DATA, (limit, limit if for_good else most_ever))
@@ -140,8 +144,7 @@ def used_much_memory() -> bool:
     Not every decoder says so when it runs out of memory.
     """
     used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    allowed, _ = resource.getrlimit(resource.RLIMIT_DATA)
-    return sys.platform == "linux" and used > allowed / 2
+    return sys.platform == "linux" and used > may_use / 2
 
 
 def open_nothing_more() -> None:
