@@ -239,6 +239,8 @@ spec:
   tls: { secretName: iam }
 END
 kubectl rollout status deployment/iam --namespace iam --timeout 60s >/dev/null || fail "no iam"
+wait_for "the way from the server to iam" kubectl exec deployment/server -- python -c \
+  "from urllib.request import urlopen as u; u('https://iam.example.com/jwks.json', timeout=3)"
 
 client() {
   docker run --rm --interactive --name "$name-client" --network "$name" \
@@ -335,9 +337,14 @@ reach='for place in "$@"; do
   if timeout 3 bash -c "exec 3<>/dev/tcp/${place%:*}/${place#*:}" 2>/dev/null; then echo "$place"; fi
 done'
 check_reach() { # namespace, part, all that it may reach
-  # shellcheck disable=SC2086 # a list
-  found=$(kubectl exec --namespace "$1" "$2" -- bash -c "$reach" bash $everything </dev/null | tr '\n' ' ')
-  [ "$found" = "$3" ] || fail "$2 can reach other places than it should: $found"
+  # k3s takes a moment to apply a new rule.
+  for _ in 1 2 3; do
+    # shellcheck disable=SC2086 # a list
+    found=$(kubectl exec --namespace "$1" "$2" -- bash -c "$reach" bash $everything </dev/null | tr '\n' ' ')
+    [ "$found" != "$3" ] || return 0
+    sleep 3
+  done
+  fail "$2 can reach other places than it should, or fewer: $found"
 }
 # Without a policy, all of it answers. Otherwise the silence below would mean nothing. The server
 # and the database refuse even that one.
@@ -350,7 +357,6 @@ kubectl exec deployment/scanner -- timeout 5 getent hosts iam.example.com </dev/
 
 # The other way to connect iam, on another computer.
 sed "s/192\.0\.2\.20/$outside/" example/iam-elsewhere.yaml | apply --namespace face
-sleep 5
 check_reach face deployment/server "$outside:443 $names:53 $database:5432 "
 apply --namespace face <example/iam-in-this-cluster.yaml
 
