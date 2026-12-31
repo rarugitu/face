@@ -47,7 +47,7 @@ from face.scan import (
 )
 from face.similar import is_direction
 from face.storage import Storage
-from face.tables import Lease, PhotoFile, ScanJob, Source
+from face.tables import HelperLogin, Lease, PhotoFile, ScanJob, Source
 
 log = logging.getLogger("face.helpers")
 
@@ -212,9 +212,12 @@ class Helpers(WaitingList):
 
     # Lending
 
-    def lend(self) -> Lent | None:
-        """The next photo, already open. None when there is nothing to do for now."""
-        while lease := self.take():
+    def lend(self, token_hash: bytes) -> Lent | None:
+        """The next photo, already open. None when there is nothing to do for now.
+
+        Raises Gone when the login of this helper has ended.
+        """
+        while lease := self.take(token_hash):
             key, job = lease
             root = self.roots[job.kind]
             try:
@@ -225,7 +228,7 @@ class Helpers(WaitingList):
             return Lent(key, job, file, details)
         return None
 
-    def take(self) -> tuple[str, Job] | None:
+    def take(self, token_hash: bytes) -> tuple[str, Job] | None:
         busy: list[int] = []
         while True:
             with self.lock:
@@ -234,6 +237,15 @@ class Helpers(WaitingList):
                 waiting = self.waiting(busy).where(ScanJob.attempts < MAX_ATTEMPTS)
             with Session(self.engine) as session, session.begin():
                 limit_waiting(session)
+                # Nobody can end the login until the lease is there, and then both go. So a helper
+                # that stops right now leaves no lease behind.
+                helper_id = session.scalar(
+                    select(HelperLogin.id)
+                    .where(HelperLogin.token_hash == token_hash)
+                    .with_for_update(read=True, key_share=True)
+                )
+                if helper_id is None:
+                    raise Gone
                 row = session.execute(
                     waiting.with_for_update(skip_locked=True, of=ScanJob)
                 ).one_or_none()
@@ -246,6 +258,7 @@ class Helpers(WaitingList):
                     busy.append(row.id)
                     continue
                 values = {
+                    "helper_id": helper_id,
                     "key": secrets.token_urlsafe(16),
                     "ends_at": func.now() + LEASE,
                     "size": row.size,

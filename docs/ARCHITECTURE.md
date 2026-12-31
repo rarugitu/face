@@ -195,7 +195,7 @@ The owner's Mac can help with a long scan (`S6`). `make help-scan` starts the pr
 **Lending photos**
 
 - An advisory lock cannot last from one request to the next. So a helper gets a lease in `leases` that ends after 3 minutes, and the command renews all of its leases every 5 seconds. The scanner and other helpers leave a photo with a lease alone, and helpers leave a photo alone that the scanner has locked.
-- **Closing the Mac** costs nothing: its leases end, and somebody else gets the photos. Stopping with Ctrl+C gives them back at once. No attempt counts.
+- **Closing the Mac** costs nothing: its leases end, and somebody else gets the photos. Stopping with Ctrl+C gives them back at once: each lease belongs to a login, and goes with it. The same happens when the owner ends the help. No attempt counts.
 - **A photo that fails** or kills the process that looks at it counts as an attempt, because the command itself survives that and says so. After 3 it is skipped, as in the scanner.
 - A photo that needs more memory than the Mac has is left to the scanner of the server, for an hour.
 - When the NAS is off, the server puts its photos off as the scanner does, and the command waits. Files and results have threads of their own, so a NAS that does not answer holds up only the helpers.

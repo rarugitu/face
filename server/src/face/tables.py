@@ -417,6 +417,10 @@ class Lease(Table):
     job_id: Mapped[int] = mapped_column(
         ForeignKey(ScanJob.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
     )
+    # Whoever ends the login ends its leases in the same step.
+    helper_id: Mapped[int] = mapped_column(
+        ForeignKey(HelperLogin.id, ondelete="CASCADE"), index=True
+    )
     key: Mapped[str] = mapped_column(unique=True)  # random, and new each time
     ends_at: Mapped[datetime]
     # The file as it was when the work started.

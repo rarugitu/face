@@ -79,5 +79,5 @@ VALUES
 INSERT INTO helper_logins (token_hash, user_id, expires_at)
 VALUES (sha256('helper'), 1, '2100-01-01 00:00:00+00');
 
-INSERT INTO leases (job_id, key, ends_at, size, modified_ns)
-VALUES (3, 'lease', '2100-01-01 00:00:00+00', 100, 1700000000000000000);
+INSERT INTO leases (job_id, helper_id, key, ends_at, size, modified_ns)
+VALUES (3, 1, 'lease', '2100-01-01 00:00:00+00', 100, 1700000000000000000);

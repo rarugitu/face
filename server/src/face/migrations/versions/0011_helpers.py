@@ -44,6 +44,7 @@ def upgrade() -> None:
     op.create_table(
         "leases",
         sa.Column("job_id", sa.BigInteger(), autoincrement=False, nullable=False),
+        sa.Column("helper_id", sa.BigInteger(), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
         sa.Column("ends_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("size", sa.BigInteger(), nullable=False),
@@ -52,6 +53,13 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["job_id"], ["scan_jobs.id"], name=op.f("fk_leases_job_id"), ondelete="CASCADE"
         ),
+        sa.ForeignKeyConstraint(
+            ["helper_id"],
+            ["helper_logins.id"],
+            name=op.f("fk_leases_helper_id"),
+            ondelete="CASCADE",
+        ),
         sa.PrimaryKeyConstraint("job_id", name=op.f("pk_leases")),
         sa.UniqueConstraint("key", name=op.f("uq_leases_key")),
     )
+    op.create_index(op.f("ix_leases_helper_id"), "leases", ["helper_id"])

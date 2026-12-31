@@ -30,6 +30,7 @@ from test_scan import BLACK, BLUE, GREEN, RED, WHITE, Library, load_real_models,
 from face import helper_routes, helpers, matching, reach, recognition, scan, scan_helper
 from face.app import create_app, make_server
 from face.helper_connection import Address, Face, Hopeless
+from face.login import hash_token
 from face.photos import SkipReason
 from face.scan_helper import MB, Helper, Pace, Plan, Room
 from face.version import this_version
@@ -814,6 +815,32 @@ def test_stopping_the_command_gives_everything_back(website: Website, library: L
     assert library.count("helper_logins") == 0
     assert set(library.jobs().values()) == {("waiting", 0, None)}
     wait_until(lambda: all(one.process.poll() is not None for one in list(helper.workers)))
+
+
+def test_ending_the_help_frees_its_photos_at_once(
+    app: FastAPI, owner: TestClient, library: Library, command: Command
+):
+    fill(library, 1)
+    other = Command(app, owner)
+    taken = command.take()
+    assert taken and other.take() is None
+    ended = owner.get("/api/helpers").json()["helpers"][-1]["id"]
+    assert owner.delete(f"/api/helpers/{ended}").status_code == 204
+    assert library.count("leases") == 0
+    again = other.take()
+    assert again and again[1] == taken[1]
+
+
+def test_a_request_that_was_on_its_way_when_the_login_ended_gets_nothing(
+    library: Library, command: Command
+):
+    """The gate has let it through already."""
+    fill(library, 1)
+    assert command.post("stop").status_code == 204
+    with pytest.raises(helpers.Gone):
+        lending = helpers.Helpers(library.engine, library.storage, library.root)
+        lending.take(hash_token(command.token))
+    assert library.count("leases") == 0
 
 
 def test_a_photo_that_was_cut_off_on_its_way_is_free_again(website: Website, library: Library):

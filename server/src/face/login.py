@@ -156,10 +156,15 @@ def find_login(engine: Engine, request: Request) -> Login | None:
         return Login(user.id, Account.of(user), token_hash, through_iam=iam_token is not None)
 
 
+def helper_token(request: Request) -> str:
+    kind, _, token = request.headers.get("authorization", "").partition(" ")
+    return token if kind == "Bearer" else ""
+
+
 def is_helper(engine: Engine, request: Request) -> bool:
     """Whether this comes from a command that the owner allowed to help with scanning."""
-    kind, _, token = request.headers.get("authorization", "").partition(" ")
-    if kind != "Bearer" or not token:
+    token = helper_token(request)
+    if not token:
         return False
     known = select(HelperLogin.id).where(
         HelperLogin.token_hash == hash_token(token), HelperLogin.expires_at > func.now()

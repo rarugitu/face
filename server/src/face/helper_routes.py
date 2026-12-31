@@ -21,9 +21,9 @@ from sqlalchemy import Engine, delete, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from face.helpers import MOST_BYTES, Gone, Helpers, Lent, Refused, close
+from face.helpers import LEASE, MOST_BYTES, Gone, Helpers, Lent, Refused, close
 from face.ids import Id
-from face.login import CurrentLogin, count_attempt, forget_failures, hash_token
+from face.login import CurrentLogin, count_attempt, forget_failures, hash_token, helper_token
 from face.photo_routes import progress
 from face.settings import Settings
 from face.storage import Storage
@@ -176,7 +176,10 @@ def helper_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             )
             if user_id is not None:
                 token = secrets.token_urlsafe(32)
-                session.execute(delete(HelperLogin).where(HelperLogin.expires_at <= func.now()))
+                # The command goes on with its photos after a new login, so their leases stay
+                # until they have ended as well.
+                over = HelperLogin.expires_at <= func.now() - LEASE
+                session.execute(delete(HelperLogin).where(over))
                 session.add(
                     HelperLogin(
                         token_hash=hash_token(token),
@@ -283,9 +286,13 @@ def helper_routes(engine: Engine, settings: Settings, storage: Storage | None) -
                 await in_files(lambda: close(lent))
 
     @router.post("/helper/photos", dependencies=[Depends(same_version)])
-    async def next_photo() -> Response:  # pyright: ignore[reportUnusedFunction]
+    async def next_photo(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
         """A waiting photo as it is. JSON instead when there is none for now."""
-        lent = await in_files(lending().lend)
+        token_hash = hash_token(helper_token(request))
+        try:
+            lent = await in_files(lambda: lending().lend(token_hash))
+        except Gone:
+            raise HTTPException(401, "not logged in") from None
         if lent is None:
             return JSONResponse((await in_files(how_far)).model_dump())
         return StreamingResponse(
@@ -322,9 +329,9 @@ def helper_routes(engine: Engine, settings: Settings, storage: Storage | None) -
 
     @router.post("/helper/stop", status_code=204)
     def leave(held: Held, request: Request) -> None:  # pyright: ignore[reportUnusedFunction]
-        """Gives back all photos, and ends the login."""
-        lending().give_back(held.photos)
-        token = request.headers["authorization"].partition(" ")[2]
+        """Ends the login, and with it the leases of all its photos."""
+        lending().give_back(held.photos)  # those from before the last login, too
+        token = helper_token(request)
         with Session(engine) as session, session.begin():
             session.execute(delete(HelperLogin).where(HelperLogin.token_hash == hash_token(token)))
 
