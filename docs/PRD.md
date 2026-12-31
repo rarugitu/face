@@ -1,10 +1,12 @@
 # Face: product requirements
 
-- **Status:** version 0.3, approved for building
-- **Date:** 2026-12-30
+- **Status:** version 0.4, approved for building
+- **Date:** 2027-01-01
 - **Working title:** Face (the repo name; the product name is still open)
 
-**Changed since 0.2:** the work is split into two versions. Version 1 runs on a MacBook for the owner. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS, for the whole family, with up to 20,000 photos. The app will be built in Python and TypeScript.
+**Changed since 0.3:** version 3 finds people in movies too. Its requirements are `M1` to `M12`, under "Movies" in section 5.
+
+**Changed since 0.2:** the work is split into versions. Version 1 runs on a MacBook for the owner. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS, for the whole family, with up to 20,000 photos. The app is built in Python and TypeScript.
 
 ## 1. Summary
 
@@ -26,16 +28,27 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | **Devices** | Computers | Computers, plus phones for search and viewing |
 | **Proves** | Faces are found, grouped and searched well enough | The family can use it daily, and nothing gets lost |
 
-**Not planned for either version**
+**Version 3: find people in movies.** It runs on the same Pi as version 2, for the same family, and adds up to about 10 hours of phone movies from the NAS.
+
+**Not planned for any version**
 
 - Public sign-up, or several separate families on one installation
 - Private photos or albums that only some family members can see
 - Direct connection to iCloud, Google Photos or Dropbox
-- Camera RAW files and video
+- Camera RAW files
 - Downloading results as a ZIP file
 - Editing photos, or changing anything in the connected photo folder
 - Running several copies of the app for high availability
 - Container images for Intel/AMD (amd64) processors
+
+**Not planned for version 3**
+
+- Uploading movies through the browser
+- Converting movies that a browser cannot play
+- Movies from old digital cameras, camcorders and tapes, such as AVI, MPG and MTS
+- Outlines that follow the faces while a movie plays
+- Recognising people by their voice, or searching for what they say
+- Recognising a movie that exists in several sizes or formats. Exact copies are recognised, as for photos.
 
 ## 3. Decisions so far
 
@@ -52,7 +65,8 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | Unsure matches | The app asks the user |
 | Results | View with the face marked, combine people, filter by date and by place |
 | Location | Place names and a simple map, both bundled with the app, no online map |
-| Formats | JPEG, PNG, WebP, HEIC |
+| Formats | JPEG, PNG, WebP, HEIC. Version 3 adds the movies of phones: MOV and MP4 |
+| Movies | Shown once, with the moments of each person. Played as they are, or downloaded where a browser cannot play them |
 | Browsers | Chromium browsers (Chrome, Edge and similar) and Safari |
 | Container images | Native ARM64 only, no amd64 |
 | Licence | MIT, using only models that allow commercial use |
@@ -71,6 +85,8 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 **Starting on the Pi (version 2).** The owner connects the folder on the NAS to the Raspberry Pi and starts with an empty library. Face scans everything there, and the owner's Mac can help. The owner names people again, and then lets the family in. The library on the MacBook is not moved.
 
 **Family use (version 2).** A family member opens the site on their phone, logs in, and finds photos of their grandmother. Later, on a computer, they add photos from a trip, and the app recognises the people it knows.
+
+**Finding someone in a movie (version 3).** The user searches for Anna and sees photos and movies together. They open a movie. Next to it are the people in it, with the moments when each can be seen. The user clicks on "0:12 – 0:40" next to Anna, and the movie plays from there. One face has the wrong name, so the user corrects it on its still picture.
 
 ## 5. Functional requirements
 
@@ -99,7 +115,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | A2 | Upload photos through the browser by drag and drop or a file picker. | 1 | Must |
 | A3 | Read JPEG, PNG, WebP and HEIC. | 1 | Must |
 | A4 | Respect the rotation stored in the photo file. | 1 | Must |
-| A5 | Skip unreadable or unsupported files, and list them with the reason. The video half of an Apple Live Photo is skipped silently. | 1 | Must |
+| A5 | Skip unreadable or unsupported files, and list them with the reason. The movie half of an Apple Live Photo is skipped silently. | 1 | Must |
 | A6 | Rescan a folder on request, handling only new and changed photos. | 1 | Must |
 | A7 | Recognise a photo that was added twice, moved or renamed, and keep its faces and names. | 1 | Must |
 | A8 | When a photo is gone from the folder, mark it as missing and ask the owner before removing it. If the whole folder is unavailable, change nothing. With several folders, this counts for each one. When the owner disconnects a folder for good, its photos stay until the owner removes them. | 1 | Must |
@@ -159,6 +175,25 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | D5 | Login, search and viewing work well on a phone. Naming, corrections and setup are designed for computers. | 2 | Must |
 | D6 | When the NAS is off, searching and previews still work, and the app says that originals are unavailable. | 2 | Must |
 
+### Movies
+
+Movies follow the rules for photos wherever this table says nothing else. This covers logins and visitors, people and answers, dates and places, and files that are moved, renamed or missing.
+
+| ID | Requirement | Version | Priority |
+|---|---|---|---|
+| M1 | Find movies in the connected folders, together with the photos. | 3 | Must |
+| M2 | Read the movies of iPhones and Android phones: MOV and MP4 with H.264 or HEVC, also in HDR. List other movies as unsupported. | 3 | Must |
+| M3 | Scan movies in the background, after waiting photos, so that a long movie holds up no new photos. Show the progress. | 3 | Must |
+| M4 | Look at about one picture for each second, and find the faces in it. | 3 | Must |
+| M5 | Join the pictures of one face that follow each other into one moment, such as 0:12 to 0:40. Keep only its best picture, so that a movie does not fill the library with faces. | 3 | Must |
+| M6 | Recognise the same people as in photos, and learn from answers about both. Someone can be in many moments of a movie. Ask at most one question at a time about each person and movie. | 3 | Must |
+| M7 | Show each movie once, among the photos, in lists, searches, on the pages of people and on the map. A mark and the length tell it apart from a photo. | 3 | Must |
+| M8 | Limit a search to photos or to movies. | 3 | Should |
+| M9 | Show who is in an open movie, and when. Choosing a moment jumps there. After a search for people, their moments come first. | 3 | Must |
+| M10 | Play the original in the browser, and download it. Where the browser cannot play it, say so and show the still pictures of the moments. | 3 | Must |
+| M11 | Show the still picture of each moment with its face outlined and named, and name or correct the person there. While a movie plays, nothing is drawn on it. | 3 | Must |
+| M12 | When the NAS is off, searching and still pictures work, and the app says that the movie cannot be played now. | 3 | Must |
+
 ### Running the app
 
 | ID | Requirement | Version | Priority |
@@ -201,12 +236,15 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 | Search | Half a second or less | One second or less, with 20,000 photos |
 | During a scan | The website stays responsive | The website stays responsive |
 
+**Movies in version 3:** the Pi scans 10 hours of movies within two nights, without the help of the MacBook. Jumping to a moment takes two seconds or less on the home network. Both numbers are guesses until the first measurement on the Pi.
+
 **Memory on the Pi:** the web app, scanner and Postgres together stay under 4 GB, leaving room for k3s and other uses.
 
 **Accuracy,** for a person with at least five confirmed faces
 
 - At least 95% of automatically added faces are correct.
 - At least 90% of the person's clearly visible faces are either added or offered for review.
+- Movies have the same two targets, for moments instead of faces. A moment counts when the face is clearly visible for at least two seconds. Version 3 starts with the matching limits for photos, and they are measured on the owner's movies after it is built.
 
 **Storage:** about 300 MB of previews for 1,000 photos, or 6 GB for 20,000. The face data and database should stay well under 1 GB.
 
@@ -249,6 +287,7 @@ These are starting points for the design, not final choices, except for Python, 
 | Telling people apart | SFace | Chosen over AuraFace. See below. |
 | Running the models | ONNX Runtime, or OpenCV | OpenCV has built-in support for YuNet and SFace. AuraFace needs ONNX Runtime. |
 | Reading HEIC | pillow-heif | BSD licence, built on libheif, which is LGPL. Use the latest release. The ready-made package also contains the GPL encoder x265, so we build it without that. |
+| Reading movies | FFmpeg | LGPL without its GPL parts, so we build it ourselves, with only the few decoders that phone movies need. Ready-made packages such as PyAV contain the GPL encoders x264 and x265. |
 | Place names | GeoNames city list | CC BY 4.0, so the app must credit GeoNames. |
 | Coastlines, lakes and borders | Natural Earth | Public domain. The app credits it anyway. |
 
@@ -310,7 +349,10 @@ Exported originals do not include edits made in Apple Photos, such as crops or c
 | The NAS fails. | Original photos are lost. | The app does not back up the NAS. The owner needs a second copy of it elsewhere. |
 | The same photos exist on the Mac, in iCloud and on the NAS. | Duplicates in search results. | Exact copies are merged (A7). Resized or converted copies are handled in version 2 (A13). |
 | A model's licence allows commercial use, but its training data may not be cleared for it. | Legal doubt if the app is ever sold. | Record where each model and its data came from. Get advice before selling. |
-| HEIC uses HEVC compression, which is covered by patents. | Possible licence costs in a commercial product. | Acceptable for a free project. Revisit before selling. |
+| HEIC and many phone movies use HEVC compression, which is covered by patents. So is H.264. | Possible licence costs in a commercial product. | Acceptable for a free project. Revisit before selling. |
+| Faces in movies are smaller and blurrier than in photos. | More wrong or missed matches in movies. Wrong answers about them could also affect photos. | Keep only the best picture of each moment. Measure on the owner's movies, and give movies their own limits if needed. That can mean scanning the movies again. |
+| Harmful movie files can attack FFmpeg, which is large and complex. | Someone takes over the scanner. | Movies come only from the owner's folders. Build only the needed decoders, open each movie in a process without rights, and keep FFmpeg up to date. |
+| Some browsers cannot play HEVC, which iPhones use. | Family members see still pictures instead of the movie. | The app says so and offers the download (`M10`). Converting stays an idea for later. |
 | Place names come from the nearest listed town. | Wrong town or country near borders. | Show places as "near …". |
 
 Face data is sensitive personal data in many countries. Private use within a household is generally treated more lightly than use by an organisation. Opening the app to people outside the family would need its own legal review.
@@ -333,6 +375,13 @@ Face data is sensitive personal data in many countries. Private use within a hou
 - The app cannot be reached from the internet without the VPN.
 - Turning off the NAS does not remove anything from the library.
 
+**Version 3**
+
+- All phone movies in the folders on the NAS are in the library, or listed with the reason why not.
+- A family member finds the moment when a named person appears in a movie, and plays it from there, without help.
+- The accuracy targets are met on the owner's movies.
+- The Pi still meets the speed and memory targets of version 2.
+
 ## 11. Order of work
 
 **Version 1**
@@ -346,6 +395,12 @@ Face data is sensitive personal data in many countries. Private use within a hou
 
 5. **Pi and NAS.** k3s manifests, NAS folders, HTTPS, network policy, and daily backups.
 6. **Family.** Accounts and rights, phone layout, duplicate copies, and testing with 20,000 photos.
+
+**Version 3**
+
+7. **Scan movies.** Read them, find the faces, join them into moments and recognise people.
+8. **Show movies.** Lists, search, playing and correcting.
+9. **Measure.** Accuracy, speed and memory with the owner's movies, on the Pi.
 
 ## 12. Existing alternative
 
@@ -363,7 +418,7 @@ Immich is useful for comparing ideas and results. Its code must not be copied in
 
 ## 14. Ideas for later
 
-Naming people on phones, private albums, ZIP download, streets on the map, languages other than English and Polish, larger libraries, direct cloud imports, RAW and video.
+Naming people on phones, private albums, ZIP download, streets on the map, languages other than English and Polish, larger libraries, direct cloud imports and RAW. For movies: uploading, converting them so that they play everywhere, playing the movie half of Live Photos, and formats of older cameras.
 
 ## References
 

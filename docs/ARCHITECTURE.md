@@ -657,6 +657,41 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - The viewer loads the details and the preview of one photo on each side ahead. When that photo opens, it keeps its element, so nothing is loaded or drawn anew. Its details are asked for once more, because they can have changed. Screen readers and the keyboard do not notice the photos beside the open one.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
 
+## Movies
+
+**This is the plan for version 3 (`M1` to `M12`). Nothing of it is built yet.** Each task in `docs/TASKS.md` replaces its part with how it really works.
+
+**A movie is a row in `photos`,** with its kind and length. So its files, date, place, people, answers, backup, and everything that lists or searches photos work as they are. Lists that must not mix the two say so themselves.
+
+**A moment is a row in `faces`,** with the time of its best picture, and when the face came and went. So names, questions and corrections work as for photos, too.
+
+**Reading a movie**
+
+- **FFmpeg does it, used from Python through PyAV.** The Dockerfile builds both, as it builds libheif: without GPL parts, and with nothing but MOV and MP4, H.264 and HEVC. What is not in there cannot be attacked. `make check-updates` has to cover FFmpeg.
+- **A process of its own** opens each movie, with the rights that "Opening photos from users" describes. It gets an open file, no path and no password. The scanner checks what it says.
+- **Only key pictures are decoded.** Those are complete in themselves, and phones seem to store about one each second. Where they are further apart, the pictures between them are decoded as well. With two made-up movies of 20 seconds, this took a tenth of the processor time of decoding everything for H.264 in 1080p, and a third for HEVC in 4K. Check the distance with movies from real phones.
+- **Never in memory as a whole.** Photos are read at once and end at 300 MB. Movies are read in parts, also for the content hash.
+- **HDR** has to be turned into normal colours before anyone looks for faces. Otherwise the pictures are pale.
+- **The date** is what the clock showed, as for photos. iPhones store that. Most Android phones store only the time in UTC, so `FACE_TIME_ZONE` turns it into local time. Without that setting, the movie has no date.
+
+**From pictures to moments**
+
+1. Find and describe the faces in each picture, with the same models and steps as for photos.
+2. Join faces in pictures that follow each other when their place and their vectors fit. A short gap, such as a turned head, does not end a moment.
+3. Keep the best picture of each moment: a large, sharp face that looks into the camera. Its position and vector become the row in `faces`. The picture itself is saved like a preview, because faces are cut from previews and the viewer shows it.
+
+**Matching** stays the same, with three changes:
+
+- "Two faces in one photo are almost never the same person" counts in a movie only for moments that overlap. Otherwise Anna could be added to a movie only once.
+- For each person and movie, only the most similar doubtful moment becomes a question. A "yes" makes it a confirmed face, and that often settles the other moments, which have the same light and clothes.
+- Movies can get their own limits. They start with those for photos, until T56 has measured them.
+
+**Scanning.** Movies wait until no photo does. A movie may take longer than the 10 minutes after which a photo counts as stuck, so what counts is whether it still moves on. After a restart, a movie starts again from its beginning, because phone movies are short. Helpers get no movies, because the Pi should manage 10 hours alone.
+
+**Copies.** Only exact copies are recognised, by their content. `copies.py` leaves movies out, so that a movie is never hidden behind a photo that looks like its first picture.
+
+**Playing.** The server sends the original in the parts that the browser asks for (`Range`). Safari plays nothing without that, and jumping to a moment needs it. The path, the size and the time are checked as for any original. The browser says whether it can play a movie, and the viewer then offers the still pictures and the download instead.
+
 ## Phones
 
 Login, search and viewing are made for phones too (`D5`), from 320 pixels wide, upright and sideways. The other pages only have to fit.

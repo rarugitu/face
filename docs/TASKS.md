@@ -184,3 +184,42 @@ This is on `main` since 2026-12-31, and runs on the owner's Pi.
 - [x] **T48 Polish:** the language row of the PRD. The website is in Polish and English. It follows the browser, and everyone can change it at the bottom of each page.
 - [x] **T50 Images on GitHub:** `R2` `R5`. After the checks pass on `main`, GitHub builds the images of `make deploy` and stores them on `ghcr.io`. `make deploy` can use them with `FROM=ghcr`.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)
+
+## Version 3
+
+People in movies. The owner decided on 2027-01-01 to start with this while T31 and T37 are still open. "Movies" in `docs/ARCHITECTURE.md` has the plan.
+
+- [ ] **T51 Reading movies**: `M2`
+  - Needs: nothing
+  - Build: FFmpeg and PyAV without GPL parts in the image. A process without rights that reads a movie: upright pictures in normal colours, about one for each second, with length, date and coordinates, or the reason why it was skipped.
+  - Done when: tests cover H.264, HEVC, HDR, all four rotations, movies without a date, damaged and unsupported ones. The licences are in the image, and `make check-updates` covers FFmpeg.
+
+- [ ] **T52 Scanning movies**: `M1` `M3` `M4` `M5`
+  - Needs: T51
+  - Build: the database change, movies in the folder check, finding faces, joining them into moments, saving still pictures, and progress.
+  - Done when: tests cover new, changed, moved and missing movies, a scanner that stops halfway, and photos that go first. The movie half of a Live Photo is still skipped.
+
+- [ ] **T53 Recognising people in movies**: `M6` `P4` `P5`
+  - Needs: T52
+  - Build: the three changes under "Matching" in the plan.
+  - Done when: tests prove that one person can be in many moments, that there is one question at a time for each person and movie, and that no rescan changes an answer.
+
+- [ ] **T54 Movies in lists and search**: `M7` `M8`
+  - Needs: T52
+  - Build: the mark and the length in every grid, on the pages of people and on the map, and the choice between photos and movies in the search. All texts that count photos.
+  - Done when: a movie appears once everywhere, and a search can be reopened from its web address.
+
+- [ ] **T55 Playing movies**: `M9` `M10` `M11` `M12`
+  - Needs: T52
+  - Build: sending parts of the original, and the viewer for movies: playing, moments, still pictures, corrections and the download.
+  - Done when: it works with only the keyboard and on phones, in Chromium and WebKit, also when the browser cannot play the movie or the folder is off.
+
+- [ ] **T56 Accuracy in movies** (**Owner**)
+  - Needs: T53, and 20 to 40 movies of the owner
+  - Build: let the prototype's tool sort and measure the moments of movies. The owner sorts the faces, and agents see only totals.
+  - Done when: `docs/prototype-results.md` has the results, and the owner has agreed on the limits for movies.
+
+- [ ] **T57 Version 3 trial** (**Owner**)
+  - Needs: T54, T55, T56
+  - Build: run the version 3 list in section 10 of the PRD on the Pi, and measure speed and memory.
+  - Done when: every item passes and the owner accepts version 3.

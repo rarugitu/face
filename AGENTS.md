@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS.
+Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS. Version 3 adds movies.
 
 ## Read first
 
@@ -14,8 +14,8 @@ If these files disagree, the PRD wins. Point out the conflict instead of quietly
 
 ## Rules that are never broken
 
-1. **Never open, view or describe the owner's photos.** Reading an image into an agent's context sends it to an outside service, which the product promises never happens. This includes face crops and previews. Run programs on the photos and look only at totals, such as counts, timings and accuracy.
-2. **Never commit photos, face data, people's names, database dumps or secrets.** Real photos stay outside the repo. Do not weaken the image rules in `.gitignore`.
+1. **Never open, view or describe the owner's photos.** Reading an image into an agent's context sends it to an outside service, which the product promises never happens. This includes movies, face crops, previews and still pictures. Run programs on the photos and look only at totals, such as counts, timings and accuracy.
+2. **Never commit photos, movies, face data, people's names, database dumps or secrets.** Real photos stay outside the repo. Do not weaken the image rules in `.gitignore`.
 3. **Never add anything that contacts an outside service while the app is running.** No analytics, web fonts, map tiles, or models downloaded at startup. The only exception is iam, the login service of the owner (`U9`): only `iam.py` contacts it, only for logging in and out, and only if the settings name it.
 4. **Never write to the connected photo folder.** It is mounted read-only, and the code must not try.
 5. **ARM64 only.** Before adding a library or image, check that it has a native ARM64 build. No amd64 and no emulation.
