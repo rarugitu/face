@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const ON_PHONES = "phone.spec.ts";
+
 /** Whole journeys in real browsers. deploy/smoke-test.sh starts an empty app for them. */
 export default defineConfig({
   testDir: "journeys",
@@ -18,8 +20,27 @@ export default defineConfig({
     {
       name: "chromium",
       dependencies: ["setup"],
+      testIgnore: ON_PHONES,
       use: devices["Desktop Chrome"],
     },
-    { name: "safari", dependencies: ["setup"], use: devices["Desktop Safari"] },
+    {
+      name: "safari",
+      dependencies: ["setup"],
+      testIgnore: ON_PHONES,
+      use: devices["Desktop Safari"],
+    },
+    // With the screen, the touches and the browser name of a phone.
+    {
+      name: "android",
+      dependencies: ["setup"],
+      testMatch: ON_PHONES,
+      use: devices["Pixel 7"],
+    },
+    {
+      name: "iphone",
+      dependencies: ["setup"],
+      testMatch: ON_PHONES,
+      use: devices["iPhone 15"],
+    },
   ],
 });
