@@ -142,7 +142,7 @@ export const pl = {
   visitors: "Bez logowania",
   visitorsMayLook: "Każdy może oglądać bibliotekę bez logowania",
   visitorsExplanation:
-    "Goście widzą wszystkie zdjęcia, albumy, imiona i miejsca, mogą wyszukiwać i pobierać oryginały. Nie mogą niczego zmieniać ani dodawać.",
+    "Goście widzą wszystkie zdjęcia, imiona i miejsca, mogą wyszukiwać i pobierać oryginały. Nie mogą niczego zmieniać ani dodawać.",
   visitorsWarning:
     "Dotyczy to każdego, kto może otworzyć ten adres, na przykład wszystkich gości w twojej sieci Wi-Fi. Zdjęcia twojej rodziny będzie można oglądać bez logowania.",
   visitorsLetIn: "Teraz każdy może oglądać bibliotekę.",

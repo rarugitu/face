@@ -119,7 +119,7 @@ export const en = {
   visitors: "Without a login",
   visitorsMayLook: "Everyone can look at the library without logging in",
   visitorsExplanation:
-    "They see all photos, albums, names and places, can search, and can download the originals. They cannot change or add anything.",
+    "They see all photos, names and places, can search, and can download the originals. They cannot change or add anything.",
   visitorsWarning:
     "This is for everyone who can open this address, such as every guest in your Wi-Fi. Logins are not needed any more to see your family’s photos.",
   visitorsLetIn: "Everyone can look at the library now.",
