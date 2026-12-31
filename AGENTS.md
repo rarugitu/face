@@ -78,10 +78,11 @@ cd web && pnpm vitest run src/App.test.tsx
 
 ## Git
 
-- `main` holds both versions. Work starts from it and goes back there, once all checks pass.
+- `main` holds both versions. Work starts from it and goes back there only through a pull request. GitHub refuses everything else.
 - One task per branch, with small commits. The first line says what changed, in the imperative and under 70 characters.
 - Use the Git identity already configured by the owner. Do not make one up.
-- Never open a pull request unless the owner asks. When asked, set it to squash merge and delete the branch afterwards.
+- Open the pull request when the task is done and all checks pass: `gh pr create`, then `gh pr merge --auto --squash --delete-branch`. GitHub merges it by itself once its check `ci` passes and the code owner has approved it. Start the next task from the new `main`.
+- The title of the pull request becomes the first line of the commit on `main`, so it follows the same rules.
 - Never put links to agent sessions in commits, pull requests, comments or files.
 
 ## Writing
