@@ -482,6 +482,16 @@ def test_a_folder_is_not_forgotten_before_the_others_are_checked(home: Home):
     assert home.ask("SELECT count(*) FROM answers") == [(2,)]
 
 
+def test_a_folder_that_never_held_a_photo_just_goes_away(home: Home):
+    """Such as a mistake in the list of folders."""
+    mistake = home.top / "Mistake"
+    mistake.mkdir()
+    home.scan()
+    assert home.problems()["Mistake"] == "empty"
+    mistake.rmdir()
+    assert set(home.state()) == {ANNA, TOM}
+
+
 def test_only_folders_can_be_forgotten(home: Home):
     home.scan()
     upload = home.owner.post("/api/uploads", params={"name": "a.png"}, content=picture(BLUE))

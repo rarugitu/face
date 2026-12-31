@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, exists, func, select
 from sqlalchemy.orm import Session
 
 from face import folder
@@ -142,7 +142,10 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
         )
 
     several = folders.several is not None
-    names = [*connected, *sorted(sources.keys() - connected.keys())]
+    # One that never held a photo, such as a mistake in the list of folders, just goes away.
+    held_any = exists().where(PhotoFile.source_id == Source.id)
+    old = select(Source.name).where(in_folders, Source.name.not_in(connected), held_any)
+    names = [*connected, *sorted(session.scalars(old))]
     now = [sources[name] for name in connected if name in sources]
     checked = [source.checked_at for source in now]
     return FolderState(

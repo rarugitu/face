@@ -227,4 +227,4 @@ if __name__ == "__main__":
     try:
         STEPS[sys.argv[1]]()
     except AssertionError as problem:
-        raise SystemExit(f"{problem or 'something is not as expected'}") from None
+        raise SystemExit(str(problem) or "something is not as expected") from None
