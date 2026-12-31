@@ -61,7 +61,7 @@ sudo touch "/mnt/face/photos/nas/Family/test"
 |---|---|
 | Add a folder | Give the user `face` the right to read it on the NAS, add a line to the list, and run `sudo face-nas`. Face finds it by itself. The other folders stay connected. |
 | Take a folder away | Delete its line, and run `sudo face-nas`. Its photos stay in the library. The "Photo folder" page then shows it under "No longer connected". There you can remove its photos from the library, with the names of the faces. |
-| Change the password | Change it on the NAS, then run `sudo face-nas password`. |
+| Change the password | Change it on the NAS, then run `sudo face-nas password` right away. Until then the Pi goes on trying with the old one, and the NAS may block its address. Then take it off the block list, see the end of `docs/NAS.md`. |
 
 **Good to know**
 
