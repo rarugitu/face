@@ -176,6 +176,9 @@ def test_details_of_a_photo(library: Library):
             {"id": right, "left": 0.75, "right": 0.875, **position}
             | {"person": {"id": anna, "name": "Anna"}},
         ],
+        "shown": True,
+        "copies": [],
+        "different": [],
     }
 
 

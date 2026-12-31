@@ -1,6 +1,8 @@
-"""What the photo viewer shows: the details of one photo, its full size, and the original file."""
+"""What the photo viewer shows: the details of one photo, its full size, the original file, and
+other copies of the same picture."""
 
 import asyncio
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Annotated
@@ -10,18 +12,25 @@ from fastapi import APIRouter, Header, HTTPException, Path, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from face import originals, photo_worker
+from face import copies, originals, photo_worker
 from face.apart import PersonLeft, ask
+from face.database import wait_for_other_changes
 from face.folders import UPLOADS, find_folders, shown_path
+from face.history_routes import Undone as Said
+from face.ids import Id
+from face.login import CurrentLogin, Login, LoginOrVisitor
+from face.matching import Gone
 from face.originals import Original, OriginalProblem, StoredFile, Unavailable
 from face.photos import SkippedPhoto, SkipReason
 from face.search_routes import LARGEST_ID
 from face.settings import Settings
+from face.shown import IS_SHOWN
 from face.storage import Storage
 from face.tables import (
+    DifferentPicture,
     Face,
     FacePerson,
     Person,
@@ -31,6 +40,7 @@ from face.tables import (
     Source,
     SourceKind,
     UploadedFile,
+    User,
 )
 
 PhotoId = Annotated[int, Path(ge=1, le=LARGEST_ID)]
@@ -62,6 +72,24 @@ class FileDetails(BaseModel):
     missing: bool  # since the last check of the folder
 
 
+class CopyDetails(BaseModel):
+    """The same picture in another size or format."""
+
+    id: int
+    width: int
+    height: int
+    shown: bool  # in the lists. Of all copies of a picture, one is.
+    files: list[FileDetails]
+
+
+class DifferentDetails(Said):
+    """A photo that would be the same picture, had a person not said that it is not."""
+
+    said: int  # for undoing it
+    photo_id: int
+    may_undo: bool  # whoever asks
+
+
 class FacePersonDetails(BaseModel):
     id: int
     name: str | None  # None for a group that nobody has named
@@ -87,6 +115,9 @@ class PhotoDetails(BaseModel):
     place: PlaceDetails | None
     files: list[FileDetails]  # all with the same content
     faces: list[FaceDetails]  # from left to right
+    shown: bool  # False for a copy that lists leave out
+    copies: list[CopyDetails]  # all others of the same picture, the one that is shown first
+    different: list[DifferentDetails]  # empty for visitors
 
 
 class Neighbours(BaseModel):
@@ -100,7 +131,56 @@ class OriginalState(BaseModel):
     problem: OriginalProblem | None
 
 
-def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
+def files_of(session: Session, photo_ids: Collection[int]) -> dict[int, list[FileDetails]]:
+    """For each photo, its files that are there first."""
+    rows = session.execute(
+        select(
+            *(PhotoFile.photo_id, shown_path(), UploadedFile.name),
+            *(PhotoFile.missing_since, Source.kind),
+        )
+        .join(Source, Source.id == PhotoFile.source_id)
+        .outerjoin(UploadedFile)
+        .where(PhotoFile.photo_id.in_(photo_ids))
+        .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
+    )
+    files: dict[int, list[FileDetails]] = {photo_id: [] for photo_id in photo_ids}
+    for photo_id, path, name, missing_since, kind in rows:
+        files[photo_id or 0].append(
+            FileDetails(
+                name=name or PurePosixPath(path).name,
+                folder=folder_of(path) if kind == SourceKind.FOLDER else None,
+                missing=missing_since is not None,
+            )
+        )
+    return files
+
+
+def different_from(
+    session: Session, photo_ids: Collection[int], login: Login
+) -> list[DifferentDetails]:
+    """What people said about these copies of one picture."""
+    rows = session.execute(
+        select(DifferentPicture, User.name)
+        .outerjoin(User, User.id == DifferentPicture.user_id)
+        .where(
+            or_(DifferentPicture.photo_id.in_(photo_ids), DifferentPicture.other_id.in_(photo_ids))
+        )
+        .order_by(DifferentPicture.id)
+    )
+    return [
+        DifferentDetails(
+            said=said.id,
+            photo_id=said.other_id if said.photo_id in photo_ids else said.photo_id,
+            by=name,
+            by_you=said.user_id == login.user_id,
+            at=said.said_at,
+            may_undo=login.is_owner or said.user_id == login.user_id,
+        )
+        for said, name in rows
+    ]
+
+
+def photo_details(session: Session, photo_id: int, login: Login | None) -> PhotoDetails | None:
     row = session.execute(
         select(Photo, Place.name, Place.country_code, City.name.label("city"))
         .outerjoin(Place, Place.id == Photo.place_id)
@@ -110,16 +190,17 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
     if row is None:
         return None
     photo = row.Photo
-    files = session.execute(
-        select(shown_path(), UploadedFile.name, PhotoFile.missing_since, Source.kind)
-        .join(Source, Source.id == PhotoFile.source_id)
-        .outerjoin(UploadedFile)
-        .where(PhotoFile.photo_id == photo_id)
-        .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
-    )
+    picture = photo.copy_of or photo_id
+    others = session.scalars(
+        select(Photo)
+        .where(or_(Photo.id == picture, Photo.copy_of == picture), Photo.id != photo_id)
+        .order_by(Photo.copy_of.is_not(None), (Photo.width * Photo.height).desc(), Photo.id)
+    ).all()
+    files = files_of(session, [photo_id, *(other.id for other in others)])
     faces = session.execute(
         select(Face, Person.id.label("person_id"), Person.name)
-        .outerjoin(FacePerson, FacePerson.face_id == Face.id)
+        # In a copy, who the same face is in the photo that is shown.
+        .outerjoin(FacePerson, FacePerson.face_id == func.coalesce(Face.copy_of, Face.id))
         .outerjoin(Person, Person.id == FacePerson.person_id)
         .where(Face.photo_id == photo_id)
         .order_by(Face.left, Face.id)
@@ -133,14 +214,7 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
         place=PlaceDetails(town=row.name, city=row.city, country=row.country_code)
         if row.name
         else None,
-        files=[
-            FileDetails(
-                name=name or PurePosixPath(path).name,
-                folder=folder_of(path) if kind == SourceKind.FOLDER else None,
-                missing=missing_since is not None,
-            )
-            for path, name, missing_since, kind in files
-        ],
+        files=files[photo_id],
         faces=[
             FaceDetails(
                 id=face.id,
@@ -152,6 +226,18 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
             )
             for face, person_id, name in faces
         ],
+        shown=photo.copy_of is None,
+        copies=[
+            CopyDetails(
+                id=other.id,
+                width=other.width,
+                height=other.height,
+                shown=other.copy_of is None,
+                files=files[other.id],
+            )
+            for other in others
+        ],
+        different=different_from(session, list(files), login) if login else [],
     )
 
 
@@ -216,20 +302,44 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             raise problem(STATUS[unavailable.problem], unavailable.problem) from unavailable
 
     @router.get("")
-    def details(photo_id: PhotoId) -> PhotoDetails:  # pyright: ignore[reportUnusedFunction]
+    def details(photo_id: PhotoId, login: LoginOrVisitor) -> PhotoDetails:  # pyright: ignore[reportUnusedFunction]
         """Comes from the database alone, so it works when the folder is off."""
         with Session(snapshot) as session:
-            found = photo_details(session, photo_id)
+            found = photo_details(session, photo_id, login)
         if found is None:
             raise HTTPException(404, "no such photo")
         return found
+
+    @router.post("/different", status_code=204)
+    def not_the_same_picture(photo_id: PhotoId, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+        """Shows a copy by itself from now on, because a person says that it is no copy."""
+        with Session(engine) as session, session.begin():
+            try:
+                copies.set_apart(session, photo_id, login.user_id)
+            except Gone:
+                raise HTTPException(404, "not a copy") from None
+
+    @router.delete("/different/{said}", status_code=204)
+    def undo_different(photo_id: PhotoId, said: Id, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+        with Session(engine) as session, session.begin():
+            wait_for_other_changes(session)
+            found = session.get(DifferentPicture, said)
+            if found is None or photo_id not in (found.photo_id, found.other_id):
+                raise HTTPException(404, "nobody said that")
+            if not login.is_owner and found.user_id != login.user_id:
+                raise HTTPException(403, "someone else said it")
+            copies.put_together_again(session, found)
 
     @router.get("/neighbours")
     def neighbours(photo_id: PhotoId) -> Neighbours:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session:
             return Neighbours(
-                newer=session.scalar(select(func.min(Photo.id)).where(Photo.id > photo_id)),
-                older=session.scalar(select(func.max(Photo.id)).where(Photo.id < photo_id)),
+                newer=session.scalar(
+                    select(func.min(Photo.id)).where(Photo.id > photo_id, IS_SHOWN)
+                ),
+                older=session.scalar(
+                    select(func.max(Photo.id)).where(Photo.id < photo_id, IS_SHOWN)
+                ),
             )
 
     @router.get("/original/state")

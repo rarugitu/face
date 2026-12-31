@@ -20,6 +20,7 @@ from face.photo_routes import picture_headers
 from face.photos import make_face_picture
 from face.storage import Storage
 from face.tables import DecidedBy, Face, FacePerson, Person, Photo
+from face.twins import shown_face_of
 
 LONGEST_PAGE = 200
 MOST_FACES = 10_000  # in one action
@@ -229,6 +230,7 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     @router.get("/faces/{face_id}")
     def one_face(face_id: Id) -> OneFace:  # pyright: ignore[reportUnusedFunction]
         with Session(engine) as session:
+            face_id = shown_face_of(session, [face_id]).get(face_id, face_id)
             face = session.execute(
                 select(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name)
                 .outerjoin(FacePerson, FacePerson.face_id == Face.id)

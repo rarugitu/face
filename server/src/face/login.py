@@ -183,7 +183,13 @@ def current_login(request: Request) -> Login:
     return request.state.login
 
 
+def login_or_visitor(request: Request) -> Login | None:
+    """The same for routes that visitors may use. None for a visitor."""
+    return getattr(request.state, "login", None)
+
+
 CurrentLogin = Annotated[Login, Depends(current_login)]
+LoginOrVisitor = Annotated[Login | None, Depends(login_or_visitor)]
 
 
 def make_guard(engine: Engine):

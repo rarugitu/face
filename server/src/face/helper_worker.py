@@ -13,7 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import BinaryIO
 
-from face import photos, recognition
+from face import look, photos, recognition
 from face.confined import (
     leave_no_trace,
     leave_others_alone,
@@ -45,6 +45,7 @@ def scanned(data: bytes, recognizer: Recognizer) -> bytes:
     del data
     preview = photos.shrink(photo.image)
     profile = photo.image.info.get("icc_profile") or b""
+    made = look.make_look(preview, profile)
     faces = recognizer.find(photo.image)
     latitude, longitude = photo.coordinates or (None, None)
     picture = {
@@ -55,6 +56,7 @@ def scanned(data: bytes, recognizer: Recognizer) -> bytes:
         "longitude": longitude,
         "model": recognizer.model,
         "faces": [asdict(face) for face in faces],
+        "look": (made.numbers or b"").hex(),
         "profile_size": len(profile),
     }
     line = json.dumps({"outcome": "scanned", "picture": picture}).encode()
@@ -83,6 +85,7 @@ def main() -> None:
     leave_others_alone()
     recognizer = recognition.load(Path(sys.argv[1]), threads=int(sys.argv[2]))
     photos.warm_up()
+    look.warm_up()
     limit_memory(1)
     open_nothing_more()
     asks, answers = sys.stdin.buffer, sys.stdout.buffer

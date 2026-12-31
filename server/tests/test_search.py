@@ -197,7 +197,8 @@ def test_the_time_zone_of_the_database_does_not_matter(library: Library):
         create_app(settings_for(address)), cookies=dict(library.client.cookies)
     )
     assert library.ids("from=2023-07-01&to=2023-07-01") == [photo]
-    assert library.search()["photos"] == [{"id": photo, "taken_at": "2023-07-01T23:30:00"}]
+    [found] = library.search()["photos"]
+    assert (found["id"], found["taken_at"]) == (photo, "2023-07-01T23:30:00")
 
 
 def test_photos_without_a_date_are_counted_and_can_be_asked_for(library: Library):

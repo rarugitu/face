@@ -14,7 +14,8 @@ from sqlalchemy import BigInteger, ColumnElement, cast, func, or_, select, text,
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from face.search import FoundPhoto, Position, follows
+from face.search import FoundPhoto, Position, follows, found_photos
+from face.shown import IS_SHOWN
 from face.tables import Photo, Place
 
 LARGEST_ZOOM = 13  # one step more makes the map twice as wide
@@ -171,7 +172,7 @@ def squares(session: Session, zoom: int) -> list[Square]:
             func.max(Photo.taken_at).label("taken_at"),
             func.mode().within_group(Photo.place_id).label("place_id"),
         )
-        .where(Photo.latitude.is_not(None))
+        .where(Photo.latitude.is_not(None), IS_SHOWN)
         .group_by(text("1"), text("2"))
     )
     return [Square(**found) for found in rows.mappings()]
@@ -268,7 +269,7 @@ def circle_photos(
     there = [(square.column, square.row) for square in group.squares]
     page = (
         select(Photo.id, Photo.taken_at)
-        .where(Photo.latitude.is_not(None), tuple_(*square_of(zoom)).in_(there))
+        .where(Photo.latitude.is_not(None), IS_SHOWN, tuple_(*square_of(zoom)).in_(there))
         .order_by(Photo.taken_at.desc().nulls_last(), Photo.id.desc())
         .limit(limit + 1)
     )
@@ -277,7 +278,7 @@ def circle_photos(
     rows = session.execute(page).all()
     place = place_in(group)
     return CirclePhotos(
-        photos=[FoundPhoto(row.id, row.taken_at) for row in rows[:limit]],
+        photos=found_photos(session, rows[:limit]),
         has_more=len(rows) > limit,
         total=sum(square.photos for square in group.squares),
         town=session.scalar(select(Place.name).where(Place.id == place)),
@@ -355,7 +356,7 @@ def places_on_map(session: Session) -> PlacesOnMap:
             func.min(y).label("top"),
             func.max(y).label("bottom"),
         )
-        .where(Photo.latitude.is_not(None))
+        .where(Photo.latitude.is_not(None), IS_SHOWN)
         .group_by(Photo.place_id)
         .subquery()
     )
@@ -389,7 +390,7 @@ def places_on_map(session: Session) -> PlacesOnMap:
         photos=sum(extent.photos for extent in all_extents),
         area=together(all_extents).area() if all_extents else None,
         without_location=session.scalar(
-            select(func.count()).select_from(Photo).where(Photo.latitude.is_(None))
+            select(func.count()).select_from(Photo).where(Photo.latitude.is_(None), IS_SHOWN)
         )
         or 0,
         without_town=nowhere.photos if nowhere else 0,

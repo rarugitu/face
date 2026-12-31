@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from face import matching, photos, reach
 from face.database import limit_waiting
 from face.folders import PhotoFolders
+from face.look import LOOK_SIZE, Look
 from face.originals import open_inside
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace
@@ -115,6 +116,9 @@ class PictureFound(Strict):
     longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None
     model: Annotated[str, Field(max_length=200)]
     faces: Annotated[list[FaceFound], Field(max_length=MOST_FACES)]
+    # Nothing in it when the photo cannot be compared. A wrong one hides no photo, because the
+    # scanner then compares the previews.
+    look: Annotated[str, Field(pattern=f"^([0-9a-f]{{{2 * LOOK_SIZE}}})?$")] | None = None
     profile_size: Annotated[int, Field(ge=0, le=MOST_PROFILE)]
 
     @model_validator(mode="after")
@@ -187,6 +191,7 @@ def understand(said: bytes) -> tuple[Result, Picture | None]:
             )
             for face in found.faces
         ],
+        None if found.look is None else Look(bytes.fromhex(found.look) or None),
     )
 
 

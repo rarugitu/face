@@ -15,9 +15,10 @@ from datetime import date, datetime, time
 from enum import StrEnum
 from itertools import product
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, true
+from sqlalchemy import ColumnElement, Row, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from face.shown import IS_SHOWN, count_copies
 from face.tables import Face, FacePerson, Person, Photo, Place
 
 
@@ -58,6 +59,7 @@ class Position:
 class FoundPhoto:
     id: int
     taken_at: datetime | None
+    copies: int  # that are hidden, because they are the same picture
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,7 @@ def find_town(session: Session, number: int) -> int | None:
 
 def find(session: Session, search: Search, after: Position | None, limit: int) -> Found:
     """A page of photos, the last taken first and those without a date at the end."""
-    people = and_(true(), *who(search))
+    people = and_(IS_SHOWN, *who(search))
     dates, places = when(search), where(search)
     fits = and_(people, dates[None], places[None])
     page = (
@@ -134,7 +136,7 @@ def find(session: Session, search: Search, after: Position | None, limit: int) -
         .where(people)
     ).one()
     return Found(
-        photos=[FoundPhoto(row.id, row.taken_at) for row in rows[:limit]],
+        photos=found_photos(session, rows[:limit]),
         has_more=len(rows) > limit,
         total=counts[0],
         left_out=[
@@ -143,6 +145,12 @@ def find(session: Session, search: Search, after: Position | None, limit: int) -
             if count
         ],
     )
+
+
+def found_photos(session: Session, rows: Sequence[Row[int, datetime | None]]) -> list[FoundPhoto]:
+    """From the numbers and dates of a page."""
+    copies = count_copies(session, [row[0] for row in rows])
+    return [FoundPhoto(number, taken_at, copies.get(number, 0)) for number, taken_at in rows]
 
 
 def who(search: Search) -> list[ColumnElement[bool]]:
@@ -214,12 +222,14 @@ def choices(session: Session) -> Choices:
             func.count().filter(Photo.taken_at.is_(None)),
             func.count().filter(Photo.latitude.is_(None)),
             func.count().filter(Photo.latitude.is_not(None), Photo.place_id.is_(None)),
-        ).select_from(Photo)
+        )
+        .select_from(Photo)
+        .where(IS_SHOWN)
     ).one()
     photos, first, last, without_date, without_location, without_town = totals
     counted = (
         select(Photo.place_id, func.count().label("photos"))
-        .where(Photo.place_id.is_not(None))
+        .where(Photo.place_id.is_not(None), IS_SHOWN)
         .group_by(Photo.place_id)
         .subquery()
     )

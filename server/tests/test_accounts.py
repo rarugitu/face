@@ -104,6 +104,7 @@ def test_what_needs_the_owner():
         "POST /api/helper/stop",
     }
     assert {route for route, who in RIGHTS.items() if who is Who.OWN} == {
+        "DELETE /api/photos/{photo_id}/different/{said}",
         "DELETE /api/uploads/{file_id}",
         "POST /api/faces/undo",
         "POST /api/faces/{face_id}/history/undo",

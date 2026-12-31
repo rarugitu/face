@@ -8,6 +8,9 @@ Two parts that work differently:
 - **Groups.** What is left over is put into groups of similar faces, one face at a time. Groups
   depend a little on that order, because they stay as they are while the library grows.
 
+Photos that are copies of another one (`copies.py`) are left out, as if they were not there. What
+people said about a face in a copy counts for the same face in the photo that is shown.
+
 A person's answer always wins. This module only ever adds to `answers`, and reads the newest answer
 for each face and person. Undoing one adds a row to `undone_answers`, and then the answer before it
 counts again. So nothing may read `answers` directly to find out what someone said: `STANDING`
@@ -43,6 +46,7 @@ from face.tables import (
     Photo,
     UndoneAnswer,
 )
+from face.twins import bring_along, copies_of_faces, shown_face_of, shown_faces
 
 
 @dataclass(frozen=True)
@@ -73,9 +77,11 @@ FEW = 5  # confirmed faces that Postgres compares with all others by itself
 SAMPLE = 100  # faces of each group to compare before joining two groups
 CHUNK = 4_000_000  # similarities to calculate at once, which takes 32 MB
 
-# The answers that count: all but the undone ones. Use it in place of the table `answers`.
+# The answers that count: all but the undone ones. Use it in place of the table `answers`. An
+# answer about a face in a copy comes with the face that is shown instead.
 STANDING = """(
-    SELECT * FROM answers a
+    SELECT a.id, coalesce(f.copy_of, a.face_id) AS face_id, a.person_id, a.answer
+    FROM answers a JOIN faces f ON f.id = a.face_id
     WHERE NOT EXISTS (SELECT FROM undone_answers u WHERE u.answer_id = a.id)
 )"""
 
@@ -125,6 +131,8 @@ def record_answers(
     wait_for_other_changes(session)
     if not answers:
         return []
+    shown = to_shown_faces(session, {answer.face_id for answer in answers})
+    answers = [answer._replace(face_id=shown[answer.face_id]) for answer in answers]
     faces = {answer.face_id for answer in answers}
     people = {answer.person_id for answer in answers}
     for column, ids in ((Face.id, faces), (Person.id, people)):
@@ -139,6 +147,16 @@ def record_answers(
         )
 
 
+def to_shown_faces(session: Session, face_ids: Collection[int]) -> dict[int, int]:
+    """For each face the one that counts, which is another one for faces in copies.
+
+    Someone can still have a page with the copy open. If the photo that is shown does not have the
+    face yet, it gets it. Faces that do not exist lead to themselves.
+    """
+    bring_along(session, face_ids)
+    return {face_id: face_id for face_id in face_ids} | shown_face_of(session, face_ids)
+
+
 def undo_answer(session: Session, answer_id: int, user_id: int | None) -> int:
     """Makes everything as if this answer was never given, and returns the face it was about.
 
@@ -146,7 +164,7 @@ def undo_answer(session: Session, answer_id: int, user_id: int | None) -> int:
     counts. Undoing twice changes nothing more.
     """
     [answer] = undo_answers(session, [answer_id], user_id)
-    return answer.face_id
+    return shown_face_of(session, [answer.face_id])[answer.face_id]
 
 
 def undo_answers(
@@ -169,6 +187,7 @@ def undo_answers(
 @contextmanager
 def updating_matches(session: Session, faces: set[int], people: set[int]) -> Generator[None]:
     """Surround a change to the answers about these faces and people with this."""
+    faces = shown_faces(session, faces)
     # An answer about one person can also change whether an earlier "yes" to another one counts.
     people = people | {
         person_id for given in newest_answers(session, list(faces)).values() for person_id in given
@@ -188,6 +207,7 @@ def updating_matches(session: Session, faces: set[int], people: set[int]) -> Gen
     # changes what its other faces are compared with.
     changed = known ^ people_with_confirmed_faces(session, people)
     update_matches(session, photos_of_guesses(session, changed), RULES)
+    compare_copies_again(session, faces)
 
 
 def answers_changed(session: Session, face_ids: Iterable[int]) -> None:
@@ -196,8 +216,26 @@ def answers_changed(session: Session, face_ids: Iterable[int]) -> None:
     Needs every face whose answers changed, and every face that was in one of those people.
     """
     wait_for_other_changes(session)
-    faces = set(face_ids)
+    faces = shown_faces(session, face_ids)
     update_matches(session, photos_of(session, faces) | photos_near(session, faces, RULES), RULES)
+    compare_copies_again(session, faces)
+
+
+def compare_copies_again(session: Session, face_ids: Iterable[int]) -> None:
+    """The answers about a photo and its copy may agree now, and then only one has to be shown.
+
+    All such photos, because it does not say which one is a copy of which. There are only a few.
+    """
+    session.execute(
+        text("""
+            UPDATE photo_looks SET compared_with = NULL, disagrees = false
+            WHERE disagrees AND EXISTS (
+                SELECT FROM photo_looks l JOIN faces f ON f.photo_id = l.photo_id
+                WHERE l.disagrees AND f.id = ANY(:faces)
+            )
+        """),
+        {"faces": list(face_ids)},
+    )
 
 
 def person_changed(session: Session, person_id: int) -> None:
@@ -245,6 +283,7 @@ def similar_faces(session: Session, vector: Sequence[float]) -> list[SimilarFace
                 SELECT v.face_id, f.photo_id, -(v.vector <#> CAST(:vector AS vector)) AS similarity
                 FROM face_vectors v JOIN faces f ON f.id = v.face_id
                 WHERE v.model = :model
+                AND f.photo_id NOT IN (SELECT id FROM photos WHERE copy_of IS NOT NULL)
             ) AS compared
             WHERE similarity >= :lower ORDER BY similarity DESC, face_id
         """),
@@ -321,6 +360,7 @@ def next_photo(session: Session, rules: Rules) -> int | None:
         text("""
             SELECT p.id FROM photos p
             WHERE (p.matched_with IS DISTINCT FROM :key OR p.match_again)
+            AND p.copy_of IS NULL
             AND EXISTS (SELECT FROM faces f WHERE f.photo_id = p.id)
             AND NOT EXISTS (
                 SELECT FROM faces f WHERE f.photo_id = p.id AND NOT EXISTS (
@@ -334,9 +374,11 @@ def next_photo(session: Session, rules: Rules) -> int | None:
 
 
 def match_photo(session: Session, photo_id: int, rules: Rules) -> None:
-    before = session.execute(select(Photo.matched_with).where(Photo.id == photo_id)).one_or_none()
+    before = session.execute(
+        select(Photo.matched_with).where(Photo.id == photo_id, Photo.copy_of.is_(None))
+    ).one_or_none()
     if before is None:
-        return  # deleted a moment ago
+        return  # deleted a moment ago, or another copy is shown now
     is_new = before.matched_with != rules.key
     update_matches(session, {photo_id}, rules)
     left = session.execute(
@@ -584,7 +626,9 @@ def decide(
         text("""
             SELECT f.id, f.photo_id, vector_send(v.vector) AS vector
             FROM faces f LEFT JOIN face_vectors v ON v.face_id = f.id AND v.model = :model
-            WHERE f.photo_id = ANY(:photos) ORDER BY f.id
+            WHERE f.photo_id = ANY(:photos)
+            AND f.photo_id NOT IN (SELECT id FROM photos WHERE copy_of IS NOT NULL)
+            ORDER BY f.id
         """),
         {"model": rules.model, "photos": sorted(photo_ids)},
     ).all()
@@ -688,18 +732,22 @@ def compare_with_people(
 def newest_answers(
     session: Session, face_ids: Sequence[int]
 ) -> dict[int, dict[int, tuple[AnswerKind, int]]]:
-    """For each face and person, the newest answer and its number."""
+    """For each face and person, the newest answer and its number.
+
+    With the answers about the same face in copies. For a face in a copy, the result has the face
+    that is shown instead.
+    """
+    shown_of = copies_of_faces(session, face_ids)
     rows = session.execute(
-        text(f"""
-            SELECT DISTINCT ON (face_id, person_id) face_id, person_id, answer, id
-            FROM {STANDING} AS answers
-            WHERE face_id = ANY(:faces) ORDER BY face_id, person_id, id DESC
-        """),  # noqa: S608
-        {"faces": list(face_ids)},
+        text("""
+            SELECT face_id, person_id, answer, id FROM answers a WHERE face_id = ANY(:faces)
+            AND NOT EXISTS (SELECT FROM undone_answers u WHERE u.answer_id = a.id) ORDER BY id
+        """),
+        {"faces": list(shown_of)},
     )
     found: dict[int, dict[int, tuple[AnswerKind, int]]] = {}
-    for face_id, person_id, answer, number in rows:
-        found.setdefault(face_id, {})[person_id] = (AnswerKind(answer), number)
+    for face_id, person_id, answer, number in rows:  # the newest last
+        found.setdefault(shown_of[face_id], {})[person_id] = (AnswerKind(answer), number)
     return found
 
 
@@ -883,7 +931,7 @@ def find_neighbours(
             ), alone AS (
                 SELECT NULL::bigint AS person_id, c.face_id, c.similarity AS best
                 FROM compared c JOIN faces f ON f.id = c.face_id JOIN photos p ON p.id = f.photo_id
-                WHERE c.similarity >= :limit
+                WHERE c.similarity >= :limit AND p.copy_of IS NULL
                 AND f.photo_id <> :photo AND p.matched_with = :key AND NOT p.match_again
                 AND NOT EXISTS (SELECT FROM face_people fp WHERE fp.face_id = c.face_id)
                 AND NOT EXISTS (SELECT FROM questions q WHERE q.face_id = c.face_id)

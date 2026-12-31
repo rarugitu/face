@@ -77,6 +77,9 @@ RIGHTS = {
     "GET /api/map": Who.VISITOR,
     "GET /api/map/photos": Who.VISITOR,
     "GET /api/map/places": Who.VISITOR,
+    # Saying that a copy is not the same picture. Anyone can say so, as about people.
+    "POST /api/photos/{photo_id}/different": Who.FAMILY,
+    "DELETE /api/photos/{photo_id}/different/{said}": Who.OWN,
     # Naming and correcting people. Families do that together (U6).
     "GET /api/people": Who.VISITOR,
     "POST /api/people": Who.FAMILY,

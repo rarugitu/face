@@ -8,7 +8,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
-from face import matching
+from face import copies, matching
 from face.database import wait_for_other_changes
 from face.photos import SkipReason
 from face.storage import Storage
@@ -123,6 +123,7 @@ def remove_gone_photos(session: Session, photo_ids: list[int]) -> list[bytes]:
     """
     wait_for_other_changes(session)
     gone = list(session.scalars(select(Photo.id).where(Photo.id.in_(photo_ids), is_gone())))
+    copies.before_photos_go(session, gone)
     faces = list(session.scalars(select(Face.id).where(Face.photo_id.in_(gone))))
     people = matching.before_faces_go(session, faces)
     session.execute(delete(Answer).where(Answer.face_id.in_(faces)))

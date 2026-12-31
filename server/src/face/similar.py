@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 from face import matching
 from face.matching import SimilarFace, load_vectors, newest_answers, similar_faces
 from face.search import FoundPhoto
+from face.shown import count_copies
 from face.tables import AnswerKind, DecidedBy, Face, FacePerson, Person, Photo
+from face.twins import shown_face_of
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class ExampleFace:
 
 
 def find_face(session: Session, face_id: int) -> ExampleFace | None:
+    face_id = shown_face_of(session, [face_id]).get(face_id, face_id)
     photo_id = session.scalar(select(Face.photo_id).where(Face.id == face_id))
     if photo_id is None:
         return None
@@ -131,6 +134,7 @@ def find_similar(
         row.id: row.taken_at
         for row in session.execute(select(Photo.id, Photo.taken_at).where(Photo.id.in_(numbers)))
     }
+    copies = count_copies(session, numbers)
     faces = [best[number].face_id for number in numbers]
     people = {
         row.face_id: KnownPerson(row.id, row.name)
@@ -142,7 +146,7 @@ def find_similar(
     }
     return FoundSimilar(
         photos=[
-            SimilarPhoto(number, dates[number], face, people.get(face))
+            SimilarPhoto(number, dates[number], copies.get(number, 0), face, people.get(face))
             for number, face in zip(numbers, faces, strict=True)
         ],
         end=page[-1] if len(order) > limit else None,

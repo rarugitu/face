@@ -18,6 +18,7 @@ from face.ids import Id
 from face.login import CurrentLogin, Login
 from face.matching import Gone
 from face.tables import Answer, AnswerKind, DecidedBy, Face, FacePerson, Person
+from face.twins import copies_of_faces, shown_faces
 
 
 class Someone(BaseModel):
@@ -71,10 +72,13 @@ def check_may_undo(session: Session, login: Login, answers: Collection[int]) -> 
 
 
 def history(session: Session, face_id: int, login: Login) -> History:
-    """The newest answer is the one with the highest number, not the latest time. When two people
+    """What was said about the same face in copies of the photo is part of it.
+
+    The newest answer is the one with the highest number, not the latest time. When two people
     are merged, copies of older answers with their old time become the newest."""
     if session.get(Face, face_id) is None:
         raise Gone
+    [face_id] = shown_faces(session, [face_id])
     now = session.execute(
         select(Person.id, Person.name, FacePerson.decided_by)
         .join(FacePerson, FacePerson.person_id == Person.id)
@@ -89,9 +93,9 @@ def history(session: Session, face_id: int, login: Login) -> History:
             LEFT JOIN users who ON who.id = a.user_id
             LEFT JOIN undone_answers u ON u.answer_id = a.id
             LEFT JOIN users undoer ON undoer.id = u.user_id
-            WHERE a.face_id = :face ORDER BY a.id DESC
+            WHERE a.face_id = ANY(:faces) ORDER BY a.id DESC
         """),
-        {"face": face_id},
+        {"faces": list(copies_of_faces(session, [face_id]))},
     ).all()
     counting = answers_that_count(session, face_id)
     actions: dict[object, Action] = {}
@@ -139,7 +143,9 @@ def undo(session: Session, face_id: int, answers: Collection[int], login: Login)
     """Undoes all of these answers, or none."""
     wait_for_other_changes(session)
     known = session.scalars(
-        select(Answer.id).where(Answer.id.in_(answers), Answer.face_id == face_id)
+        select(Answer.id).where(
+            Answer.id.in_(answers), Answer.face_id.in_(copies_of_faces(session, [face_id]))
+        )
     )
     if set(known) != set(answers):
         raise Gone  # merging and deleting people replaces answers

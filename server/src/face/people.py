@@ -30,8 +30,10 @@ from face.matching import (
     newest_answers,
     people_with_confirmed_faces,
     record_answers,
+    to_shown_faces,
 )
 from face.tables import Answer, AnswerKind, DecidedBy, Person
+from face.twins import shown_faces
 
 YES, NO, NOT_SURE = AnswerKind.YES, AnswerKind.NO, AnswerKind.NOT_SURE
 
@@ -198,7 +200,7 @@ def move_faces(
     """
     wait_for_other_changes(session)
     find(session, [person_id])
-    faces = set(face_ids)
+    faces = set(to_shown_faces(session, set(face_ids)).values())
     now = session.execute(
         text("""
             SELECT fp.face_id, fp.person_id, fp.decided_by,
@@ -238,7 +240,7 @@ def take_faces_away(
     """
     wait_for_other_changes(session)
     is_group = find(session, [person_id])[person_id].name is None
-    faces = set(face_ids)
+    faces = set(to_shown_faces(session, set(face_ids)).values())
     if is_group and faces_of(session, [person_id]) <= faces:
         raise NothingLeft
     answers = [NewAnswer(face, person_id, NO) for face in sorted(faces)]
@@ -273,6 +275,7 @@ def choose_picture(session: Session, person_id: int, face_id: int, user_id: int 
     """
     wait_for_other_changes(session)
     find(session, [person_id])
+    face_id = to_shown_faces(session, [face_id])[face_id]
     if face_id not in faces_of(session, [person_id]):
         raise Gone  # to someone else a moment ago, and choosing a picture must not undo that
     session.execute(
@@ -460,12 +463,11 @@ def chosen_pictures(session: Session, people: Iterable[int]) -> dict[int, int]:
 
 
 def faces_with_answers(session: Session, people: Iterable[int]) -> set[int]:
-    return set(
-        session.scalars(
-            text("SELECT DISTINCT face_id FROM answers WHERE person_id = ANY(:people)"),
-            {"people": list(people)},
-        )
+    faces = session.scalars(
+        text("SELECT DISTINCT face_id FROM answers WHERE person_id = ANY(:people)"),
+        {"people": list(people)},
     )
+    return shown_faces(session, faces.all())
 
 
 def yes_for_groups(session: Session, people: Iterable[int]) -> list[NewAnswer]:

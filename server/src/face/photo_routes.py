@@ -15,6 +15,7 @@ from face.ids import Id
 from face.library import photos_per_minute
 from face.photos import SkipReason
 from face.settings import Settings
+from face.shown import IS_SHOWN, count_copies
 from face.storage import Storage
 from face.tables import Face, FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
 
@@ -32,13 +33,14 @@ class Progress(BaseModel):
     checking: bool  # the folder is being checked, so more photos may follow
     problem: FolderProblem | None  # why waiting photos of a folder may have to wait longer
     problem_folders: list[str]  # which ones, if there are several
-    photos: int  # in the library, each counted once
+    photos: int  # in the library, each picture counted once
     faces: int
 
 
 class ScannedPhoto(BaseModel):
     id: int
     taken_at: datetime | None
+    copies: int  # that are hidden, because they are the same picture
 
 
 class PhotoPage(BaseModel):
@@ -87,8 +89,13 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         ),
         problem=in_trouble[0].problem if in_trouble else None,
         problem_folders=[name for one in in_trouble if (name := name_of(one.name))],
-        photos=session.scalar(select(func.count(Photo.id))) or 0,
-        faces=session.scalar(select(func.count(Face.id))) or 0,
+        photos=session.scalar(select(func.count(Photo.id)).where(IS_SHOWN)) or 0,
+        faces=session.scalar(
+            select(func.count(Face.id)).where(
+                Face.photo_id.not_in(select(Photo.id).where(Photo.copy_of.is_not(None)))
+            )
+        )
+        or 0,
     )
 
 
@@ -116,13 +123,18 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
         before: Id | None = None, limit: Annotated[int, Query(ge=1, le=LONGEST_PAGE)] = 60
     ) -> PhotoPage:
         """A page of photos. `before` is the last photo of the page before it."""
-        photos = select(Photo.id, Photo.taken_at).order_by(Photo.id.desc()).limit(limit + 1)
+        photos = select(Photo.id, Photo.taken_at).where(IS_SHOWN)
+        photos = photos.order_by(Photo.id.desc()).limit(limit + 1)
         if before is not None:
             photos = photos.where(Photo.id < before)
         with Session(engine) as session:
             rows = session.execute(photos).all()
+            copies = count_copies(session, [row.id for row in rows])
         return PhotoPage(
-            photos=[ScannedPhoto(id=row.id, taken_at=row.taken_at) for row in rows[:limit]],
+            photos=[
+                ScannedPhoto(id=row.id, taken_at=row.taken_at, copies=copies.get(row.id, 0))
+                for row in rows[:limit]
+            ],
             has_older=len(rows) > limit,
         )
 

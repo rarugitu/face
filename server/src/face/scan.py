@@ -37,10 +37,11 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from face import confined, folder, photos, places, reach, recognition
+from face import confined, copies, folder, look, photos, places, reach, recognition
 from face.database import limit_waiting, wait_for_other_changes
 from face.folders import UPLOADS, PhotoFolders
 from face.library import delete_needless_previews
+from face.look import Look
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
 from face.storage import Storage
@@ -109,6 +110,8 @@ class Picture:
     preview: bytes
     model: str
     faces: list[FoundFace]
+    # For finding copies. An older helper sends none, and it is then made from the preview.
+    look: Look | None = None
 
 
 @dataclass(frozen=True)
@@ -179,10 +182,13 @@ def read_file(root: Path, path: str) -> tuple[bytes, bytes]:
 
 def look_at(data: bytes, recognizer: Recognizer) -> Picture:
     photo = photos.read(data)
-    preview = photos.make_preview(photo.image)
+    small, profile = photos.shrink(photo.image), photo.image.info.get("icc_profile")
+    preview = photos.save_preview(small, profile)
+    made = look.make_look(small, profile)
     faces = recognizer.find(photo.image)
     return Picture(
-        *photo.image.size, photo.taken_at, photo.coordinates, preview, recognizer.model, faces
+        *photo.image.size,
+        *(photo.taken_at, photo.coordinates, preview, recognizer.model, faces, made),
     )
 
 
@@ -682,4 +688,6 @@ def store_photo(session: Session, content_hash: bytes, picture: Picture) -> int:
                 face_id=face_id, model=picture.model, vector=list(found.vector)
             )
         )
+    if picture.look:
+        copies.store_look(session, photo_id, picture.look)
     return photo_id

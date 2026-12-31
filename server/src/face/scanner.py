@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from face import database, folder, logs, matching
 from face.backup import forget_interrupted
+from face.copies import Copies
 from face.folders import find_folders
 from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
 from face.settings import Settings
@@ -50,6 +51,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
 
     storage = find_storage(settings)
     photos = None
+    copies = Copies(engine, storage) if storage else None
     if storage and settings.models_dir:
         photos = PhotoScanner(engine, storage, settings.models_dir, folders, keep_going)
     else:
@@ -80,12 +82,20 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     check_at = time.monotonic() + seconds_between_checks
                 if folder.check_all_requested(engine, now, keep_going) and photos:
                     photos.folder_was_checked()
+                    if copies:
+                        copies.look_again()
             doing = "Scanning"
             if reachable and photos and storage:
                 if time.monotonic() >= tidy_at:
                     tidy(engine, storage)
                     tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
+                    if copies:
+                        copies.look_again()
                 busy = photos.scan_next()
+                # Before matching, because copies are not matched.
+                doing = "Looking for copies"
+                if copies:
+                    busy = find_copies(copies, keep_going) or busy
             # After every photo, so that groups appear while the scan is still running (S5).
             doing = "Matching"
             if reachable and photos:
@@ -125,6 +135,17 @@ def match_faces(engine: Engine, keep_going: Callable[[], None]) -> bool:
     except Exception as error:
         # Must not keep the scanner from scanning. The photo stays on the list.
         log.error("Matching failed: %s", type(error).__name__)
+        return False
+
+
+def find_copies(copies: Copies, keep_going: Callable[[], None]) -> bool:
+    try:
+        return copies.join_waiting(keep_going=keep_going)
+    except Stopping, SQLAlchemyError:
+        raise
+    except Exception as error:
+        # As above. Until it works, all copies are shown.
+        log.error("Looking for copies failed: %s", type(error).__name__)
         return False
 
 
