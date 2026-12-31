@@ -80,6 +80,8 @@ export interface ScanProgress {
   per_minute: number | null;
   /** The folder is being checked, so more photos may follow. */
   checking: boolean;
+  /** Some photos may still turn out to be copies, which lists then hide. */
+  comparing: boolean;
   problem: FolderState["problem"];
   /** The names of the folders with a problem, if there are several. */
   problem_folders: string[];

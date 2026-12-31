@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from face import folder, recognition, scan, scanner
 from face.app import create_app
+from face.copies import Copies
 from face.database import wait_for_other_changes
 from face.folders import PhotoFolders
 from face.recognition import FoundFace
@@ -861,6 +862,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "skipped": 0,
         "per_minute": None,
         "checking": False,
+        "comparing": False,
         "problem": None,
         "problem_folders": [],
         "photos": 0,
@@ -870,6 +872,12 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
     progress = library.client.get("/api/scan").json()
     assert (progress["total"], progress["done"], progress["waiting"]) == (3, 2, 0)
     assert (progress["skipped"], progress["photos"], progress["faces"]) == (1, 2, 3)
+
+    # The page has to know that lists can still change, although every photo is scanned.
+    assert progress["comparing"] is True
+    while Copies(library.engine, library.storage).join_waiting():
+        pass
+    assert library.client.get("/api/scan").json()["comparing"] is False
 
 
 def test_the_speed_comes_from_the_last_photos(library: Library):

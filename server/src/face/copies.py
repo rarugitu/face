@@ -231,6 +231,11 @@ def next_photos(session: Session, leave: Collection[int] = ()) -> list[int]:
     )
 
 
+def are_left(session: Session) -> bool:
+    """Whether some photos have not been compared yet. The page then goes on looking for news."""
+    return bool(next_photos(session))
+
+
 def candidates(session: Session, photo_id: int) -> list[list[Copy]]:
     """The pictures that look like this photo, each with all of its copies.
 

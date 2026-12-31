@@ -115,6 +115,7 @@ export class FakePeople {
         waiting: this.waiting,
         skipped: 0,
         checking: false,
+        comparing: false,
         problem: null,
         photos: this.photos - this.waiting,
         faces: this.faces.size,

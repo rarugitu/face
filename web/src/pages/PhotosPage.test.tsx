@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -21,6 +22,7 @@ const quiet: ScanProgress = {
   per_minute: null,
   skipped: 0,
   checking: false,
+  comparing: false,
   problem: null,
   problem_folders: [],
   photos: 0,
@@ -236,6 +238,28 @@ test("follows the scan by itself until it is done", async () => {
     text.skippedBecause(text.skipReasons.failed ?? "no such reason"),
   );
   expect(shown()).toEqual(["/api/photos/2/preview", "/api/photos/1/preview"]);
+}, 10_000);
+
+test("hides a copy that is found just after the scan", async () => {
+  library.progress = {
+    ...quiet,
+    total: 2,
+    done: 2,
+    photos: 2,
+    comparing: true,
+  };
+  library.photos = [2, 1];
+  open();
+  await screen.findByText(text.found(2, 0), { exact: false });
+  expect(shown()).toHaveLength(2);
+  library.progress = { ...library.progress, photos: 1, comparing: false };
+  library.photos = [1];
+  await waitFor(
+    () => {
+      expect(shown()).toHaveLength(1);
+    },
+    { timeout: 5000 },
+  );
 }, 10_000);
 
 test("explains why the scan does not go on without the folder", async () => {

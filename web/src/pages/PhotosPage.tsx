@@ -230,7 +230,8 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
     problems,
   } = useUploading(lookNow, onLoggedOut);
   const scanning = !!progress && (progress.waiting > 0 || progress.checking);
-  useRepeat(look, scanning || uploading.total > 0);
+  const isUnsettled = scanning || !!progress?.comparing;
+  useRepeat(look, isUnsettled || uploading.total > 0);
   const addFiles = useCallback(
     (files: File[]) => {
       if (mayChange) void add(files);

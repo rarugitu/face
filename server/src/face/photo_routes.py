@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
 
+from face.copies import are_left
 from face.folders import PhotoFolders, find_folders, name_of
 from face.ids import Id
 from face.library import photos_per_minute
@@ -31,6 +32,7 @@ class Progress(BaseModel):
     skipped: int
     per_minute: float | None  # how fast the scan is, while there is one
     checking: bool  # the folder is being checked, so more photos may follow
+    comparing: bool  # some photos may still turn out to be copies, which lists then hide
     problem: FolderProblem | None  # why waiting photos of a folder may have to wait longer
     problem_folders: list[str]  # which ones, if there are several
     photos: int  # in the library, each picture counted once
@@ -87,6 +89,7 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
             name not in sources or sources[name].check_requested_at is not None
             for name in connected
         ),
+        comparing=are_left(session),
         problem=in_trouble[0].problem if in_trouble else None,
         problem_folders=[name for one in in_trouble if (name := name_of(one.name))],
         photos=session.scalar(select(func.count(Photo.id)).where(IS_SHOWN)) or 0,
