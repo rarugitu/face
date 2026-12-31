@@ -138,8 +138,12 @@ test("finding a photo of two people on a phone", async ({ page }) => {
     expect(await openPhoto(page)).toBe(second);
     await drag(page, [beside(-80), beside(80)]);
     await expect.poll(() => openPhoto(page)).toBe(first);
-    await next.tap();
-    await expect.poll(() => openPhoto(page)).toBe(second);
+    // Now and then, Chrome makes no click of a tap soon after a swipe. A second tap can do no harm,
+    // because nothing comes after this photo.
+    await expect(async () => {
+      await next.tap();
+      await expect.poll(() => openPhoto(page), { timeout: 2000 }).toBe(second);
+    }).toPass({ timeout: 15_000 });
   });
 
   await test.step("zooming with two fingers", async () => {
