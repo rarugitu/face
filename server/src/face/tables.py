@@ -225,6 +225,8 @@ class Photo(Table):
             " AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180",
             name="coordinates_are_valid",
         ),
+        CheckConstraint("copy_of <> id", name="is_no_copy_of_itself"),
+        Index(None, "copy_of", postgresql_where=text("copy_of IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
@@ -243,6 +245,44 @@ class Photo(Table):
     # The model and limits its faces were last matched with. Empty when they never were.
     matched_with: Mapped[str | None]
     match_again: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The photo that is shown instead, because it is the same picture in another size or format.
+    # Empty for all that are shown. See `copies.py`, which can work this out again.
+    copy_of: Mapped[int | None] = mapped_column(ForeignKey("photos.id", ondelete="SET NULL"))
+
+
+class PhotoLook(Table):
+    """What a photo looks like, for finding copies of it. Can be made again from the preview."""
+
+    __tablename__ = "photo_looks"
+
+    photo_id: Mapped[int] = mapped_column(
+        ForeignKey(Photo.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    # Empty for photos that are too small or too plain to say whether another one is the same.
+    look: Mapped[list[float] | None] = mapped_column(VECTOR(192))
+    # The version of the comparison. Empty until the photo has been compared with all others.
+    compared_with: Mapped[str | None]
+    # It is a copy of another photo, but people said different things about the faces in the two.
+    disagrees: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class DifferentPicture(Table):
+    """A person said that a photo is not the same picture as another one. The software never puts
+    the two together again. Undoing it deletes the row."""
+
+    __tablename__ = "different_pictures"
+    __table_args__ = (
+        UniqueConstraint("photo_id", "other_id"),
+        CheckConstraint("photo_id <> other_id", name="are_two_photos"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    photo_id: Mapped[int] = mapped_column(ForeignKey(Photo.id, ondelete="CASCADE"))
+    # The one that was shown instead.
+    other_id: Mapped[int] = mapped_column(ForeignKey(Photo.id, ondelete="CASCADE"), index=True)
+    # Empty once that user's account is removed. The answer stays.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
+    said_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class PhotoFile(Table):
@@ -326,6 +366,7 @@ class Face(Table):
             name="position_is_inside_photo",
         ),
         CheckConstraint("cardinality(landmarks) = 10", name="landmarks_are_five_points"),
+        Index(None, "copy_of", postgresql_where=text("copy_of IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
@@ -338,6 +379,8 @@ class Face(Table):
     # line up the face without finding it again. They can lie just outside the photo.
     landmarks: Mapped[list[float]] = mapped_column(ARRAY(Double))
     confidence: Mapped[float]
+    # The same face in the photo that is shown instead of this one. Answers count for that face.
+    copy_of: Mapped[int | None] = mapped_column(ForeignKey("faces.id", ondelete="SET NULL"))
 
 
 class FaceVector(Table):

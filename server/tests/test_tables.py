@@ -44,7 +44,7 @@ def test_an_answer_outlives_the_account_that_gave_it(library: Connection):
 
 def test_deleting_a_photo_on_purpose_removes_its_face_data(library: Connection):
     library.execute(text("DELETE FROM answers WHERE face_id IN (1, 2)"))
-    library.execute(text("DELETE FROM photos WHERE id = 1"))
+    library.execute(text("DELETE FROM photos WHERE id IN (1, 3)"))
     for table in ("faces", "face_vectors", "face_people"):
         assert count(library, table) == 0
     assert count(library, "people") == 2
@@ -54,7 +54,7 @@ def test_deleting_a_photo_on_purpose_removes_its_face_data(library: Connection):
 def test_deleting_a_person_keeps_the_photos_and_faces(library: Connection):
     library.execute(text("DELETE FROM answers WHERE person_id = 1"))
     library.execute(text("DELETE FROM people WHERE id = 1"))
-    assert (count(library, "photos"), count(library, "faces")) == (2, 2)
+    assert (count(library, "photos"), count(library, "faces")) == (3, 3)
 
 
 @pytest.mark.parametrize(
