@@ -7,7 +7,10 @@ BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dock
 	check-app check-backup check-k3s check-updates deploy cleanup restore-pi face-models install-web format
 
 help: ## Show this list
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^##@ / { printf "\n%s\n", substr($$0, 5) } \
+		/^[a-z0-9-]+:.*## / { printf "  make %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+##@ On this computer
 
 up: deploy/.env ## Start the app at http://127.0.0.1:8080
 	@for image in $(BASE_IMAGES); do \
@@ -37,6 +40,19 @@ backup: deploy/.env ## Back up the library to ~/face-backups, or to another fold
 
 restore: deploy/.env ## Restore a backup: make restore FILE=...
 	@./deploy/backup.sh restore "$$FILE"
+
+##@ On the Pi, from this computer
+
+deploy: ## Build Face, or download it with FROM=ghcr, and start it on the Pi: make deploy PI=user@host
+	@./deploy/k3s/deploy.sh "$$PI"
+
+cleanup: ## Take Face out of the k3s on the Pi, after a question: make cleanup PI=user@host
+	@./deploy/k3s/cleanup.sh "$$PI"
+
+restore-pi: ## Restore a nightly backup on the Pi: make restore-pi PI=user@host FILE=... (no FILE lists them)
+	@./deploy/k3s/restore.sh "$$PI" "$$FILE"
+
+##@ For development
 
 check: check-server check-web check-prototype check-app check-backup ## Run all checks (faster with make -j4 check)
 
@@ -68,15 +84,6 @@ check-backup: ## Back up and restore separate copies of the app (needs Docker)
 # Not part of "check", because it needs the internet and several minutes.
 check-k3s: ## Deploy to a k3s in Docker, and check version 2 there (needs Docker and the internet)
 	./deploy/k3s/test.sh
-
-deploy: ## Build Face, or download it with FROM=ghcr, and start it on the Pi: make deploy PI=user@host
-	@./deploy/k3s/deploy.sh "$$PI"
-
-cleanup: ## Take Face out of the k3s on the Pi, after a question: make cleanup PI=user@host
-	@./deploy/k3s/cleanup.sh "$$PI"
-
-restore-pi: ## Restore a nightly backup on the Pi: make restore-pi PI=user@host FILE=... (no FILE lists them)
-	@./deploy/k3s/restore.sh "$$PI" "$$FILE"
 
 # Not part of "check", because it needs the internet, and can fail without any change here.
 check-updates: ## Look for known security problems in the packages that Face uses
