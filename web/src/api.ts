@@ -87,8 +87,16 @@ export interface ScanProgress {
   faces: number;
 }
 
+/** A photo in a list. Lists show each picture once. */
+export interface ListedPhoto {
+  id: number;
+  taken_at: string | null;
+  /** How many other copies of the same picture the list leaves out. */
+  copies: number;
+}
+
 export interface PhotoPage {
-  photos: { id: number; taken_at: string | null }[];
+  photos: ListedPhoto[];
   has_older: boolean;
 }
 
@@ -109,9 +117,7 @@ export interface SearchPage extends ResultPage {
   left_out: { date: "none" | null; place: NoTown | null; photos: number }[];
 }
 
-export interface SimilarPhoto {
-  id: number;
-  taken_at: string | null;
+export interface SimilarPhoto extends ListedPhoto {
   /** The most similar face in this photo. */
   face_id: number;
   /** Empty if nobody has named that face. */
@@ -246,6 +252,30 @@ export interface FaceDetails extends FacePosition {
   person: { id: number; name: string | null } | null;
 }
 
+/** The folder is null for uploads, and empty at the top. */
+export interface PhotoFile {
+  name: string;
+  folder: string | null;
+  missing: boolean;
+}
+
+/** The same picture in another size or format. */
+export interface PhotoCopy {
+  id: number;
+  width: number;
+  height: number;
+  /** In the lists. Of all copies of a picture, one is. */
+  shown: boolean;
+  files: PhotoFile[];
+}
+
+/** Someone said that another photo is not the same picture. */
+export interface DifferentPhoto extends Doer {
+  said: number;
+  photo_id: number;
+  may_undo: boolean;
+}
+
 export interface PhotoDetails {
   id: number;
   /** Of the upright photo, in full size. */
@@ -256,10 +286,16 @@ export interface PhotoDetails {
   has_location: boolean;
   /** The nearest town, and its city when it is only a district. */
   place: { town: string; city: string | null; country: string } | null;
-  /** All hold the same photo. The folder is null for uploads, and empty at the top. */
-  files: { name: string; folder: string | null; missing: boolean }[];
+  /** All hold the same photo. */
+  files: PhotoFile[];
   /** From left to right. */
   faces: FaceDetails[];
+  /** False for a copy that lists leave out. */
+  shown: boolean;
+  /** All others of the same picture. The one that is shown comes first. */
+  copies: PhotoCopy[];
+  /** Always empty for visitors. */
+  different: DifferentPhoto[];
 }
 
 export type OriginalProblem = "folder_off" | "no_access" | "changed" | "gone";
@@ -457,6 +493,16 @@ export function originalAddress(id: number): string {
 export async function getPhoto(id: number): Promise<PhotoDetails> {
   const response = await request(`/api/photos/${String(id)}`);
   return (await response.json()) as PhotoDetails;
+}
+
+/** Says that a copy which lists leave out is another picture. From then on, they show it too. */
+export async function notTheSamePicture(copy: number): Promise<void> {
+  await post(`/api/photos/${String(copy)}/different`);
+}
+
+export async function undoDifferent(id: number, said: number): Promise<void> {
+  const address = `/api/photos/${String(id)}/different/${String(said)}`;
+  await request(address, { method: "DELETE" });
 }
 
 /** The photos next to this one in the list of all photos. */

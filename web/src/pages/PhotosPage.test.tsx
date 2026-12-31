@@ -81,12 +81,15 @@ function open(
       return Response.json({
         ...{ id: Number(id), width: 4, height: 3, taken_at: null },
         ...{ has_location: false, place: null, files: [], faces: [] },
+        ...{ shown: true, copies: [], different: [] },
       });
     if (url.pathname === "/api/photos") {
       const before = Number(url.searchParams.get("before") ?? Infinity);
       const older = library.photos.filter((id) => id < before);
       return Response.json({
-        photos: older.slice(0, 60).map((id) => ({ id, taken_at: null })),
+        photos: older
+          .slice(0, 60)
+          .map((id) => ({ id, taken_at: null, copies: 0 })),
         has_older: older.length > 60,
       });
     }

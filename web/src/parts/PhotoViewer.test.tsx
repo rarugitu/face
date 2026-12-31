@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FaceDetails, OriginalProblem, PhotoDetails } from "../api";
 import { text } from "../text/en";
@@ -31,6 +37,9 @@ const photo: PhotoDetails = {
     { name: "c.jpg", folder: null, missing: false },
   ],
   faces: [face(1, 0.125, { id: 8, name: null }), face(2, 0.5, anna)],
+  shown: true,
+  copies: [],
+  different: [],
 };
 
 let details: PhotoDetails | number;
@@ -268,6 +277,29 @@ test("returns to the login page when the login has ended", async () => {
   await vi.waitFor(() => {
     expect(onLoggedOut).toHaveBeenCalledOnce();
   });
+});
+
+test("opens a copy, and closing it returns to the photo in the list", async () => {
+  const copy = { width: 300, height: 400, shown: false, files: [] };
+  details = { ...photo, copies: [{ ...copy, id: 15 }] };
+  const link = document.createElement("a");
+  link.id = "photo-5";
+  link.href = "/photos/5";
+  document.body.append(link);
+  open();
+  const name = text.openCopy(text.pixels(300, 400));
+  fireEvent.click(await screen.findByRole("button", { name }));
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(15);
+  expect(screen.getByRole("region")).toHaveFocus();
+  cleanup();
+
+  const shown = { ...copy, id: 5, shown: true };
+  details = { ...photo, id: 15, shown: false, copies: [shown] };
+  open({ id: 15 });
+  await screen.findByText(text.hiddenCopy);
+  cleanup();
+  expect(link).toHaveFocus();
+  link.remove();
 });
 
 type Place = [x: number, y: number];

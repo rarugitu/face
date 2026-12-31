@@ -299,6 +299,27 @@ export const text = {
   inUploads: "Uploaded",
   fileMissing: "Missing from the folder",
   noFile: "No file holds this photo any more.",
+  moreCopies: (count: number) =>
+    count === 1 ? "1 more copy" : `${numberOf(count)} more copies`,
+  copies: "Copies",
+  shownOnce: (count: number) =>
+    `Face shows this picture once. There ${count === 1 ? "is 1 other copy" : `are ${numberOf(count)} other copies`}.`,
+  hiddenCopy:
+    "This is a copy. Lists leave it out, because Face shows each picture once.",
+  copyInLists: "This one is in the lists.",
+  openCopy: (what: string) => `Look at this copy: ${what}`,
+  notTheSame: "Not the same picture",
+  notTheSameAs: (what: string) => `Not the same picture: ${what}`,
+  notTheSameExplanation:
+    "If a copy is really another picture, say so. Face then shows both, and never joins them again.",
+  shownBoth: "Face now shows both pictures.",
+  differentPictures: "Not the same picture",
+  saidDifferent: (who: Who, time: string) =>
+    `${nameOf(who)} said that this is another picture, ${time}`,
+  openOther: "Look at the other picture",
+  differentUndone:
+    "Undone. If Face still finds that they are the same picture, it shows them once.",
+  copiesChanged: "This has changed in the meantime.",
   photoSize: "Size",
   pixels: (width: number, height: number) =>
     `${String(width)} × ${String(height)} pixels`,

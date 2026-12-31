@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, type To } from "react-router";
+import { text } from "../text/en";
 import { describePhoto } from "./describePhoto";
 import { FROM_LIST, linkId } from "./useViewer";
 
@@ -8,6 +9,8 @@ export interface GridPhoto {
   preview: string;
   /** What the camera's clock showed, such as 2023-07-01T12:30:05. */
   takenAt: string | null;
+  /** How many other copies of the same picture are not in the grid. */
+  copies: number;
 }
 
 /**
@@ -36,6 +39,22 @@ export function PhotoGrid(props: {
               alt={describePhoto(photo.takenAt)}
               loading="lazy"
             />
+            {/* The space is for screen readers. */ " "}
+            {photo.copies > 0 && (
+              <span
+                className="copies-mark"
+                title={text.moreCopies(photo.copies)}
+              >
+                {/* One sheet on top of another. */}
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M5 5h9v9H5zM11 5V2H2v9h3" />
+                </svg>
+                <span aria-hidden="true">{photo.copies}</span>
+                <span className="only-read">
+                  {text.moreCopies(photo.copies)}
+                </span>
+              </span>
+            )}
           </Link>
           {props.below?.(photo.id)}
         </li>

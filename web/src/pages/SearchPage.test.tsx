@@ -34,6 +34,7 @@ const page = (total: number, more: Partial<SearchPage> = {}): SearchPage => ({
   photos: Array.from({ length: Math.min(total, 60) }, (_, index) => ({
     id: total - index,
     taken_at: null,
+    copies: 0,
   })),
   next: null,
   total,
@@ -490,6 +491,7 @@ function findPage(query: URLSearchParams) {
     (_, index) => ({
       id: after - 1 - index,
       taken_at: null,
+      copies: 0,
     }),
   );
   const last = photos.at(-1)?.id ?? 1;
@@ -537,7 +539,7 @@ test("a later page can be opened from its address", async () => {
 
 test("photos open in the viewer, which goes on across pages and comes back", async () => {
   const photosOf = (...ids: number[]) =>
-    ids.map((id) => ({ id, taken_at: null }));
+    ids.map((id) => ({ id, taken_at: null, copies: 0 }));
   const pages: Record<string, SearchPage> = {
     "": page(100, { photos: photosOf(9, 8), next: "none_8" }),
     none_8: page(100, { photos: photosOf(7, 6) }),

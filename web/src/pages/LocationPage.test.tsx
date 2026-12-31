@@ -50,7 +50,7 @@ let server: {
 const photos = (total: number, more: object = {}) =>
   Response.json({
     photos: Array.from({ length: Math.min(total, 60) }, (_, index) => ({
-      ...{ id: total - index, taken_at: null },
+      ...{ id: total - index, taken_at: null, copies: 0 },
     })),
     ...{ next: null, total, left_out: [], ...more },
   });

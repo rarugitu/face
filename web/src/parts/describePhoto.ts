@@ -8,7 +8,18 @@ export function describePhoto(takenAt: string | null): string {
   return text.photoFrom(date.toLocaleDateString("en", { dateStyle: "long" }));
 }
 
-/** The same, with who is in it. */
+export function describeFolder(folder: string | null): string {
+  if (folder === null) return text.inUploads;
+  return folder ? text.inFolder(folder) : text.inTopFolder;
+}
+
+/** Such as HEIC. Empty when the name of the file does not say it. */
+export function formatOf(file: string | undefined): string {
+  const ending = /\.([a-z]+)$/i.exec(file ?? "")?.[1]?.toUpperCase() ?? "";
+  return { JPG: "JPEG", JPE: "JPEG", HEIF: "HEIC" }[ending] ?? ending;
+}
+
+/** Like `describePhoto`, with who is in it. */
 export function describeWithFaces(photo: PhotoDetails): string {
   const names = photo.faces.flatMap(({ person }) => person?.name ?? []);
   return text.photoAndFaces(

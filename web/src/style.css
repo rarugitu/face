@@ -281,6 +281,42 @@ progress {
   background: var(--raised);
 }
 
+.photo-grid a:has(.copies-mark) {
+  position: relative;
+}
+
+/* How many copies of a picture the grid leaves out. */
+.copies-mark {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  background: #000000;
+  color: #ffffff;
+  font-size: 0.875rem;
+}
+
+.copies-mark svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.only-read {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .question:focus {
   outline: none;
 }

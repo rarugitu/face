@@ -149,6 +149,7 @@ export function SimilarPhotos(props: {
                 id: photo.id,
                 preview: previewAddress(photo.id),
                 takenAt: photo.taken_at,
+                copies: photo.copies,
               }))}
             />
           )}

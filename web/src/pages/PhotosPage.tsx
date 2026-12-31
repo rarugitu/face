@@ -119,6 +119,7 @@ function ScannedPhotos(props: {
           id: photo.id,
           preview: previewAddress(photo.id),
           takenAt: photo.taken_at,
+          copies: photo.copies,
         }))}
       />
       {(!isFirst || page.has_older) && (

@@ -7,7 +7,7 @@ import { text } from "../text/en";
 
 const page = (ids: number[], more: Partial<SimilarPage> = {}): SimilarPage => ({
   photos: ids.map((id) => ({
-    ...{ id, taken_at: null, face_id: id * 10 },
+    ...{ id, taken_at: null, copies: 0, face_id: id * 10 },
     person: id === 8 ? { id: 7, name: "Anna" } : null,
   })),
   ...{ next: null, total: ids.length, ruled_out: 0 },
@@ -89,6 +89,7 @@ async function reply(address: string, options?: RequestInit) {
     return Response.json({
       ...{ id: 9, width: 4, height: 3, taken_at: null, has_location: false },
       ...{ place: null, files: [], faces: facesInViewer },
+      ...{ shown: true, copies: [], different: [] },
     });
   if (/^\/api\/faces\/\d+$/.test(pathname))
     return Response.json({ id: 15, photo_id: 3, ...server.who });

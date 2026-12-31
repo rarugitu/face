@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { FaceDetails, PhotoDetails } from "../api";
 import { text } from "../text/en";
+import { describeFolder } from "./describePhoto";
+import { PhotoCopies } from "./PhotoCopies";
 
 function describeDate(takenAt: string | null): string {
   if (!takenAt) return text.withoutDate;
@@ -22,17 +24,14 @@ function describePlace(photo: PhotoDetails): string {
   ]);
 }
 
-function describeFolder(folder: string | null): string {
-  if (folder === null) return text.inUploads;
-  return folder ? text.inFolder(folder) : text.inTopFolder;
-}
-
-/** Where and when a photo was taken, its files, and who is in it. */
+/** Where and when a photo was taken, its files, other copies of it, and who is in it. */
 export function PhotoFacts(props: {
   photo: PhotoDetails;
   faceActions?: (face: FaceDetails) => ReactNode;
+  onOpen: (id: number) => void;
+  onChange: () => void;
 }) {
-  const { photo, faceActions } = props;
+  const { photo, faceActions, onOpen, onChange } = props;
   return (
     <div className="facts">
       <h3>{text.photoDetails}</h3>
@@ -56,6 +55,12 @@ export function PhotoFacts(props: {
         <dt>{text.photoSize}</dt>
         <dd>{text.pixels(photo.width, photo.height)}</dd>
       </dl>
+      <PhotoCopies
+        key={photo.id}
+        photo={photo}
+        onOpen={onOpen}
+        onChange={onChange}
+      />
       <h3>{text.faces(photo.faces.length)}</h3>
       {photo.faces.length === 0 ? (
         <p>{text.noFaces}</p>

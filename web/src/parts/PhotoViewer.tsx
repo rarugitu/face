@@ -90,6 +90,7 @@ export function PhotoViewer(props: {
   const { id, previous, next, onMove, onClose, onLoggedOut } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLElement>(null);
   const title = useId();
   const [answer, setAnswer] = useState<Answer>();
   const [original, setOriginal] = useState<{
@@ -132,6 +133,8 @@ export function PhotoViewer(props: {
       (found) => {
         if (!current) return;
         setAnswer({ id, photo: found });
+        // The list has only the copy that is shown.
+        if (!found.shown) lastId.current = found.copies[0]?.id ?? id;
         ownTitle.current = text.pageTitle(describePhoto(found.taken_at));
         document.title = ownTitle.current;
       },
@@ -152,6 +155,10 @@ export function PhotoViewer(props: {
       current = false;
     };
   }, [id, attempt, onLoggedOut]);
+
+  const lookAgain = () => {
+    setAttempt((before) => before + 1);
+  };
 
   function toggleFull() {
     if (!photo || unavailable) return;
@@ -300,8 +307,13 @@ export function PhotoViewer(props: {
         </div>
       )}
       {/* Browsers need the tabIndex to scroll it with the keyboard. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <section className="side" aria-labelledby={title} tabIndex={0}>
+      <section
+        ref={side}
+        className="side"
+        aria-labelledby={title}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+      >
         <h2 id={title}>
           {photo ? describePhoto(photo.taken_at) : text.photos}
         </h2>
@@ -323,11 +335,12 @@ export function PhotoViewer(props: {
         {photo && (
           <PhotoFacts
             photo={photo}
-            faceActions={(face) =>
-              props.faceActions?.(face, () => {
-                setAttempt((before) => before + 1);
-              })
-            }
+            faceActions={(face) => props.faceActions?.(face, lookAgain)}
+            onOpen={(copy) => {
+              side.current?.focus(); // the button is about to disappear
+              onMove(copy);
+            }}
+            onChange={lookAgain}
           />
         )}
       </section>

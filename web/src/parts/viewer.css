@@ -77,6 +77,33 @@ dialog.viewer[open] {
   list-style: none;
 }
 
+.viewer .copies li {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.viewer .copies .open {
+  padding: 0;
+  overflow: hidden;
+}
+
+.viewer .copies img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.viewer .copies small {
+  display: block;
+}
+
+.viewer .copies [role="status"]:empty {
+  margin: 0;
+}
+
 /* The size of this box is what the photo is fitted into. */
 .stage {
   grid-area: stage;
@@ -155,15 +182,6 @@ dialog.viewer[open] {
 .outline.low span {
   top: auto;
   bottom: calc(100% + 4px);
-}
-
-.only-read {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 @media (max-width: 50rem) {
