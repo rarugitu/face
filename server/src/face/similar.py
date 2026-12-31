@@ -13,7 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from face import matching
-from face.matching import load_vectors, newest_answers, similar_faces
+from face.matching import SimilarFace, load_vectors, newest_answers, similar_faces
 from face.search import FoundPhoto
 from face.tables import AnswerKind, DecidedBy, Face, FacePerson, Person, Photo
 
@@ -27,8 +27,20 @@ class Position:
 
 
 @dataclass(frozen=True)
+class KnownPerson:
+    id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class SimilarPhoto(FoundPhoto):
+    face_id: int  # the most similar one in this photo
+    person: KnownPerson | None  # empty for a face that nobody has named
+
+
+@dataclass(frozen=True)
 class FoundSimilar:
-    photos: list[FoundPhoto]
+    photos: list[SimilarPhoto]
     end: Position | None  # empty on the last page
     total: int
     ruled_out: int  # photos that only have similar faces of someone else, as a person said
@@ -39,12 +51,6 @@ class ExampleFace:
     id: int
     photo_id: int
     vector: list[float] | None  # empty until the scanner has seen it with the current model
-
-
-@dataclass(frozen=True)
-class KnownPerson:
-    id: int
-    name: str
 
 
 def find_face(session: Session, face_id: int) -> ExampleFace | None:
@@ -107,16 +113,16 @@ def find_similar(
     if face:
         alike = [one for one in alike if one.photo_id != face.photo_id]
         out = said_to_be_different(session, face.id, [one.face_id for one in alike])
-    best: dict[int, float] = {}
+    best: dict[int, SimilarFace] = {}
     for one in alike:  # the most similar first
         if one.face_id not in out:
-            best.setdefault(one.photo_id, one.similarity)
+            best.setdefault(one.photo_id, one)
     ruled_out = {one.photo_id for one in alike} - set(best)
 
     def place(similarity: float, photo_id: int) -> tuple[float, int]:
         return -similarity, -photo_id
 
-    order = sorted((place(similarity, photo_id) for photo_id, similarity in best.items()))
+    order = sorted(place(one.similarity, one.photo_id) for one in best.values())
     if after:
         order = [one for one in order if one > place(after.similarity, after.photo_id)]
     page = [Position(-similarity, -photo_id) for similarity, photo_id in order[:limit]]
@@ -125,8 +131,20 @@ def find_similar(
         row.id: row.taken_at
         for row in session.execute(select(Photo.id, Photo.taken_at).where(Photo.id.in_(numbers)))
     }
+    faces = [best[number].face_id for number in numbers]
+    people = {
+        row.face_id: KnownPerson(row.id, row.name)
+        for row in session.execute(
+            select(FacePerson.face_id, Person.id, Person.name)
+            .join(Person, Person.id == FacePerson.person_id)
+            .where(FacePerson.face_id.in_(faces), Person.name.is_not(None))
+        )
+    }
     return FoundSimilar(
-        photos=[FoundPhoto(number, dates[number]) for number in numbers],
+        photos=[
+            SimilarPhoto(number, dates[number], face, people.get(face))
+            for number, face in zip(numbers, faces, strict=True)
+        ],
         end=page[-1] if len(order) > limit else None,
         total=len(best),
         ruled_out=len(ruled_out),

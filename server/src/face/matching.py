@@ -19,7 +19,7 @@ and the website take turns. Code that names, hides, merges or deletes people has
 """
 
 import time
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -144,17 +144,25 @@ def undo_answer(session: Session, answer_id: int, user_id: int | None) -> int:
     The answer before it counts again, if there is one. An answer that someone gave later still
     counts. Undoing twice changes nothing more.
     """
-    wait_for_other_changes(session)
-    answer = session.get(Answer, answer_id)
-    if answer is None:
-        raise Gone  # with its photo or person
-    with updating_matches(session, {answer.face_id}, {answer.person_id}):
-        session.execute(
-            upsert(UndoneAnswer)
-            .values(answer_id=answer_id, user_id=user_id)
-            .on_conflict_do_nothing()
-        )
+    [answer] = undo_answers(session, [answer_id], user_id)
     return answer.face_id
+
+
+def undo_answers(
+    session: Session, answer_ids: Collection[int], user_id: int | None
+) -> Sequence[Answer]:
+    """Undoes all answers of one action, or none when one of them is gone."""
+    wait_for_other_changes(session)
+    answers = session.scalars(select(Answer).where(Answer.id.in_(answer_ids))).all()
+    if not answers or len(answers) != len(set(answer_ids)):
+        raise Gone  # with its photo or person
+    faces = {answer.face_id for answer in answers}
+    with updating_matches(session, faces, {answer.person_id for answer in answers}):
+        session.execute(
+            upsert(UndoneAnswer).on_conflict_do_nothing(),
+            [{"answer_id": answer.id, "user_id": user_id} for answer in answers],
+        )
+    return answers
 
 
 @contextmanager

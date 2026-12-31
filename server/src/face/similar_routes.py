@@ -21,9 +21,8 @@ from face.example_photo import ExampleFace, ExamplePhoto, LookedAt, PersonLeft, 
 from face.ids import LARGEST_ID, Id
 from face.photo_routes import LONGEST_PAGE
 from face.photos import SkippedPhoto, SkipReason
-from face.search import FoundPhoto
 from face.search_routes import SearchProblem, refuse
-from face.similar import FoundSimilar, KnownPerson, Position
+from face.similar import FoundSimilar, KnownPerson, Position, SimilarPhoto
 
 LONGEST_VECTOR = 2048  # much more than any face model needs
 
@@ -56,7 +55,7 @@ class VectorQuery(SimilarQuery):
 
 
 class SimilarPage(BaseModel):
-    photos: list[FoundPhoto]
+    photos: list[SimilarPhoto]
     next: str | None  # empty on the last page
     total: int  # on all pages together
     ruled_out: int  # photos left out because someone said that they show someone else

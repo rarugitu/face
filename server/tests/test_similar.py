@@ -82,6 +82,18 @@ def test_the_most_similar_photo_comes_first(library: Library):
     assert ids(library.by_vector()) == [library.photo_of(example), *expected]
 
 
+def test_each_photo_says_which_face_is_similar_and_who_it_is(library: Library):
+    [face] = library.photo(EXAMPLE)
+    known, stranger = library.face(0.9), library.face(0.55, 2)
+    new = {"faces": [known], "name": "Anna"}
+    anna = library.client.post("/api/people", json=new).json()["id"]
+    photos = library.by_face(face).json()["photos"]
+    assert [(one["face_id"], one["person"]) for one in photos] == [
+        (known, {"id": anna, "name": "Anna"}),
+        (stranger, None),
+    ]
+
+
 def test_a_photo_with_several_similar_faces_is_found_once(library: Library):
     group = library.photo(like(0.6), like(0.95), only(5))
     between = library.face(0.8)

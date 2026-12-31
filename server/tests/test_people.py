@@ -1,5 +1,6 @@
 """P1, P2, P3, P7, P8 and P9: what users do with people, and that it lasts. Uses made-up vectors."""
 
+import copy
 import io
 import random
 import threading
@@ -597,6 +598,99 @@ def test_faces_move_to_a_new_person(family: Family, name: str | None):
     family.after_everything()
 
 
+def undo(family: Family, answers: list[int], expected: int = 204) -> None:
+    response = family.client.post("/api/faces/undo", json={"answers": answers})
+    assert response.status_code == expected, response.text
+
+
+def test_undoing_a_move_brings_every_face_back_to_its_person(family: Family):
+    anna, tom = family.person("Anna", only(0)), family.person("Tom", only(5))
+    [first] = family.ask("SELECT face_id FROM face_people WHERE person_id = :p", p=anna)[0]
+    [guess] = family.scan(like(0.9))
+    before = family.people_and_questions(), family.lasting()
+    moved = family.send(f"/{tom}/faces", faces=[first, guess])
+    assert moved["faces"] == 3
+    undo(family, moved["answers"])
+    assert (family.people_and_questions(), family.lasting()) == before
+    undo(family, moved["answers"])  # twice changes nothing more
+    assert family.lasting() == before[1]
+    family.after_everything()
+
+
+def test_undoing_takes_a_person_back_who_was_only_made_for_it(family: Family):
+    anna = family.person("Anna", only(0))
+    [face] = family.scan(like(0.9))
+    eve = family.send("", 201, faces=[face], name="Eve")
+    undo(family, eve["answers"])
+    assert family.who(face) == anna
+    assert family.ask("SELECT id FROM people") == [(anna,)]
+    undo(family, eve["answers"], 404)
+
+    # But not when someone has said more about them since.
+    eve = family.send("", 201, faces=[face], name="Eve")
+    [other] = family.scan(only(5))
+    family.send(f"/{eve['id']}/faces", faces=[other])
+    undo(family, eve["answers"])
+    assert (family.who(face), family.who(other)) == (anna, eve["id"])
+    family.after_everything()
+
+
+def test_undoing_keeps_what_someone_said_later(family: Family):
+    anna, tom = family.person("Anna", only(0)), family.person("Tom", only(5))
+    [face] = family.scan(like(0.9))
+    first = family.send(f"/{tom}/faces", faces=[face])
+    family.send(f"/{tom}/faces/remove", faces=[face])
+    undo(family, first["answers"])
+    assert family.who(face) == anna
+    assert (face, tom) in {
+        tuple(row) for row in family.ask("SELECT face_id, person_id FROM answers WHERE id > 0")
+    }
+
+
+def test_undoing_what_was_taken_away(family: Family):
+    anna = family.person("Anna", only(0))
+    [face] = family.scan(like(0.9))
+    away = family.send(f"/{anna}/faces/remove", faces=[face])
+    assert family.who(face) != anna
+    undo(family, away["answers"])
+    assert family.who(face) == anna
+    family.after_everything()
+
+
+def test_a_face_moved_away_from_a_question_is_not_asked_about_again(family: Family):
+    anna, tom = family.person("Anna", only(0)), family.person("Tom", only(5))
+    [face] = family.scan(like(0.6))
+    asked = "SELECT person_id FROM questions WHERE face_id = :f"
+    assert family.ask(asked, f=face) == [(anna,)]
+    moved = family.send(f"/{tom}/faces", faces=[face], instead_of=anna)
+    family.send(f"/{tom}/faces/remove", faces=[face])
+    family.match()
+    assert family.ask(asked, f=face) == [], "it is neither Tom nor Anna"
+    later = family.ask("SELECT max(id) FROM answers")[0][0]
+    undo(family, [*moved["answers"], later])
+    assert family.ask(asked, f=face) == [(anna,)]
+    # Someone who was deleted meanwhile does not get in the way.
+    family.send(f"/{tom}/faces", faces=[face], instead_of=9999)
+    assert family.who(face) == tom
+
+
+def test_one_face_says_who_it_is(family: Family):
+    anna = family.person("Anna", only(0))
+    [guess, stranger] = [family.scan(like(0.9))[0], family.scan(only(5))[0]]
+
+    def look(face: int, expected: int = 200) -> Any:
+        response = family.client.get(f"/api/faces/{face}")
+        assert response.status_code == expected
+        return response.json()
+
+    found = look(guess)
+    assert (found["person"], found["confirmed"]) == ({"id": anna, "name": "Anna"}, False)
+    family.send(f"/{anna}/faces", faces=[guess])
+    assert look(guess)["confirmed"]
+    assert look(stranger)["confirmed"] is False
+    look(9999, 404)
+
+
 def test_a_new_person_with_a_name_that_exists_is_a_question(family: Family):
     family.person("Anna", only(0))
     [face] = family.scan(only(5))
@@ -850,26 +944,36 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
         model.confirm(now[person] if is_group(person) else {face}, person)
         model.picture[person] = face
 
+    def maybe_undo(before: Model, answers: list[int]) -> None:
+        nonlocal model
+        if answers and chance.random() < 0.4:
+            check()
+            do(people.undo, answers, None)
+            model = before
+
     def move() -> None:
+        before = copy.deepcopy(model)
         now, faces = members(), some_faces()
         target = chance.choice([None, *sorted(now)])
         known = {person for person in now if model.is_known(person)}
         old = {face: person for person, some in now.items() for face in some & faces}
         if target is None:
             new = chance.choice([None, next(names)])
-            target = do(people.new_person, faces, new, False, None)
+            target, answers = do(people.new_person, faces, new, False, None)
             assert isinstance(target, int)
             model.known[target] = (new, False)
         else:
-            do(people.move_faces, faces, target, None)
+            answers = do(people.move_faces, faces, target, None)
             if is_group(target):
                 model.confirm(now[target], target)
         for face, person in old.items():
             if person != target and person in known:
                 model.ruled_out.add((face, person))
         model.confirm(faces, target)
+        maybe_undo(before, answers)
 
     def take_away() -> None:
+        before = copy.deepcopy(model)
         now = members()
         person = chance.choice(sorted(now))
         faces = some_faces(now[person])
@@ -877,7 +981,7 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
             with pytest.raises(people.NothingLeft):
                 do(people.take_faces_away, faces, person, None)
             return
-        do(people.take_faces_away, faces, person, None)
+        answers = do(people.take_faces_away, faces, person, None)
         if is_group(person):
             model.confirm(now[person] - faces, person)
         for face in faces:
@@ -885,6 +989,7 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
             if model.person.get(face) == person:
                 del model.person[face]
         model.known.setdefault(person, (None, False))
+        maybe_undo(before, answers)
 
     def merge() -> None:
         now = members()

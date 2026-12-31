@@ -17,10 +17,11 @@ from face.people import NameTaken, NothingLeft, NotNamed, Show, Summary
 from face.photo_routes import picture_headers
 from face.photos import make_face_picture
 from face.storage import Storage
-from face.tables import Face, Photo
+from face.tables import DecidedBy, Face, FacePerson, Person, Photo
 
 LONGEST_PAGE = 200
 MOST_FACES = 10_000  # in one action
+MOST_ANSWERS = 200_000  # one action can also confirm all faces of a group
 
 Faces = Annotated[list[Id], Field(min_length=1, max_length=MOST_FACES)]
 People = Annotated[list[Id], Field(min_length=1, max_length=1000)]
@@ -41,6 +42,10 @@ class PersonSummary(BaseModel):
         return cls.model_validate(summary._asdict())
 
 
+class ChangedPerson(PersonSummary):
+    answers: list[int]  # what this action stored, for undoing it
+
+
 class PeoplePage(BaseModel):
     total: int  # on all pages
     people: list[PersonSummary]
@@ -50,6 +55,15 @@ class FaceInPhoto(BaseModel):
     id: int
     photo_id: int
     confirmed: bool  # by a user, and not a guess
+
+
+class NamedPerson(BaseModel):
+    id: int
+    name: str | None  # empty for a group that nobody has named
+
+
+class OneFace(FaceInPhoto):
+    person: NamedPerson | None
 
 
 class FacePage(BaseModel):
@@ -66,12 +80,19 @@ class ChosenFaces(BaseModel):
     faces: Faces
 
 
+class MovedFaces(ChosenFaces):
+    instead_of: Id | None = None  # the person that the software asked about
+
+
+class GivenAnswers(BaseModel):
+    answers: Annotated[list[Id], Field(min_length=1, max_length=MOST_ANSWERS)]
+
+
 class ChosenPicture(BaseModel):
     face: Id
 
 
-class NewPerson(BaseModel):
-    faces: Faces
+class NewPerson(MovedFaces):
     name: Name | None = None
     same_name: bool = False
 
@@ -113,6 +134,9 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     def describe(session: Session, person_id: int) -> PersonSummary:
         return PersonSummary.of(people.summary(session, person_id))
 
+    def describe_change(session: Session, person_id: int, answers: list[int]) -> ChangedPerson:
+        return ChangedPerson(**dict(describe(session, person_id)), answers=answers)
+
     @router.get("/people")
     def list_people(  # pyright: ignore[reportUnusedFunction]
         show: Show = Show.NAMED,
@@ -144,13 +168,13 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         )
 
     @router.post("/people", status_code=201)
-    def new_person(new: NewPerson, login: CurrentLogin) -> PersonSummary:  # pyright: ignore[reportUnusedFunction]
+    def new_person(new: NewPerson, login: CurrentLogin) -> ChangedPerson:  # pyright: ignore[reportUnusedFunction]
         """Moves faces to a new person."""
         with changing(engine) as session:
-            person_id = people.new_person(
-                session, new.faces, new.name, new.same_name, login.user_id
+            person_id, answers = people.new_person(
+                session, new.faces, new.name, new.same_name, login.user_id, new.instead_of
             )
-            return describe(session, person_id)
+            return describe_change(session, person_id, answers)
 
     @router.post("/people/hide", status_code=204)
     def hide(hiding: Hiding, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
@@ -175,20 +199,47 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
 
     @router.post("/people/{person_id}/faces")
     def move_faces(  # pyright: ignore[reportUnusedFunction]
-        person_id: Id, chosen: ChosenFaces, login: CurrentLogin
-    ) -> PersonSummary:
+        person_id: Id, chosen: MovedFaces, login: CurrentLogin
+    ) -> ChangedPerson:
         """Moves faces to this person, or confirms the ones that are there already."""
         with changing(engine) as session:
-            people.move_faces(session, chosen.faces, person_id, login.user_id)
-            return describe(session, person_id)
+            answers = people.move_faces(
+                session, chosen.faces, person_id, login.user_id, chosen.instead_of
+            )
+            return describe_change(session, person_id, answers)
 
     @router.post("/people/{person_id}/faces/remove")
     def take_faces_away(  # pyright: ignore[reportUnusedFunction]
         person_id: Id, chosen: ChosenFaces, login: CurrentLogin
-    ) -> PersonSummary:
+    ) -> ChangedPerson:
         with changing(engine) as session:
-            people.take_faces_away(session, chosen.faces, person_id, login.user_id)
-            return describe(session, person_id)
+            answers = people.take_faces_away(session, chosen.faces, person_id, login.user_id)
+            return describe_change(session, person_id, answers)
+
+    @router.post("/faces/undo", status_code=204)
+    def undo(given: GivenAnswers, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+        """Takes back what one of the actions above has stored."""
+        with changing(engine) as session:
+            people.undo(session, given.answers, login.user_id)
+
+    @router.get("/faces/{face_id}")
+    def one_face(face_id: Id) -> OneFace:  # pyright: ignore[reportUnusedFunction]
+        with Session(engine) as session:
+            face = session.execute(
+                select(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name)
+                .outerjoin(FacePerson, FacePerson.face_id == Face.id)
+                .outerjoin(Person, Person.id == FacePerson.person_id)
+                .where(Face.id == face_id)
+            ).one_or_none()
+        if face is None:
+            raise HTTPException(404, "no such face")
+        number, photo_id, decided_by, person_id, name = face
+        return OneFace(
+            id=number,
+            photo_id=photo_id,
+            confirmed=decided_by == DecidedBy.USER,
+            person=NamedPerson(id=person_id, name=name) if person_id else None,
+        )
 
     @router.put("/people/{person_id}/picture")
     def choose_picture(  # pyright: ignore[reportUnusedFunction]

@@ -21,6 +21,7 @@ from typing import NamedTuple
 from sqlalchemy import Row, insert, select, text
 from sqlalchemy.orm import Session
 
+from face import matching
 from face.database import wait_for_other_changes
 from face.matching import (
     Gone,
@@ -169,22 +170,31 @@ def new_person(
     name: str | None,
     same_name: bool,
     user_id: int | None,
-) -> int:
-    """Makes a person, or a group without a name, from faces that may belong to others now."""
+    instead_of: int | None = None,
+) -> tuple[int, list[int]]:
+    """Makes a person, or a group without a name, from faces that may belong to others now.
+
+    Gives the number of the person, and otherwise does the same as `move_faces`.
+    """
     wait_for_other_changes(session)
     if name is not None:
         name = check_name(session, name, same_name)
     person_id = session.scalars(insert(Person).values(name=name).returning(Person.id)).one()
-    move_faces(session, face_ids, person_id, user_id)
-    return person_id
+    return person_id, move_faces(session, face_ids, person_id, user_id, instead_of)
 
 
 def move_faces(
-    session: Session, face_ids: Collection[int], person_id: int, user_id: int | None
-) -> None:
+    session: Session,
+    face_ids: Collection[int],
+    person_id: int,
+    user_id: int | None,
+    instead_of: int | None = None,
+) -> list[int]:
     """Says that these faces are this person, wherever they are now.
 
-    For faces that the software has added to this person already, this confirms them.
+    For faces that the software has added to this person already, this confirms them. `instead_of`
+    is someone they are not, because the software asked about that person. Returns the numbers of
+    the answers, for `undo`.
     """
     wait_for_other_changes(session)
     find(session, [person_id])
@@ -211,15 +221,21 @@ def move_faces(
         for row in now
         if row.person_id == person_id and row.decided_by == DecidedBy.USER
     }
+    if instead_of not in (None, person_id) and session.get(Person, instead_of):
+        said = {answer.face_id for answer in answers if answer.person_id == instead_of}
+        answers += [NewAnswer(face, instead_of, NO) for face in sorted(faces - said)]
     answers += [NewAnswer(face, person_id, YES) for face in sorted(faces - done)]
     answers += [yes for yes in yes_for_groups(session, [person_id]) if yes.face_id not in faces]
-    record_answers(session, answers, user_id)
+    return record_answers(session, answers, user_id)
 
 
 def take_faces_away(
     session: Session, face_ids: Collection[int], person_id: int, user_id: int | None
-) -> None:
-    """Says that these faces are not this person. The software never adds them there again."""
+) -> list[int]:
+    """Says that these faces are not this person. The software never adds them there again.
+
+    Returns the numbers of the answers, for `undo`.
+    """
     wait_for_other_changes(session)
     is_group = find(session, [person_id])[person_id].name is None
     faces = set(face_ids)
@@ -227,7 +243,26 @@ def take_faces_away(
         raise NothingLeft
     answers = [NewAnswer(face, person_id, NO) for face in sorted(faces)]
     answers += [yes for yes in yes_for_groups(session, [person_id]) if yes.face_id not in faces]
-    record_answers(session, answers, user_id)
+    return record_answers(session, answers, user_id)
+
+
+def undo(session: Session, answer_ids: Collection[int], user_id: int | None) -> None:
+    """Takes back one action, such as moving faces. A person who was only made for it goes too."""
+    answers = matching.undo_answers(session, answer_ids, user_id)
+    # Everything that one transaction stores has the same time.
+    made = session.scalars(
+        text("""
+            SELECT DISTINCT p.id FROM people p
+            JOIN answers a ON a.person_id = p.id AND a.answered_at = p.created_at
+            WHERE a.id = ANY(:answers) AND p.name IS NOT NULL AND NOT EXISTS (
+                SELECT FROM answers other WHERE other.person_id = p.id
+                AND other.id NOT IN (SELECT answer_id FROM undone_answers)
+            )
+        """),
+        {"answers": [answer.id for answer in answers]},
+    ).all()
+    for person_id in made:
+        delete_person(session, person_id)
 
 
 def choose_picture(session: Session, person_id: int, face_id: int, user_id: int | None) -> None:
