@@ -7,6 +7,7 @@ import { useMayChange } from "./mayChange";
 export function ScanStatus(props: { progress: ScanProgress }) {
   const { total, waiting, skipped, photos, faces, problem, per_minute } =
     props.progress;
+  const names = props.progress.problem_folders;
   const mayChange = useMayChange();
   const label = useId();
   const numbers = useId();
@@ -36,7 +37,11 @@ export function ScanStatus(props: { progress: ScanProgress }) {
         {skipped > 0 && ` ${text.skippedPhotos(skipped)}`}
       </p>
       {scanning && problem && (
-        <p className="problem">{text.folderProblems[problem]}</p>
+        <p className="problem">
+          {names.length > 0
+            ? text.problemFolders(names)
+            : text.folderProblems[problem]}
+        </p>
       )}
     </section>
   );

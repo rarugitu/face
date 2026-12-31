@@ -19,8 +19,28 @@ export interface GonePhoto {
   missing_since: string | null;
 }
 
+/** One of several photo folders, such as those of a NAS. */
+export interface OneFolder {
+  /** Empty until the scanner has seen it. */
+  id: number | null;
+  name: string;
+  /** False when the owner has disconnected it, but its photos are still in the library. */
+  connected: boolean;
+  checking: boolean;
+  checked_at: string | null;
+  problem: "unavailable" | "empty" | null;
+  files: number;
+  waiting: number;
+  /** Photos that go when this folder is removed from the library. */
+  only_here: number | null;
+}
+
+/** The numbers are those of all connected folders together. */
 export interface FolderState {
   connected: boolean;
+  /** Several folders can be connected, as on a Raspberry Pi. */
+  several: boolean;
+  folders: OneFolder[];
   checking: boolean;
   checked_at: string | null;
   problem: "unavailable" | "empty" | null;
@@ -61,6 +81,8 @@ export interface ScanProgress {
   /** The folder is being checked, so more photos may follow. */
   checking: boolean;
   problem: FolderState["problem"];
+  /** The names of the folders with a problem, if there are several. */
+  problem_folders: string[];
   photos: number;
   faces: number;
 }
@@ -365,6 +387,12 @@ export async function checkFolder(): Promise<void> {
 /** Gives the number of photos that were removed. Photos that have come back are kept. */
 export async function removePhotos(ids: number[]): Promise<number> {
   const response = await post("/api/folder/remove", { ids });
+  return ((await response.json()) as { removed: number }).removed;
+}
+
+/** Removes the photos of a folder that is not connected any more, and gives their number. */
+export async function forgetFolder(id: number): Promise<number> {
+  const response = await post("/api/folder/forget", { id });
   return ((await response.json()) as { removed: number }).removed;
 }
 

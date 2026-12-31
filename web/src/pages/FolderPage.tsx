@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import {
   checkFolder,
   type FolderState,
+  forgetFolder,
   getFolder,
+  type OneFolder,
   removePhotos,
   RequestFailed,
 } from "../api";
 import { Dialog } from "../parts/Dialog";
+import { FolderList } from "../parts/FolderList";
 import { Form } from "../parts/Form";
 import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
@@ -14,7 +17,8 @@ import { useRepeat } from "../parts/useRepeat";
 import { text } from "../text/en";
 
 function describeState(folder: FolderState): string {
-  if (folder.checking) return text.folderChecking;
+  if (folder.checking)
+    return folder.several ? text.foldersChecking : text.folderChecking;
   if (!folder.checked_at) return text.folderNeverChecked;
   const time = new Date(folder.checked_at).toLocaleString("en", {
     dateStyle: "medium",
@@ -29,6 +33,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
   const [folder, setFolder] = useState<FolderState>();
   const [failed, setFailed] = useState(false);
   const [removing, setRemoving] = useState<number[]>();
+  const [forgetting, setForgetting] = useState<OneFolder>();
   const showMessage = useMessage();
 
   const look = useCallback(async () => {
@@ -58,6 +63,9 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
     await look();
   }
 
+  // A photo that has moved to another folder looks gone until that one was checked, too.
+  const mayHaveMoved = !!folder?.several && folder.checking;
+
   return (
     <Page title={text.folder}>
       {failed && (
@@ -66,11 +74,15 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
         </p>
       )}
       {!folder && !failed && <p>{text.loading}</p>}
-      {folder && !folder.connected && <p>{text.folderNotConnected}</p>}
+      {folder && !folder.connected && (
+        <p>
+          {folder.several ? text.foldersNotConnected : text.folderNotConnected}
+        </p>
+      )}
       {folder?.connected && (
         <>
           <p role="status">{describeState(folder)}</p>
-          {folder.problem && !folder.checking && (
+          {folder.problem && !folder.checking && !folder.several && (
             <p className="problem">{text.folderProblems[folder.problem]}</p>
           )}
           <p>
@@ -91,34 +103,47 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
           </button>
         </>
       )}
+      {folder?.several && (
+        <FolderList folders={folder.folders} onRemove={setForgetting} />
+      )}
       {folder && folder.gone_count > 0 && (
         <section>
           <h2>{text.gonePhotos(folder.gone_count)}</h2>
           <p>{text.goneExplanation}</p>
+          {mayHaveMoved && <p>{text.goneWait}</p>}
+          {folder.several && folder.problem && !folder.checking && (
+            <p className="problem">{text.goneMaybeMoved}</p>
+          )}
           {folder.gone.length < folder.gone_count && (
             <p>{text.onlyFirst(folder.gone.length)}</p>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setRemoving(folder.gone.map((photo) => photo.id));
-            }}
-          >
-            {text.removeAll}
-          </button>
+          {!mayHaveMoved && (
+            <button
+              type="button"
+              onClick={() => {
+                setRemoving(folder.gone.map((photo) => photo.id));
+              }}
+            >
+              {text.removeAll}
+            </button>
+          )}
           <ul className="files">
             {folder.gone.map((photo) => (
               <li key={photo.id}>
                 <span className="path">{photo.path ?? text.goneReplaced}</span>
-                <button
-                  type="button"
-                  aria-label={text.removePhoto(photo.path ?? text.goneReplaced)}
-                  onClick={() => {
-                    setRemoving([photo.id]);
-                  }}
-                >
-                  {text.remove}
-                </button>
+                {!mayHaveMoved && (
+                  <button
+                    type="button"
+                    aria-label={text.removePhoto(
+                      photo.path ?? text.goneReplaced,
+                    )}
+                    onClick={() => {
+                      setRemoving([photo.id]);
+                    }}
+                  >
+                    {text.remove}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -152,7 +177,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
         >
           <Form
             button={text.remove}
-            reasons={{}}
+            reasons={{ 409: text.goneWait }}
             onSend={async () => {
               const removed = await removePhotos(removing);
               showMessage(text.removed(removed));
@@ -171,6 +196,37 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
             }
           >
             <p>{text.removeExplanation(removing.length)}</p>
+          </Form>
+        </Dialog>
+      )}
+      {forgetting && (
+        <Dialog
+          title={text.removeFolderTitle(forgetting.name)}
+          onClose={() => {
+            setForgetting(undefined);
+          }}
+        >
+          <Form
+            button={text.remove}
+            reasons={{ 409: text.folderIsBack }}
+            onSend={async () => {
+              if (forgetting.id !== null)
+                showMessage(text.removed(await forgetFolder(forgetting.id)));
+              setForgetting(undefined);
+              await look();
+            }}
+            extraButton={
+              <button
+                type="button"
+                onClick={() => {
+                  setForgetting(undefined);
+                }}
+              >
+                {text.cancel}
+              </button>
+            }
+          >
+            <p>{text.removeFolderExplanation(forgetting.only_here ?? 0)}</p>
           </Form>
         </Dialog>
       )}

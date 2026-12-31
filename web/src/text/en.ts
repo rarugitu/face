@@ -528,7 +528,10 @@ export const text = {
   folder: "Photo folder",
   folderNotConnected:
     "No photo folder is connected. Set FACE_PHOTO_FOLDER in the file deploy/.env to the full path of a folder, then start the app again.",
+  foldersNotConnected:
+    "No photo folder is connected. The file docs/PI.md explains how to connect the folders of your NAS.",
   folderChecking: "Looking through the folder…",
+  foldersChecking: "Looking through the folders…",
   folderNeverChecked: "The folder has not been checked yet.",
   folderChecked: (time: string) => `Last checked: ${time}`,
   folderProblems: {
@@ -537,6 +540,41 @@ export const text = {
     empty:
       "The folder looks empty, although it held photos before. Check that its disk or NAS is connected. Nothing in your library was changed.",
   },
+  // For one of several folders, next to its name
+  oneFolderProblems: {
+    unavailable:
+      "Not available. Check that the NAS is on, and that Face may still read this folder. Its photos stay in your library.",
+    empty:
+      "This folder looks empty now, although it held photos before. Check it on the NAS. Its photos stay in your library.",
+    alwaysEmpty:
+      "No photos here yet. If there should be some, check that the folder is connected.",
+  },
+  problemFolders: (names: string[]) =>
+    names.length === 1
+      ? `Some photos have to wait, because this folder is not available: ${names.join("")}. The others are scanned meanwhile.`
+      : `Some photos have to wait, because these folders are not available: ${names.join(", ")}. The others are scanned meanwhile.`,
+  oneFolderChecking: "Looking through it…",
+  oneFolderFiles: (files: number, waiting: number) =>
+    waiting
+      ? `Photos: ${String(files)}. Waiting to be scanned: ${String(waiting)}.`
+      : `Photos: ${String(files)}.`,
+  allFolders: "Your photo folders",
+  oldFolders: "No longer connected",
+  oldFoldersExplanation:
+    "You have disconnected these folders. Their photos stay in your library until you remove them here. If you connect a folder again under the same name, Face goes on with it.",
+  onlyHere: (photos: number) =>
+    photos === 0
+      ? "All of its photos are also somewhere else in your library."
+      : `Photos that are only in this folder: ${String(photos)}.`,
+  removeFolder: (name: string) => `Remove ${name}`,
+  removeFolderTitle: (name: string) => `Remove “${name}” from your library?`,
+  removeFolderExplanation: (photos: number) =>
+    photos === 0
+      ? "No photo leaves your library, because all of them are also somewhere else. No files are deleted."
+      : photos === 1
+        ? "This removes 1 photo from your library, with its faces and the names you gave them. This cannot be undone. No file is deleted."
+        : `This removes ${String(photos)} photos from your library, with their faces and the names you gave them. This cannot be undone. No files are deleted. It can take a few minutes.`,
+  folderIsBack: "This folder is connected again, so nothing was removed.",
   folderFiles: (files: number, waiting: number) =>
     waiting
       ? `Photos in the folder: ${String(files)}. Waiting to be scanned: ${String(waiting)}.`
@@ -545,6 +583,10 @@ export const text = {
   gonePhotos: (count: number) => `Missing photos (${String(count)})`,
   goneExplanation:
     "These photos are no longer in the folder. They stay in your library until you remove them. If you put a photo back, it is recognised again.",
+  goneWait:
+    "Face is still looking through the folders. A photo can have moved to one that comes later, so you can remove photos after that.",
+  goneMaybeMoved:
+    "Not all folders are available now. If you moved photos to one of those, wait until it is back. Otherwise you lose their names.",
   goneReplaced: "A photo that was replaced by a different one",
   remove: "Remove",
   removePhoto: (path: string) => `Remove ${path}`,

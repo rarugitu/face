@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { FolderState } from "../api";
+import type { FolderState, OneFolder } from "../api";
 import { Messages } from "../parts/Messages";
 import { text } from "../text/en";
 import { FolderPage } from "./FolderPage";
 
 const quiet: FolderState = {
   connected: true,
+  several: false,
+  folders: [],
   checking: false,
   checked_at: "2026-01-01T10:00:00Z",
   problem: null,
@@ -27,6 +29,8 @@ function open(...states: FolderState[]) {
       const { ids } = JSON.parse(options?.body as string) as { ids: number[] };
       return Promise.resolve(Response.json({ removed: ids.length }));
     }
+    if (address === "/api/folder/forget")
+      return Promise.resolve(Response.json({ removed: 38 }));
     if (options?.method === "POST")
       return Promise.resolve(new Response(null, { status: 202 }));
     const state = states.length > 1 ? states.shift() : states[0];
@@ -42,6 +46,80 @@ function open(...states: FolderState[]) {
   );
   return server;
 }
+
+const one: OneFolder = {
+  id: 1,
+  name: "Family",
+  connected: true,
+  checking: false,
+  checked_at: "2026-01-01T10:00:00Z",
+  problem: null,
+  files: 312,
+  waiting: 0,
+  only_here: null,
+};
+const off: OneFolder = { ...one, id: 2, name: "Zdjęcia Anny", files: 40 };
+const several: FolderState = { ...quiet, several: true, folders: [one, off] };
+
+test("says of each folder how many photos it has and what is wrong", async () => {
+  const never: OneFolder = { ...one, id: 3, name: "Tom", files: 0 };
+  open({
+    ...several,
+    problem: "unavailable",
+    folders: [
+      one,
+      { ...off, problem: "unavailable", waiting: 5 },
+      { ...never, problem: "empty" },
+    ],
+  });
+  const [family, anna, tom] = await screen.findAllByRole("listitem");
+  expect(family).toHaveTextContent(/^FamilyPhotos: 312\.$/);
+  expect(anna).toHaveTextContent(
+    "Zdjęcia AnnyPhotos: 40. Waiting to be scanned: 5.",
+  );
+  expect(anna).toHaveTextContent(text.oneFolderProblems.unavailable);
+  expect(tom).toHaveTextContent(text.oneFolderProblems.alwaysEmpty);
+  expect(
+    screen.queryByText(text.folderProblems.unavailable),
+  ).not.toBeInTheDocument();
+});
+
+test("without any folder of the NAS, says where to read on", async () => {
+  open({ ...several, connected: false, folders: [] });
+  await screen.findByText(text.foldersNotConnected);
+});
+
+test("removes a folder that was disconnected only after asking", async () => {
+  const old = { ...off, connected: false, only_here: 38 };
+  const server = open({ ...several, folders: [one, old] }, several);
+  const button = { name: text.removeFolder("Zdjęcia Anny") };
+  fireEvent.click(await screen.findByRole("button", button));
+  const dialog = within(screen.getByRole("dialog"));
+  dialog.getByText(text.removeFolderExplanation(38));
+  expect(server).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog.getByRole("button", { name: text.remove }));
+  await screen.findByText(text.removed(38));
+  expect(server).toHaveBeenCalledWith(
+    "/api/folder/forget",
+    expect.objectContaining({ body: JSON.stringify({ id: 2 }) }),
+  );
+  expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
+});
+
+test("a missing photo may have moved to a folder that is not checked yet", async () => {
+  const gone = [{ id: 7, path: "Family/one.jpg", missing_since: null }];
+  open({ ...several, checking: true, gone, gone_count: 1 });
+  await screen.findByText(text.goneWait);
+  expect(
+    screen.queryByRole("button", { name: text.removeAll }),
+  ).not.toBeInTheDocument();
+});
+
+test("a missing photo may have moved to a folder that is off", async () => {
+  const gone = [{ id: 7, path: "Family/one.jpg", missing_since: null }];
+  open({ ...several, problem: "unavailable", gone, gone_count: 1 });
+  await screen.findByText(text.goneMaybeMoved);
+});
 
 test("explains how to connect a folder", async () => {
   open({ ...quiet, connected: false });

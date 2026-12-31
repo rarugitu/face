@@ -22,6 +22,7 @@ const quiet: ScanProgress = {
   skipped: 0,
   checking: false,
   problem: null,
+  problem_folders: [],
   photos: 0,
   faces: 0,
 };

@@ -221,6 +221,19 @@ dialog h2 {
   border-bottom: 1px solid var(--raised);
 }
 
+.folders {
+  padding: 0;
+  list-style: none;
+}
+
+.folders li {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.6rem;
+  border-bottom: 1px solid var(--raised);
+  overflow-wrap: anywhere;
+}
+
 .files .path {
   flex: 1 1 15rem;
   overflow-wrap: anywhere;
