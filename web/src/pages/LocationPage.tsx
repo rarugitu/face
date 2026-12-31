@@ -136,6 +136,12 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
     if (isSameCircle(circle, id)) showPhotos();
     else void navigate("/location", { state: { view, circle: id } });
   }
+  /** The link itself leads there. */
+  function choosePlace(query: string) {
+    wasChosen.current = true;
+    // The same photos again bring no new answer to wait for.
+    if (query === place && !after) showPhotos();
+  }
   function openPage(after: string, before: string[] | undefined) {
     wasChosen.current = true;
     const state = { view, circle, after, before };
@@ -209,7 +215,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
                   <Link
                     to="/location?place=none"
                     onClick={() => {
-                      wasChosen.current = true;
+                      choosePlace("place=none");
                     }}
                   >
                     {text.showNotOnMap}
@@ -227,9 +233,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
               <PlacesList
                 places={known}
                 chosen={place}
-                onChoose={() => {
-                  wasChosen.current = true;
-                }}
+                onChoose={choosePlace}
               />
             </div>
             {hasPhotos && (

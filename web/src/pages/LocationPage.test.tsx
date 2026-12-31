@@ -224,6 +224,14 @@ test("countries and towns are an equal way to the same photos", async () => {
   // Its photos are in the middle of the map.
   expect(placeOf(await onMap(120, "Kraków"))).toBe("400px 250px");
 
+  // The same place again leads to its photos too, without asking for them.
+  const poland = link(text.withPhotos("Poland", 120));
+  poland.focus();
+  fireEvent.click(poland);
+  expect(
+    screen.getByRole("heading", { level: 2 }).closest("[role=status]"),
+  ).toHaveFocus();
+
   fireEvent.click(link(text.withPhotos("Lisbon", 4)));
   expect(
     await screen.findByRole("heading", { name: text.photosNear(2, "Lisbon") }),

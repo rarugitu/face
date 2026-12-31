@@ -9,7 +9,7 @@ export function PlacesList(props: {
   places: MapPlaces;
   /** What follows the question mark in the address, such as country=PL. */
   chosen: string;
-  onChoose: () => void;
+  onChoose: (query: string) => void;
 }) {
   const { countries, without_town, without_location } = props.places;
   // On small screens, it makes room for the photos.
@@ -20,7 +20,9 @@ export function PlacesList(props: {
     <Link
       to={`/location?${query}`}
       aria-current={props.chosen === query}
-      onClick={props.onChoose}
+      onClick={() => {
+        props.onChoose(query);
+      }}
     >
       {label}
     </Link>
