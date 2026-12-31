@@ -199,7 +199,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Build: the database change, movies in the folder check, finding faces, joining them into moments, saving still pictures, and progress.
   - Done when: tests cover new, changed, moved and missing movies, a scanner that stops halfway, and photos that go first. The movie half of a Live Photo is still skipped.
 
-- [ ] **T53 Recognising people in movies**: `M6` `P4` `P5`
+- [x] **T53 Recognising people in movies**: `M6` `P4` `P5`
   - Needs: T52
   - Build: the three changes under "Matching" in the plan.
   - Done when: tests prove that one person can be in many moments, that there is one question at a time for each person and movie, and that no rescan changes an answer.
