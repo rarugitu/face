@@ -1,8 +1,8 @@
 """Finds faces with YuNet and describes them with SFace. Both run in OpenCV, without a network.
 
-Only the scanner and `example_worker.py` use this, through `face.recognition`. The matching limits
-belong to exactly these steps, so changing a scale, a limit or the way a face is lined up means
-measuring again and giving MODEL another name.
+Only the scanner, `example_worker.py` and `helper_worker.py` use this, through `face.recognition`.
+The matching limits belong to exactly these steps, so changing a scale, a limit or the way a face is
+lined up means measuring again and giving MODEL another name.
 """
 
 from dataclasses import dataclass
@@ -56,12 +56,14 @@ class OpenCvRecognizer:
 
     model = MODEL
 
-    def __init__(self, models: Path) -> None:
+    def __init__(self, models: Path, threads: int | None = None) -> None:
         for name in (YUNET_FILE, SFACE_FILE):
             if not (models / name).is_file():
                 raise FileNotFoundError(f"The face model {name} is missing in {models}")
         # OpenCV warns about settings that do not matter here.
         cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+        if threads:
+            cv2.setNumThreads(threads)
         self._yunet = cv2.FaceDetectorYN.create(
             str(models / YUNET_FILE), "", (320, 320), score_threshold=MIN_CONFIDENCE
         )

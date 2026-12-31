@@ -56,11 +56,15 @@ MAX_JSON = 200 * BLOCK
 BACKUP_LOCK = 7_302  # any fixed number that differs from folder.CHECK_LOCK
 
 # Everyone logs in again after a restore. Otherwise it would bring back logins that were ended.
+# Leases end after a few minutes.
 # Unfinished deletions are about the disk of one computer. Visitors stay out until the owner lets
 # them in again, because the library may be somewhere else now, where more people can reach it.
 LEFT_OUT = {
     "alembic_version",
     "sessions",
+    "helper_attempts",
+    "helper_logins",
+    "leases",
     "failed_logins",
     "unfinished_deletions",
     "visitor_access",

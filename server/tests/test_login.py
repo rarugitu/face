@@ -87,6 +87,8 @@ def test_every_route_needs_a_login_except_the_listed_ones(engine: Engine, tmp_pa
         "/api/login",
         "/api/login/iam",
         "/api/login/iam/back",
+        "/api/helper/login",
+        "/api/helper/login/token",
     } == OPEN_ROUTES
     assert {route.path for route in routes} > OPEN_ROUTES
 

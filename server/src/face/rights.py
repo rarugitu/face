@@ -16,6 +16,9 @@ class Who(StrEnum):
     # whose a thing is, so the route itself has to check that.
     OWN = "own"
     OWNER = "owner"
+    # A command that the owner allowed to help with scanning, and nobody else. It has a token of
+    # its own, which is good for no other route. A login of the website is not good for these.
+    HELPER = "helper"
 
 
 RIGHTS = {
@@ -26,6 +29,18 @@ RIGHTS = {
     "POST /api/login": Who.ANYONE,
     "GET /api/login/iam": Who.ANYONE,
     "GET /api/login/iam/back": Who.ANYONE,
+    # A command asks to help with scanning. It gets nothing until the owner allows it.
+    "POST /api/helper/login": Who.ANYONE,
+    "POST /api/helper/login/token": Who.ANYONE,
+    # What it may do then
+    "POST /api/helper/photos": Who.HELPER,
+    "PUT /api/helper/photos/{key}": Who.HELPER,
+    "POST /api/helper/alive": Who.HELPER,
+    "POST /api/helper/stop": Who.HELPER,
+    # Allowing it, and ending that
+    "GET /api/helpers": Who.OWNER,
+    "POST /api/helpers": Who.OWNER,
+    "DELETE /api/helpers/{helper_id}": Who.OWNER,
     # Logins and accounts
     "POST /api/logout": Who.FAMILY,
     "POST /api/password": Who.OWNER,
@@ -88,6 +103,8 @@ VISITOR_POSTS = {
     for route, who in RIGHTS.items()
     if who is Who.VISITOR and route.startswith("POST ")
 }
+# What only a helper may use, except for its login. No other address starts like this.
+FOR_HELPERS = "/api/helper/"
 OPEN_ROUTES = {route.split(" ")[1] for route, who in RIGHTS.items() if who is Who.ANYONE}
 
 

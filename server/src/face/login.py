@@ -11,7 +11,7 @@ import threading
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import count
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
@@ -27,7 +27,15 @@ from sqlalchemy.orm import Session
 from face.iam import Iam, LoginError, Person, Problem, Visit
 from face.rights import Who, who_may
 from face.settings import Settings
-from face.tables import FailedLogin, LoginSession, Role, User, VisitorAccess
+from face.tables import (
+    FailedLogin,
+    HelperAttempt,
+    HelperLogin,
+    LoginSession,
+    Role,
+    User,
+    VisitorAccess,
+)
 
 COOKIE = "face_session"
 SESSION_LENGTH = timedelta(days=30)
@@ -36,6 +44,10 @@ IAM_SESSION_LENGTH = timedelta(days=7)
 VISIT_COOKIE = "face_iam"  # for the way to iam and back
 BACK = "/api/login/iam/back"
 VISIT_LENGTH = 10 * 60  # seconds. iam does not wait longer either.
+# Where someone can go after logging in through iam, besides the first page. Never an address that
+# comes from outside.
+Page = Literal["help-scan"]
+PAGES: dict[str, str] = {"help-scan": "/help-scan"}
 
 FREE_ATTEMPTS = 5  # typing mistakes happen
 FIRST_WAIT = 5  # seconds, doubled after each further failure
@@ -94,6 +106,7 @@ class Login:
     user_id: int
     account: Account
     token_hash: bytes
+    through_iam: bool  # and not with the password
 
     @property
     def is_owner(self) -> bool:
@@ -132,14 +145,32 @@ def find_login(engine: Engine, request: Request) -> Login | None:
         return None
     token_hash = hash_token(token)
     with Session(engine) as session:
-        user = session.scalar(
-            select(User)
+        found = session.execute(
+            select(User, LoginSession.iam_token)
             .join(LoginSession)
             .where(LoginSession.token_hash == token_hash, LoginSession.expires_at > func.now())
-        )
-        if user is None:
+        ).one_or_none()
+        if found is None:
             return None
-        return Login(user.id, Account.of(user), token_hash)
+        user, iam_token = found
+        return Login(user.id, Account.of(user), token_hash, through_iam=iam_token is not None)
+
+
+def helper_token(request: Request) -> str:
+    kind, _, token = request.headers.get("authorization", "").partition(" ")
+    return token if kind == "Bearer" else ""
+
+
+def is_helper(engine: Engine, request: Request) -> bool:
+    """Whether this comes from a command that the owner allowed to help with scanning."""
+    token = helper_token(request)
+    if not token:
+        return False
+    known = select(HelperLogin.id).where(
+        HelperLogin.token_hash == hash_token(token), HelperLogin.expires_at > func.now()
+    )
+    with Session(engine) as session:
+        return session.scalar(known) is not None
 
 
 def visitors_may_look(engine: Engine) -> bool:
@@ -159,6 +190,10 @@ def make_guard(engine: Engine):
     def guard(request: Request) -> None:
         who = who_may(request.method, getattr(request.scope.get("route"), "path", None))
         if who is Who.ANYONE:
+            return
+        if who is Who.HELPER:
+            if not is_helper(engine, request):
+                raise HTTPException(401, "not logged in")
             return
         login = find_login(engine, request)
         if login is None:
@@ -359,13 +394,13 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
             return Account.of(user)
 
     @router.get("/login/iam")
-    def go_to_iam(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def go_to_iam(request: Request, to: Page | None = None) -> Response:  # pyright: ignore[reportUnusedFunction]
         if iam is None:
             raise HTTPException(404, "not set up")
         address = own_address(request)
         if urlsplit(address).netloc != request.url.netloc:
             # The cookies have to belong to the address that iam leads back to.
-            return RedirectResponse(f"{address}/api/login/iam", 303)
+            return RedirectResponse(f"{address}/api/login/iam{f'?to={to}' if to else ''}", 303)
         visit = Visit.new()
         try:
             way = iam.way_there(visit, f"{address}{BACK}")
@@ -374,7 +409,7 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
         response = RedirectResponse(way, 303)
         response.set_cookie(
             VISIT_COOKIE,
-            str(visit),
+            f"{visit}~{to or ''}",
             max_age=VISIT_LENGTH,
             path=BACK,
             httponly=True,
@@ -388,9 +423,10 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
         """iam sends the browser here. Whatever happens, the code leaves the address at once."""
         if iam is None:
             raise HTTPException(404, "not set up")
-        response = RedirectResponse("/", 303)
+        cookie, _, to = request.cookies.get(VISIT_COOKIE, "").partition("~")
+        response = RedirectResponse(PAGES.get(to, "/"), 303)
         try:
-            visit = Visit.read(request.cookies.get(VISIT_COOKIE))
+            visit = Visit.read(cookie)
             back = f"{own_address(request)}{BACK}"
             person = iam.arrive(visit, dict(request.query_params), back)
             with Session(engine) as session, session.begin():
@@ -425,7 +461,8 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
     def change_password(change: PasswordChange, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
         """Only the first account has one.
 
-        Also logs the owner out everywhere else, in case someone else knew the password.
+        Also logs the owner out everywhere else, in case someone else knew the password. That
+        includes the commands that help with scanning.
         """
         with Session(engine) as session:
             old_hash = session.scalar(select(User.password_hash).where(User.id == login.user_id))
@@ -449,6 +486,8 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
                     LoginSession.token_hash != login.token_hash,
                 )
             )
+            for helpers in (HelperLogin, HelperAttempt):
+                session.execute(delete(helpers).where(helpers.user_id == login.user_id))
             forget_failures(session, login.account.name)
 
     return router

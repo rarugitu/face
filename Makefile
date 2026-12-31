@@ -3,7 +3,7 @@ COMPOSE = docker compose --file deploy/compose.yaml
 # unless they were downloaded by name. So "up" does that once, and then works without internet.
 BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dockerfile | sort -u)
 
-.PHONY: help up update stop logs backup restore check check-server check-web check-prototype \
+.PHONY: help up update stop logs backup restore help-scan check check-server check-web check-prototype \
 	check-app check-backup check-updates face-models install-web format
 
 help: ## Show this list
@@ -25,7 +25,13 @@ stop: ## Stop the app and keep its data
 logs: ## Follow what the app reports
 	$(COMPOSE) logs --follow
 
-# TO, FILE and REPLACE reach the script through the environment, so paths may contain spaces.
+# FACE, WORKERS, TO, FILE and REPLACE reach the scripts through the environment, so paths may contain
+# spaces.
+help-scan: ## Let this Mac help with a long scan: make help-scan FACE=https://face.example.com
+	@for image in $(BASE_IMAGES); do \
+		docker image inspect $$image >/dev/null 2>&1 || docker pull $$image || exit; done
+	@./deploy/help-scan.sh
+
 backup: deploy/.env ## Back up the library to ~/face-backups, or to another folder with TO=...
 	@./deploy/backup.sh backup "$$TO"
 

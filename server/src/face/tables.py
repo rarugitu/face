@@ -127,6 +127,34 @@ class LoginSession(Table):
     iam_token: Mapped[str | None]  # what iam said, for logging out there too
 
 
+class HelperAttempt(Table):
+    """A command that wants to help with scanning (S6), and waits until the owner allows it."""
+
+    __tablename__ = "helper_attempts"
+
+    secret_hash: Mapped[bytes] = mapped_column(primary_key=True)  # only the command knows it
+    code_hash: Mapped[bytes] = mapped_column(unique=True)  # the owner types it
+    expires_at: Mapped[datetime]
+    asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # The owner, once they have allowed it.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="CASCADE"))
+
+
+class HelperLogin(Table):
+    """A command that helps with scanning. Its token is good for nothing else.
+
+    Not in `sessions`, so that nobody can mix up the two kinds of login.
+    """
+
+    __tablename__ = "helper_logins"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    token_hash: Mapped[bytes] = mapped_column(unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(User.id, ondelete="CASCADE"))
+    started_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+
+
 class VisitorAccess(Table):
     """Whether people may look at the library without a login. Without a row, they may not."""
 
@@ -379,3 +407,24 @@ class ScanJob(Table):
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
     reason: Mapped[str | None]  # why the file was skipped
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Lease(Table):
+    """A waiting file that a helper works on. Everyone else leaves it alone until the lease ends."""
+
+    __tablename__ = "leases"
+
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey(ScanJob.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    # Whoever ends the login ends its leases in the same step.
+    helper_id: Mapped[int] = mapped_column(
+        ForeignKey(HelperLogin.id, ondelete="CASCADE"), index=True
+    )
+    key: Mapped[str] = mapped_column(unique=True)  # random, and new each time
+    ends_at: Mapped[datetime]
+    # The file as it was when the work started.
+    size: Mapped[int]
+    modified_ns: Mapped[int]
+    # Of what the server sent. Empty until the helper has all of it.
+    content_hash: Mapped[bytes | None]

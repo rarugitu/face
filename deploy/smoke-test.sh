@@ -181,6 +181,9 @@ if echo "$published" | grep -q '0\.0\.0\.0:'; then
   fail "the app can be reached from other computers"
 fi
 
+# One journey runs the command of "make help-scan". Its container finds the server on this network.
+export FACE_IMAGE="${FACE_IMAGE:-face:local}"
+export HELP_SCAN_NETWORK="${COMPOSE_PROJECT_NAME}_outside" HELP_SCAN_REACH=server:8080
 (cd ../web && FACE_ADDRESS="$address" pnpm test:journeys "$@") || fail "a journey does not work"
 
 tried=$(attempts)

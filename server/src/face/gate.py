@@ -14,8 +14,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from face.login import find_login, visitors_may_look
-from face.rights import OPEN_ROUTES, VISITOR_POSTS
+from face.login import find_login, is_helper, visitors_may_look
+from face.rights import FOR_HELPERS, OPEN_ROUTES, VISITOR_POSTS
 from face.settings import Settings
 
 THIS_COMPUTER = ["127.0.0.1", "localhost"]
@@ -23,6 +23,7 @@ THIS_COMPUTER = ["127.0.0.1", "localhost"]
 MAX_JSON = 1024 * 1024  # bytes. The largest action, with 10,000 faces, needs a fifth of it.
 # They take a photo as it is, part by part, and have their own limit.
 TAKE_PHOTOS = {"/api/uploads", "/api/search/example"}
+TAKE_RESULTS = "/api/helper/photos/"  # as they are, too, with one more limit
 
 SAFE_HEADERS = {
     # Only the app itself. The pages show the preview of a photo from outside as a data: address.
@@ -67,7 +68,7 @@ class Gate:
             answer = JSONResponse({"detail": refused.detail}, refused.status_code)
             await answer(scope, receive, send)
             return
-        if scope["path"] not in TAKE_PHOTOS:
+        if scope["path"] not in TAKE_PHOTOS and not scope["path"].startswith(TAKE_RESULTS):
             receive = limited(receive)
         await self.app(scope, receive, send)
 
@@ -78,7 +79,10 @@ class Gate:
             raise HTTPException(403, "request from another site")
         # The guard asks again. It decides, and this only keeps strangers from sending much.
         path = request.url.path
-        if path in OPEN_ROUTES or await run_in_threadpool(find_login, self.engine, request):
+        if path in OPEN_ROUTES:
+            return
+        knows = is_helper if path.startswith(FOR_HELPERS) else find_login
+        if await run_in_threadpool(knows, self.engine, request):
             return
         if path in VISITOR_POSTS and await run_in_threadpool(visitors_may_look, self.engine):
             return

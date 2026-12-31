@@ -60,6 +60,7 @@ deploy/
   known-problems.toml  the ones it leaves out, with reasons and end dates
   smoke-test.sh  starts a separate copy of the app and checks it
   watch-network.py  names what the containers of that copy try to reach outside
+  help-scan.sh   lets this computer help another one with a scan, for "make help-scan"
   backup.sh      backs up and restores, for "make backup" and "make restore"
   backup-test.sh backs up one copy of the app and restores it into another
   k3s/           version 2
@@ -77,6 +78,8 @@ The details are in `server/src/face/tables.py`.
 |---|---|---|
 | `users` | Name, role, and a password hash or the number of the person in iam | Roles are `owner` and `family`. There is exactly one owner, and only that account has a password. |
 | `sessions` | Hash of the login cookie, user, when it ends, and what iam said | One row per logged-in browser. Changing a password removes the user's other rows. |
+| `helper_attempts` | Hashes of the secret and the code of a command that wants to help, when it ends, and who allowed it | Gone once the command has its token. See "Help from another computer". |
+| `helper_logins` | Hash of the token of such a command, user, when it started and ends | Never good for the website. |
 | `visitor_access` | Whether people may look without a login | One row at most. Without it, they may not. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. |
@@ -92,6 +95,7 @@ The details are in `server/src/face/tables.py`.
 | `answers` | Face, person, yes / no / not sure, user, time | Only added to, never edited. The user is empty once that account is removed. The newest answer for a face and person counts, unless it was undone. This is the record that must survive everything. |
 | `undone_answers` | An answer that no longer counts, user, time | Only added to. Disappears together with its answer. |
 | `scan_jobs` | Photo file, state, attempts, why it was skipped | The waiting list. |
+| `leases` | A waiting file that a helper works on: a random key, when it ends, and the file as it was | Ends after 3 minutes, unless the helper says that it is still there. |
 | `places` | Town, country code, coordinates, number of people, and the city if it is a district | Loaded from GeoNames. The details are under "Place names". |
 
 **Rules**
@@ -110,7 +114,7 @@ The details are in `server/src/face/tables.py`.
 3. **Read.** Decode the image, turn it upright, and read the date and coordinates. Never guess a missing date. `photos.py` does this, and gives a `SkipReason` when it cannot. The web interface turns that reason into a sentence.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels. Boxes are cut off at the edge of the photo.
-6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` does.
+6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` and `helper_worker.py` do.
 7. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
@@ -161,6 +165,57 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - Each photo keeps its name and content, in a folder named after its content.
 - A file cannot move from one disk to another in one step. So `incoming/`, and the work folders of a backup, exist on both disks. `Storage.file` says what belongs where.
 - Without the NAS, its place is an empty folder. Nobody but root may write to that one, so that no upload ends up under it. Uploads are refused then, deletions are finished later, and a backup is refused instead of leaving them out.
+
+## Help from another computer
+
+The owner's Mac can help with a long scan (`S6`). `make help-scan` starts the program `face-scan-helper` there, in the same image as the app. It fetches waiting photos from the server, finds the faces and sends them back. The scanner of the server keeps working at the same time.
+
+| File | What it does |
+|---|---|
+| `helper_routes.py` | The addresses, and allowing a command |
+| `helpers.py` | Lends photos, checks results and stores them |
+| `scan_helper.py` | The command: how much to do at once, and stopping |
+| `helper_connection.py` | How the command talks to the server and logs in |
+| `helper_worker.py` | The processes of the command that open photos |
+| `version.py` | Whether both sides are the same |
+
+**Allowing it.** The command never sees a password and never talks to iam. iam needs no change for it.
+
+1. The command asks `POST /api/helper/login`. It gets a secret, which it keeps in memory, and a short code, which it shows.
+2. The owner opens `/help-scan` on the website and logs in through iam. `?to=help-scan` brings them back there. The server knows this one page by its name, so a link cannot lead anywhere else.
+3. The owner types the code. The page says what they allow. A link never fills in the code, so nobody can get the owner to allow a command with one click.
+4. The command asks every 3 seconds with its secret, and gets its token once.
+
+- **Only the owner, and only through iam.** `sessions` holds what iam said, so a login with the password is told apart, and the page then offers to log in through iam.
+- An attempt ends after 10 minutes. At most 50 wait at the same time, and a new one takes the place of the oldest. The database holds only hashes of the secret, the code and the token.
+- Wrong codes count like wrong passwords: after 5, each further try has to wait. There are 25 billion codes.
+- **The token** is good for 24 hours, and only for the routes with `HELPER` in `rights.py`. The cookie of the website is not good for those. The command keeps it in memory only.
+- **It ends** when the command stops, when the owner ends it on `/help-scan`, and when the owner changes the password. A role that was taken away in iam works like for the website: that login can still allow a command until it ends, which takes at most 7 days. When the token ends during a scan, the command shows a new code and then goes on.
+
+**Lending photos**
+
+- An advisory lock cannot last from one request to the next. So a helper gets a lease in `leases` that ends after 3 minutes, and the command renews all of its leases every 5 seconds. The scanner and other helpers leave a photo with a lease alone, and helpers leave a photo alone that the scanner has locked.
+- **Closing the Mac** costs nothing: its leases end, and somebody else gets the photos. Stopping with Ctrl+C gives them back at once: each lease belongs to a login, and goes with it. The same happens when the owner ends the help. No attempt counts.
+- **A photo that fails** or kills the process that looks at it counts as an attempt, because the command itself survives that and says so. After 3 it is skipped, as in the scanner.
+- A photo that needs more memory than the Mac has is left to the scanner of the server, for an hour.
+- When the NAS is off, the server puts its photos off as the scanner does, and the command waits. Files and results have threads of their own, so a NAS that does not answer holds up only the helpers.
+
+**What the server does not believe**
+
+- **Which photo it is.** The server calculates the content hash while it sends a file, and keeps it in the lease. Nothing in the result says which photo it belongs to. If the server knows the photo already, the result is ignored (`A7`).
+- **Everything else is checked:** sizes, numbers, the number of faces, the length of each vector, and the model. The size, date and coordinates of the photo can only come from the helper, because the server never opens the photo.
+- **The preview** arrives as plain pixels, and the server makes the JPEG from them, with the same steps as the scanner. So it decodes nothing, and needs no process of its own for that. A harmful photo that took over the helper cannot put a harmful file among the previews. The price is about 4 MB for each photo on the network.
+- `finish` in `scan.py` then stores the result, exactly as for the scanner.
+- **Both sides have to be the same version,** because only faces that the same steps found can be compared. `version.py` compares all Python files of the app and the libraries for photos. A test shows that the scanner and a helper store the same, down to each byte of the previews.
+
+**On the Mac**
+
+- Several processes look at photos. They give up the same rights as those in "Opening photos from users", but each opens many photos, because loading the face models takes longer than using them.
+- The number of processes depends on the processor and the free memory. Each says how much a photo needs before it decodes it, and waits until there is room. A few more threads fetch the next photos meanwhile.
+- The container gets nothing from the Mac except the address. It has no volume, cannot write to any disk, and Docker does not keep what it says. Its processes are the first to be stopped when memory runs out.
+- The certificate of the server is always checked. Plain HTTP works only for this computer.
+
+Measured in the sandbox on a MacBook with 10 processor cores and 8 GB, everything on the same computer, with generated photos of 12 megapixels and 5.6 MB: the scanner did 5 photos a second, and a helper 5.5 with one process, 13 with four and 14.5 with seven. The server needed 0.05 seconds of one core for each photo, and the database 0.02 more while 20,000 photos were waiting. On the Pi, both take longer. Each photo sends about 9 MB over the network, so Wi-Fi can be what limits the speed.
 
 ## Place names
 
@@ -452,7 +507,8 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 | `VISITOR` | Everyone with an account, and also without a login if the owner allows it |
 | `FAMILY` | Everyone with an account |
 | `OWN` | Everyone for what they did themselves, and the owner for everything. The route checks whose it is. |
-| `OWNER` | Only the owner: accounts, the connected folder with its missing photos, and deleting people |
+| `OWNER` | Only the owner: accounts, the connected folder with its missing photos, deleting people, and allowing a computer to help |
+| `HELPER` | Only a command that the owner allowed, with its own token. No login of the website. |
 
 - The guard in `login.py` looks up every request there. A route that is missing is only for the owner, and a test fails until it is added.
 - Everyone sees the same photos and people, and may name, correct, merge and hide people. Only the owner deletes them, because that cannot be undone and takes the answers of everyone along. Undo after moving faces works for whoever moved them, and for the owner.
@@ -567,7 +623,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 | `contents.json` | Size and SHA-256 of everything before it. It comes last, so half a file never has it. |
 
 - **Why not `pg_dump`.** It is in another container than the photos, so nothing could take both from the same moment without extra steps. A dump is also a program that Postgres runs, while this file holds only data. The tables come from our own migrations, in the version of the backup.
-- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, failed logins, whether visitors may look, and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
+- **New tables and columns** are included without any change here. `LEFT_OUT` names the exceptions: logins, also those of helpers, what they work on, failed logins, whether visitors may look, and unfinished deletions, which are about the disk of one computer. Restoring therefore ends all logins, because an old backup could bring back one that was ended, for example by a new password.
 - **Previews are included,** although they can be made again. That would need the originals, and the connected folder may be off or not copied yet. It would also mean a new scan. They take about 300 MB for 1,000 photos.
 - **The connected folder is not included,** and neither is `deploy/.env`.
 - **It is not encrypted,** because a lost password would mean a lost library. The README says what that means.
@@ -595,13 +651,13 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - Image files are served through the server after the same check, never from a public folder.
 - Logins use a session cookie that scripts cannot read. It lasts 30 days, or 7 through iam, and the database holds only a hash of it. The password is hashed with Argon2.
 - After 5 failed logins for a name, each further try has to wait: 5 seconds at first, then twice as long each time, up to 15 minutes.
-- **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login, except for the searches of visitors. It stops reading JSON after 1 MB, also when no length was announced. The two routes that take photos have their own limit. The guard in `login.py` still decides about every route.
+- **Before anything is read.** FastAPI reads the whole body of a request before it asks for the login. `gate.py` therefore comes first. It refuses requests that change something when the browser says they come from another website, or when there is no login, except for the searches of visitors. It stops reading JSON after 1 MB, also when no length was announced. The routes that take photos and results have their own limit. The guard in `login.py` still decides about every route.
 - **Names of the website.** Only requests for `127.0.0.1` and `localhost` are answered. Otherwise another website could give its own name the address of this computer (DNS rebinding), and the browser would take both for the same website. `FACE_ALLOWED_HOSTS` adds names, with commas between them. Version 2 needs it, and its health checks have to send an allowed name as `Host`.
 - **Headers.** Every answer has a content security policy that allows only the app itself, and pictures as `data:` addresses for the preview of a photo from outside. No other website can show the app in a frame, and no address is passed on to other websites. The browser never keeps JSON. A route that sets one of these headers itself keeps its own.
 - **Numbers from outside** use `Id` in `ids.py`, which refuses what the database cannot hold. `test_hostile_input.py` tries such numbers in all addresses.
 - Version 1 listens only on `127.0.0.1` on the Mac.
 - The database, update and scanner are on a network without internet access. The server is not, because Docker needs that to publish its port. So on version 1 nothing stops the server from reaching the internet, but `make check-app` fails if it tries. On k3s a network policy covers all of them.
-- The server never decodes a file from a user, see "Opening photos from users".
+- The server never decodes a file from a user, see "Opening photos from users". It does not decode anything from a helper either, see "Help from another computer".
 - **Containers get only what they need.** `compose.yaml` sets this for all of them, and `make check-app` tries it out in each:
   - Nothing runs as root, the database included. No container has any of root's special rights, or can get new ones.
   - All files are read-only, except the volumes and a small `/tmp` in memory. The app needs `/tmp` only for the scanner's sign of life. Postgres also has a folder for its socket.
@@ -629,6 +685,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
 - A few tests run the real models, in `test_recognition.py`, `test_example_photo.py` and once in `test_scan.py`, on images in `server/tests/fixtures/`. Those must be generated, or openly licensed with the source noted in that folder. Never use the owner's photos.
 - `test_example_photo.py` proves that a photo from outside is not kept. It runs the server on a real port, and compares all tables and files before and after each search, also when the search fails or the person leaves. It also notices files that are written and deleted again, and reads the log. It does the same for a face that is recognised.
 - `test_apart.py` takes all decoders away from the server and uses it as always. It also puts harmful code into the processes that open photos, and lets others crash, hang or lie.
+- `test_helper.py` runs the real command against a real server, with logins through the stand-in for iam. It also kills helpers, restarts the server, and sends wrong results. The journey `helpScan.spec.ts` starts `help-scan.sh` with its container.
 - All interface text comes from one translation file per language (`en` only for now). A check fails if text is written directly in a component.
 - `make check-app` starts an empty copy of the app and goes through the journeys in `web/journeys/` with real browsers. They also check every page for accessibility problems, in light and dark colours.
 - `make check-app` also proves that the app works without the internet, and does not even try to reach it. From the first start to the last journey, every attempt makes the check fail and is named:

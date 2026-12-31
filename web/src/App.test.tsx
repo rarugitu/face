@@ -273,3 +273,22 @@ test("shows the owner the way to the accounts and the folder", async () => {
   await screen.findByRole("link", { name: text.accounts });
   screen.getByRole("link", { name: text.folder });
 });
+
+test("logging in for the page that allows a helper leads back there", async () => {
+  const link = async (path: string) => {
+    window.history.replaceState(null, "", path);
+    serverAnswers({
+      "/api/session": session(false, null, {
+        iam: "iam.example.com",
+        visitors_may_look: true,
+      }),
+    });
+    const { unmount } = render(<App />);
+    const found = await screen.findByRole("link", { name: text.loginWithIam });
+    const address = found.getAttribute("href");
+    unmount();
+    return address;
+  };
+  expect(await link("/help-scan")).toBe("/api/login/iam?to=help-scan");
+  expect(await link("/login")).toBe("/api/login/iam");
+});

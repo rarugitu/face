@@ -2,6 +2,11 @@ const numberOf = (count: number) => count.toLocaleString("en");
 const photosOf = (count: number) =>
   count === 1 ? "1 photo" : `${numberOf(count)} photos`;
 const listOf = (names: string[]) => new Intl.ListFormat("en").format(names);
+const timeOf = (moment: string) =>
+  new Date(moment).toLocaleString("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 const eitherOf = (names: string[]) =>
   new Intl.ListFormat("en", { type: "disjunction" }).format(names);
 
@@ -127,6 +132,28 @@ export const text = {
     `Photos and faces of ${name} stay too. To delete those, use the pages Photos and People. Backups you made before still hold the account.`,
   ],
   accountRemoved: (name: string) => `The account of ${name} was removed.`,
+  helpScan: "Help with scanning",
+  helpScanExplanation:
+    "A faster computer of yours can help Face for a while, for example during the first scan. Start the command “make help-scan” there. It shows a code.",
+  helpScanWarning:
+    "The computer can then fetch all original photos that wait for scanning, and send back which faces are in them, for up to 24 hours. Only type a code that you see in your own command window right now. If someone else sent you one, do not type it.",
+  helpCode: "Code from the command",
+  helpAllow: "Allow this computer to help",
+  helpAllowed: "This computer may help now. The command goes on by itself.",
+  helpCodeWrong:
+    "No command waits with this code. Codes end after 10 minutes, and the command then shows a new one.",
+  helpNeedsIam:
+    "You are logged in with the password. To allow a computer, log in with your passkey.",
+  helpWithoutIam:
+    "This only works with a login service, and none is set up yet. The README of Face explains how.",
+  helpers: (count: number) => `Computers that may help now (${String(count)})`,
+  noHelpers: "No computer may help at the moment.",
+  helperTimes: (since: string, until: string) =>
+    `Allowed on ${timeOf(since)}, ends on ${timeOf(until)} at the latest`,
+  helperEnd: "End",
+  helperEndOf: (since: string) => `End the help allowed on ${timeOf(since)}`,
+  helperEnded: "This computer cannot fetch any more photos.",
+  toHelpScan: "Let another computer help with scanning",
   onlyForOwner: "Only the owner of this library can use this page.",
 
   faceHistory: "History",

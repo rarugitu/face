@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ListedAccount } from "../api";
 import { Messages } from "../parts/Messages";
@@ -53,9 +54,11 @@ async function open({ iam = "iam.example.com" }: { iam?: string | null } = {}) {
     }),
   );
   render(
-    <Messages>
-      <Accounts iam={iam} />
-    </Messages>,
+    <MemoryRouter>
+      <Messages>
+        <Accounts iam={iam} />
+      </Messages>
+    </MemoryRouter>,
   );
   await screen.findByText("Owner", { selector: ".path" });
 }
