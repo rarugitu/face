@@ -20,7 +20,17 @@ from face.photos import SkippedPhoto, SkipReason
 from face.search_routes import LARGEST_ID
 from face.settings import Settings
 from face.storage import Storage
-from face.tables import Face, FacePerson, Person, Photo, PhotoFile, Place, Source, SourceKind
+from face.tables import (
+    Face,
+    FacePerson,
+    Person,
+    Photo,
+    PhotoFile,
+    Place,
+    Source,
+    SourceKind,
+    UploadedFile,
+)
 
 PhotoId = Annotated[int, Path(ge=1, le=LARGEST_ID)]
 
@@ -44,7 +54,7 @@ class PlaceDetails(BaseModel):
 
 
 class FileDetails(BaseModel):
-    name: str
+    name: str  # of an upload, the one it came with
     folder: str | None  # inside the connected folder, empty at its top. None for uploads.
     missing: bool  # since the last check of the folder
 
@@ -98,8 +108,9 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
         return None
     photo = row.Photo
     files = session.execute(
-        select(PhotoFile.path, PhotoFile.missing_since, Source.kind)
+        select(PhotoFile.path, UploadedFile.name, PhotoFile.missing_since, Source.kind)
         .join(Source, Source.id == PhotoFile.source_id)
+        .outerjoin(UploadedFile)
         .where(PhotoFile.photo_id == photo_id)
         .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
     )
@@ -121,11 +132,11 @@ def photo_details(session: Session, photo_id: int) -> PhotoDetails | None:
         else None,
         files=[
             FileDetails(
-                name=PurePosixPath(path).name,
+                name=name or PurePosixPath(path).name,
                 folder=folder_of(path) if kind == SourceKind.FOLDER else None,
                 missing=missing_since is not None,
             )
-            for path, missing_since, kind in files
+            for path, name, missing_since, kind in files
         ],
         faces=[
             FaceDetails(
@@ -178,14 +189,21 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         content_hash = find_hash(photo_id)
         with Session(engine) as session:
             rows = session.execute(
-                select(PhotoFile.path, PhotoFile.size, PhotoFile.modified_ns, Source.kind)
+                select(
+                    *(PhotoFile.path, UploadedFile.name),
+                    *(PhotoFile.size, PhotoFile.modified_ns, Source.kind),
+                )
                 .join(Source, Source.id == PhotoFile.source_id)
+                .outerjoin(UploadedFile)
                 .where(PhotoFile.photo_id == photo_id)
                 .order_by(PhotoFile.missing_since.is_not(None), PhotoFile.id)
             ).all()
         files = [
-            StoredFile(roots[kind], can_be_off[kind], path, size, modified_ns)
-            for path, size, modified_ns, kind in rows
+            StoredFile(
+                *(roots[kind], can_be_off[kind], path),
+                *(name or PurePosixPath(path).name, size, modified_ns),
+            )
+            for path, name, size, modified_ns, kind in rows
         ]
         return originals.open_original(files, content_hash)
 
@@ -264,7 +282,8 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             shown = await run_in_threadpool(originals.quick_kind, found.file, shows_heic)
             if shown is None:
                 async with one_at_a_time:
-                    shown, converted = await ask(request, photo_worker.CONVERT, found.file)
+                    answer, converted = await ask(request, photo_worker.CONVERT, found.file)
+                shown = answer.kind
                 if shown is None:
                     raise SkippedPhoto(SkipReason.FAILED)
         except PersonLeft:  # someone who has moved on to another photo no longer needs this one

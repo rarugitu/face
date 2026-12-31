@@ -4,6 +4,7 @@ deploy/backup-test.sh tests the same with the whole app and the commands people 
 """
 
 import io
+import os
 import tarfile
 from collections.abc import Callable
 from pathlib import Path
@@ -368,19 +369,19 @@ def test_a_failed_restore_leaves_the_old_library(
     upload(owner, picture("blue"), "later.jpg")
     before = (contents(engine), files(storage))
 
-    def fail(*_: object) -> None:
+    def fail(*_: object, **__: object) -> None:
         raise OSError("no more space")
 
     if moment == "filling the database":
         monkeypatch.setattr(backup, "place_files", fail)
     elif moment == "placing files":
-        replace = Path.replace
+        utime = os.utime
 
-        def replace_one(self: Path, target: Path) -> Path:
-            monkeypatch.setattr(Path, "replace", fail)
-            return replace(self, target)
+        def place_one(*arguments: object, **options: object) -> None:
+            monkeypatch.setattr(backup.os, "utime", fail)
+            utime(*arguments, **options)  # pyright: ignore[reportArgumentType, reportCallIssue]
 
-        monkeypatch.setattr(Path, "replace", replace_one)
+        monkeypatch.setattr(backup.os, "utime", place_one)
     else:
         monkeypatch.setattr(backup.os, "sync", fail)
     with pytest.raises(OSError, match="no more space"):

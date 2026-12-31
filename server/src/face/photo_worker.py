@@ -54,8 +54,8 @@ def upright_kind(data: bytes) -> str | None:
 
 def work(task: str, data: bytes) -> tuple[dict[str, Any], bytes]:
     if task == CHECK:
-        photos.read(data)
-        return {}, b""
+        taken_at = photos.read(data).taken_at
+        return {"taken_at": taken_at.isoformat() if taken_at else None}, b""
     kind, converted = convert(data)
     return {"kind": kind}, converted
 

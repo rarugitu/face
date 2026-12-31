@@ -253,6 +253,23 @@ class PhotoFile(Table):
     missing_since: Mapped[datetime | None]
 
 
+class UploadedFile(Table):
+    """What an upload is, wherever its file is and whatever that is called."""
+
+    __tablename__ = "uploads"
+    __table_args__ = (
+        CheckConstraint("octet_length(content_hash) = 32", name="content_hash_is_sha256"),
+    )
+
+    photo_file_id: Mapped[int] = mapped_column(
+        ForeignKey(PhotoFile.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    content_hash: Mapped[bytes] = mapped_column(
+        unique=True
+    )  # known before the scan, unlike a photo
+    name: Mapped[str]  # the one it came with
+
+
 class Uploader(Table):
     """Who uploaded a file. Several people can upload the same photo, and it is stored once."""
 
@@ -267,10 +284,11 @@ class Uploader(Table):
 
 
 class UnfinishedDeletion(Table):
-    """The file of an upload that is no longer in the library, but may still be on the disk.
+    """A file below the uploads that has to go, because the library does not hold it.
 
     Written together with the deletion itself, so that a crash or a disk that refuses cannot make
-    anyone forget the file. If the photo is in the library again, this means nothing.
+    anyone forget the file. Also written before a new upload gets its place, and removed once the
+    library holds it. A path is never here and in `photo_files` at the same time.
     """
 
     __tablename__ = "unfinished_deletions"
@@ -278,8 +296,14 @@ class UnfinishedDeletion(Table):
         CheckConstraint("octet_length(content_hash) = 32", name="content_hash_is_sha256"),
     )
 
-    content_hash: Mapped[bytes] = mapped_column(primary_key=True)
+    # Relative to the uploads. A whole folder if it is only a hash, as versions before 0012 did it.
+    path: Mapped[str] = mapped_column(primary_key=True)
+    # What the file looked like, because somebody may have put another one there since.
+    content_hash: Mapped[bytes]
+    size: Mapped[int | None]
+    modified_ns: Mapped[int | None]
     asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    not_before: Mapped[datetime | None]  # an upload is getting this place right now
 
 
 class Face(Table):

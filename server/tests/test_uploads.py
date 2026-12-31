@@ -5,6 +5,7 @@ import os
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -114,7 +115,7 @@ def test_uploads_are_stored_unchanged_and_wait_for_the_scanner(
     assert listed["count"] == 1
     assert (listed["uploads"][0]["name"], listed["uploads"][0]["size"]) == (name, len(data))
     assert listed["uploads"][0]["state"] == "waiting"
-    path = f"{hashlib.sha256(data).hexdigest()}/{name}"
+    path = f"{datetime.now():%Y/%m}/{name.lower()}"
     assert stored_files(storage) == [f"uploads/{path}"]
     assert storage.upload(path).read_bytes() == data
 
@@ -277,18 +278,16 @@ def test_uploading_again_wins_over_an_unfinished_deletion(
     owner: TestClient, storage: Storage, engine: Engine, disk_refuses: pytest.MonkeyPatch
 ):
     file_id = upload(owner, picture(), "old.jpg").json()["id"]
+    old = f"{datetime.now():%Y/%m}/old.jpg"
     assert owner.delete(f"/api/uploads/{file_id}").status_code == 202
-    with pytest.raises(PermissionError):
-        upload(owner, picture(), "new.jpg")
-    assert owner.get("/api/uploads").json()["count"] == 0, "not without its file"
+    assert upload(owner, picture(), "old.jpg").status_code == 201, "under another name"
     assert count(engine, "unfinished_deletions") == 1
 
     disk_refuses.undo()
-    assert upload(owner, picture(), "new.jpg").status_code == 201
     tidy(engine, storage)
-    # As if the scanner had read its list just before the upload.
-    assert uploads.finish_deletion(engine, storage, hashlib.sha256(picture()).digest())
-    path = f"{hashlib.sha256(picture()).hexdigest()}/new.jpg"
+    # As if the scanner had read its list just before that.
+    assert uploads.finish_deletion(engine, storage, old)
+    path = old.replace("old", "old-2")
     assert stored_files(storage) == [f"uploads/{path}"]
     assert storage.upload(path).read_bytes() == picture()
 
