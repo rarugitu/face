@@ -187,6 +187,8 @@ ANNA = "Zdjęcia Anny"
 def one_is_off() -> None:
     """A8: only that folder has a problem, and nothing of it counts as missing."""
     browser = owner()
+    # The step before has uploaded one. It must not be mistaken for the new one in the folder.
+    until("uploads are scanned", lambda: uploaded(browser)["small.jpg"]["state"] == "done")
     before = browser.get("/api/scan")["photos"]
     folders = check_folders(browser)
     problems = {name: folder["problem"] for name, folder in folders.items()}
