@@ -1,6 +1,7 @@
 """What is in the library: the files that hold photos, and removing photos for good."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,6 +14,10 @@ from face.storage import Storage
 from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
 
 OTHER = aliased(PhotoFile)
+
+SPEED_FROM = 30  # photos. Fewer would make the number jump with every large or small photo.
+LEAST_FOR_SPEED = 4
+SPEED_WITHIN = timedelta(minutes=10)  # what came before was probably another scan
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,28 @@ def save_file(
         .on_conflict_do_update(index_elements=[ScanJob.photo_file_id], set_=job)
     )
     return file_id
+
+
+def photos_per_minute(session: Session) -> float | None:
+    """How fast the scan is now, from the last photos it finished. None when it is too early.
+
+    Files with a photo that is known already are done all at once, in the same transaction and so
+    at the same time. They count as one, because nobody had to scan them.
+    """
+    now = func.clock_timestamp()
+    ends = (
+        select(ScanJob.updated_at)
+        .where(ScanJob.state != JobState.WAITING, ScanJob.updated_at > now - SPEED_WITHIN)
+        .distinct()
+        .order_by(ScanJob.updated_at.desc())
+        .limit(SPEED_FROM + 1)
+        .subquery()
+    )
+    # Until now and not until the last photo, so that a scan that is stuck gets slower.
+    seconds = func.extract("epoch", now - func.min(ends.c.updated_at))
+    count, took = session.execute(select(func.count(), seconds).select_from(ends)).one()
+    # The first one only says when the others began.
+    return (count - 1) * 60 / float(took) if count > LEAST_FOR_SPEED and took else None
 
 
 def is_gone():

@@ -1,6 +1,7 @@
 const numberOf = (count: number) => count.toLocaleString("en");
-const photosOf = (count: number) =>
-  count === 1 ? "1 photo" : `${numberOf(count)} photos`;
+const counted = (count: number, word: string) =>
+  `${numberOf(count)} ${word}${count === 1 ? "" : "s"}`;
+const photosOf = (count: number) => counted(count, "photo");
 const listOf = (names: string[]) => new Intl.ListFormat("en").format(names);
 
 /** What a photo does not have, so that a search cannot judge it. */
@@ -71,6 +72,20 @@ export const text = {
   scanFinished: "Scan finished",
   scanned: (done: number, total: number) =>
     `Scanned: ${String(done)} of ${String(total)}.`,
+  scanSpeed: (perMinute: number, waiting: number) => {
+    const speed =
+      perMinute < 1
+        ? "Less than 1 photo a minute"
+        : `About ${counted(Math.round(perMinute), "photo")} a minute`;
+    const minutes = waiting / perMinute;
+    const left =
+      minutes < 1
+        ? "less than a minute"
+        : minutes < 90
+          ? `about ${counted(Math.round(minutes), "minute")}`
+          : `about ${counted(Math.round(minutes / 60), "hour")}`;
+    return `${speed}, ${left} left.`;
+  },
   found: (photos: number, faces: number) =>
     `Photos: ${String(photos)}. Faces found: ${String(faces)}.`,
   skippedPhotos: (count: number) => `Skipped: ${String(count)}.`,

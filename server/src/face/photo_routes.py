@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from face import folder
 from face.ids import Id
+from face.library import photos_per_minute
 from face.photos import SkipReason
 from face.settings import Settings
 from face.storage import Storage
@@ -26,6 +27,7 @@ class Progress(BaseModel):
     done: int
     waiting: int
     skipped: int
+    per_minute: float | None  # how fast the scan is, while there is one
     checking: bool  # the folder is being checked, so more photos may follow
     problem: FolderProblem | None  # why waiting photos of the folder may have to wait longer
     photos: int  # in the library, each counted once
@@ -60,6 +62,7 @@ def progress(session: Session, connected: bool) -> Progress:
         done=counts.get(JobState.DONE, 0),
         waiting=counts.get(JobState.WAITING, 0),
         skipped=counts.get(JobState.SKIPPED, 0),
+        per_minute=photos_per_minute(session) if counts.get(JobState.WAITING) else None,
         checking=connected and (source is None or source.check_requested_at is not None),
         problem=source.problem if connected and source else None,
         photos=session.scalar(select(func.count(Photo.id))) or 0,

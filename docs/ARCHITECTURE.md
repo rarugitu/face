@@ -127,6 +127,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - `GET /api/photos` lists scanned photos in pages, the last added first.
 - `GET /api/photos/<id>/preview` checks the login every time. The browser may keep a preview, but has to ask before it shows it again.
 - The Photos and Photo folder pages ask again every 2 seconds while something is waiting.
+- The speed comes from the last 30 photos that were finished, within 10 minutes. Files that are done at the same moment count as one: their photos were known already, so nobody scanned them.
 
 **Checking the connected folder**
 

@@ -12,6 +12,7 @@ const quiet: FolderState = {
   problem: null,
   files: 2,
   waiting: 0,
+  per_minute: null,
   gone_count: 0,
   gone: [],
   skipped_count: 0,
@@ -75,6 +76,27 @@ test("follows the scan until nothing is waiting", async () => {
   await screen.findByText(text.folderFiles(2, 1));
   await screen.findByText(text.folderFiles(2, 0), {}, { timeout: 5000 });
 }, 10_000);
+
+test("says how fast the scan is and how long it takes", async () => {
+  open({ ...quiet, files: 1200, waiting: 21, per_minute: 9.6 });
+  await screen.findByText(
+    "Photos in the folder: 1200. Waiting to be scanned: 21. About 10 photos a minute, about 2 minutes left.",
+  );
+});
+
+test("does not guess how long the scan takes without the folder", async () => {
+  open({ ...quiet, waiting: 21, per_minute: 9.6, problem: "unavailable" });
+  await screen.findByText(text.folderFiles(2, 21));
+});
+
+test.each([
+  [0.5, 1, "Less than 1 photo a minute, about 2 minutes left."],
+  [1, 1, "About 1 photo a minute, about 1 minute left."],
+  [300, 20, "About 300 photos a minute, less than a minute left."],
+  [30, 20_000, "About 30 photos a minute, about 11 hours left."],
+])("%f photos a minute with %i waiting: %s", (speed, waiting, expected) => {
+  expect(text.scanSpeed(speed, waiting)).toBe(expected);
+});
 
 test("removes a missing photo only after asking", async () => {
   const gone = [

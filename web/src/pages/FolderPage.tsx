@@ -73,7 +73,12 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
           {folder.problem && !folder.checking && (
             <p className="problem">{text.folderProblems[folder.problem]}</p>
           )}
-          <p>{text.folderFiles(folder.files, folder.waiting)}</p>
+          <p>
+            {text.folderFiles(folder.files, folder.waiting)}
+            {folder.waiting > 0 && !folder.problem && folder.per_minute
+              ? ` ${text.scanSpeed(folder.per_minute, folder.waiting)}`
+              : ""}
+          </p>
           <button
             type="button"
             className="main"

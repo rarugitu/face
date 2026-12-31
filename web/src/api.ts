@@ -22,6 +22,7 @@ export interface FolderState {
   problem: "unavailable" | "empty" | null;
   files: number;
   waiting: number;
+  per_minute: number | null;
   gone_count: number;
   gone: GonePhoto[];
   skipped_count: number;
@@ -49,6 +50,8 @@ export interface ScanProgress {
   done: number;
   waiting: number;
   skipped: number;
+  /** Photos the scan does now. Empty while there is none, or when it has just begun. */
+  per_minute: number | null;
   /** The folder is being checked, so more photos may follow. */
   checking: boolean;
   problem: FolderState["problem"];
