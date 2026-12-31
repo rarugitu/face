@@ -225,6 +225,7 @@ A result opens in the photo viewer at `/search/photos/<id>`, followed by the sam
 - **Pages** have `after` in their address. The way back to newer pages is kept in the browser's history, because an address cannot tell it. Someone who opens the address of a later page gets a button to the first page instead.
 - **Nothing found.** The page lists the conditions, and how many photos there would be without each one. It asks the server for that, with one small search for each of the first 8 conditions.
 - **Refused searches** get a sentence and links that lead to a search that works, such as the same one without a person who is gone.
+- **On a phone,** the form closes after each search and says in one sentence what was searched, so that the results come first. A button opens it again. On computers it is always open.
 - **People** who are hidden, unnamed or gone are not offered, but are shown when an address contains them, so that they can be removed.
 
 ## Searching with an example
@@ -387,7 +388,18 @@ How the page stays quick without mixing up answers:
 - The page with similar faces (`SimilarFacesPage.tsx`) says who the face is, and lets people change that, also when nothing similar was found. Similar faces that they tick go to the same person in the same step, from all pages of the results.
 - `FaceLink` leads from a face to its person, and to similar faces. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
+- Fingers swipe to other photos, and zoom in to the full size. `useTouch.ts` listens to them and `gestures.ts` does the calculation, without a library. A swipe that starts at the edge of the screen is left to the browser, which goes back with it. Every photo and the full size can also be reached with the buttons.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.
+
+## Phones
+
+Login, search and viewing are made for phones too (`D5`), from 320 pixels wide, upright and sideways. The other pages only have to fit.
+
+- There are no components of their own for phones. The end of `style.css` and of `viewer.css` changes the layout in two steps: for everything that is used with fingers, and for small screens. Neither applies to a computer with a mouse, unless its window is narrower than 480 pixels.
+- What fingers touch is at least 44 by 44 pixels, and text at least 14. Text fields have 16, because Safari on iPhone zooms in on smaller ones.
+- `index.html` does not ask for the whole screen (`viewport-fit=cover`), so phones keep the page clear of their notch by themselves.
+- In the viewer, the buttons stay at the top. Upright, the details follow below the photo, and sideways they are beside it. In full size, the photo gets all the room.
+- The full size starts with one pixel of the photo on each pixel of the screen, which is two or three times smaller than on a computer. Zooming in stops at two page pixels for each pixel of the photo, and zooming out leads back to the whole photo.
 
 ## Opening photos from users
 
@@ -508,6 +520,7 @@ A backup of 1,000 photos with 50,000 faces and 414 MB took 15 seconds, and resto
   - **Containers.** `compose.smoke-test.yaml` gives them all a network that leads nowhere, because on the real one an attempt fails before anything is sent, and nobody would notice. `watch-network.py` starts before them and reads what they send there: questions for names, connections and other packets, over IPv4 and IPv6. At the end, each container tries to reach something on purpose, so a watcher that sees nothing fails too.
   - **The real network.** The script checks the settings in `compose.yaml` itself, and that a container on the network `inside` finds no way out.
   - **Pages.** Every journey uses the `test` from `web/journeys/offline.ts`. Requests to anything but the app go to a proxy that refuses them. ESLint reports a journey that forgets this.
+- `phone.spec.ts` runs with the screen, touches and browser name of an Android phone in Chromium and of an iPhone in WebKit, and the other journeys run only as on computers. `layout.ts` measures every box on phones of four widths, upright and sideways: nothing may stick out, be covered, or be too small to read or to touch. In WebKit, Playwright cannot swipe or use two fingers, so `fingers.ts` sends the page the events of such touches. How the real Safari shares touches with the page has to be tried on an iPhone.
 - The journeys need several people, but the repo has one face. `web/journeys/faces.ts` stretches it or makes a negative of it while a test runs, and the real models then take it for someone else. Each journey deletes its photos and people.
 
 - `make check-backup` makes a library in one copy of the app, backs it up and restores it into an empty one, with the same commands that people use. It chooses the copy with `use`, which asks Docker Compose for the names of everything it would touch, and stops unless all of them belong to the test. `test_backup.py` covers damaged files, failures halfway and backups from every older version.
