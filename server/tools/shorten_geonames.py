@@ -106,11 +106,12 @@ def join_districts(towns: list[Town]) -> list[Town]:
 
 
 def shorten(lines: Iterable[str]) -> str:
-    """One line for each town: number, name, country, coordinates, and number of its city."""
+    """One line for each town: number, name, country, coordinates, its city, and people."""
     towns = sorted(join_districts(list(read(lines))), key=lambda town: town.id)
     return "".join(
         f"{town.id}\t{town.name}\t{town.country_code}"
-        f"\t{town.latitude:.4f}\t{town.longitude:.4f}\t{town.city.id if town.city else ''}\n"
+        f"\t{town.latitude:.4f}\t{town.longitude:.4f}\t{town.city.id if town.city else ''}"
+        f"\t{town.population}\n"
         for town in towns
     )
 

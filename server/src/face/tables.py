@@ -156,6 +156,8 @@ class Place(Table):
     longitude: Mapped[float]
     # Only for districts. Photos taken there belong to the city.
     city_id: Mapped[int | None] = mapped_column(ForeignKey("places.id"), index=True)
+    # Decides which names the map shows first. 0 when GeoNames does not know it.
+    population: Mapped[int] = mapped_column(server_default=text("0"), index=True)
 
 
 class Photo(Table):

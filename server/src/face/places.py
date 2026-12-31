@@ -64,7 +64,7 @@ def load(engine: Engine, towns: Path = TOWNS) -> None:
         connection.execute(text("CREATE TEMPORARY TABLE listed (LIKE places) ON COMMIT DROP"))
         driver = cast("psycopg.Connection", connection.connection.driver_connection)
         with driver.cursor() as cursor:
-            columns = "id, name, country_code, latitude, longitude, city_id"
+            columns = "id, name, country_code, latitude, longitude, city_id, population"
             with cursor.copy(f"COPY listed ({columns}) FROM STDIN (NULL '')") as copy:
                 copy.write(gzip.decompress(towns.read_bytes()))
         connection.execute(text("ANALYZE listed"))
@@ -73,7 +73,8 @@ def load(engine: Engine, towns: Path = TOWNS) -> None:
                 f"INSERT INTO places ({columns}) SELECT {columns} FROM listed"  # noqa: S608
                 " ON CONFLICT (id) DO UPDATE SET name = excluded.name,"
                 " country_code = excluded.country_code, latitude = excluded.latitude,"
-                " longitude = excluded.longitude, city_id = excluded.city_id"
+                " longitude = excluded.longitude, city_id = excluded.city_id,"
+                " population = excluded.population"
                 " WHERE (places.*) IS DISTINCT FROM (excluded.*)"
             )
         ).rowcount

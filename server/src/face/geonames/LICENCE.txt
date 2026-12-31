@@ -1,5 +1,5 @@
 towns.tsv.gz is made from cities500.zip by GeoNames, https://www.geonames.org/
-Downloaded on 2026-12-30 from https://download.geonames.org/export/dump/
+Downloaded on 2026-12-31 from https://download.geonames.org/export/dump/
 
 GeoNames offers its data under the Creative Commons Attribution 4.0 licence,
 https://creativecommons.org/licenses/by/4.0/, "as is" and without any warranty.

@@ -10,14 +10,14 @@ from sqlalchemy import Connection, Engine, select, text
 from face import places
 from face.tables import Place
 
-# number, name, country, latitude, longitude, number of its city. All made up.
+# number, name, country, latitude, longitude, number of its city, people. All made up.
 FIRST_LIST = [
-    "1\tHarbour\tAA\t10.0\t20.0\t",
-    "2\tHarbour Old Town\tAA\t10.0\t20.05\t1",
-    "3\tInland\tAA\t10.0\t20.4\t",
-    "4\tDate Line\tBB\t-16.8\t-179.95\t",
-    "5\tNorth Camp\tCC\t89.95\t0.0\t",
-    "6\tSouth Camp\tCC\t-89.95\t0.0\t",
+    "1\tHarbour\tAA\t10.0\t20.0\t\t500",
+    "2\tHarbour Old Town\tAA\t10.0\t20.05\t1\t500",
+    "3\tInland\tAA\t10.0\t20.4\t\t500",
+    "4\tDate Line\tBB\t-16.8\t-179.95\t\t500",
+    "5\tNorth Camp\tCC\t89.95\t0.0\t\t500",
+    "6\tSouth Camp\tCC\t-89.95\t0.0\t\t500",
 ]
 
 
@@ -97,13 +97,13 @@ def test_a_newer_list_keeps_every_photo_in_a_listed_town(engine: Engine, tmp_pat
     load(
         engine,
         tmp_path,
-        ["2\tOld Town\tAA\t10.0\t20.05\t", "3\tInland City\tAA\t10.0\t20.4\t"],
+        ["2\tOld Town\tAA\t10.0\t20.05\t\t9", "3\tInland City\tAA\t10.0\t20.4\t\t0"],
     )
 
     assert places_of_photos(engine) == {1: 2, 2: 3}
     with engine.connect() as connection:
-        names = connection.scalars(select(Place.name).order_by(Place.id)).all()
-    assert names == ["Old Town", "Inland City"]
+        towns = connection.execute(select(Place.name, Place.population).order_by(Place.id)).all()
+    assert [tuple(town) for town in towns] == [("Old Town", 9), ("Inland City", 0)]
 
 
 def test_loading_the_same_list_again_changes_nothing(engine: Engine, tmp_path: Path):
@@ -160,10 +160,10 @@ def test_shortening_the_geonames_file():
         ]
     )
     assert shortened.splitlines() == [
-        "1\tLarge City\tAA\t10.0000\t20.0000\t",
-        "2\tDistrict\tAA\t10.0000\t20.0900\t1",
-        "3\tListed as a Town\tAA\t10.0000\t20.0500\t1",
-        "4\tSeat of a Region\tAA\t10.0000\t20.0500\t",
-        "5\tVillage\tAA\t10.0000\t20.1000\t",
-        "9\tOther Country\tBB\t10.0000\t20.0200\t",
+        "1\tLarge City\tAA\t10.0000\t20.0000\t\t1000000",
+        "2\tDistrict\tAA\t10.0000\t20.0900\t1\t0",
+        "3\tListed as a Town\tAA\t10.0000\t20.0500\t1\t90000",
+        "4\tSeat of a Region\tAA\t10.0000\t20.0500\t\t90000",
+        "5\tVillage\tAA\t10.0000\t20.1000\t\t600",
+        "9\tOther Country\tBB\t10.0000\t20.0200\t\t500",
     ]
