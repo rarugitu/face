@@ -157,7 +157,10 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
   - speed and memory on the Pi, with large photos
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
 - **T32 Moving a library to the Pi:** dropped by the owner on 2026-12-31. The Pi starts with a new scan of the folder on the NAS.
-- [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
+- [x] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule. Only the database, because photos and uploads are on the NAS already, and previews can be made again. `docs/PI.md` explains it, and `make check-k3s` tries it out with a disk in place of the NAS. Not tested yet:
+  - a real NAS, also one that is turned off during a backup
+  - the start at 3:30 by itself, and catching up after the Pi was off
+  - time and memory with 20,000 photos, also for making all previews again
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.
 - [x] **T41 Uploads named after their date:** `A12`. Such as `2026/03/202603121122.jpg`: year, month, day, hour and minute when the photo was taken, as the camera's clock showed it. After T40, and before the first real upload on the Pi.
