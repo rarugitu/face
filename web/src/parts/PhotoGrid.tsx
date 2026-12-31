@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, type To } from "react-router";
 import { describePhoto } from "./describePhoto";
 import { FROM_LIST, linkId } from "./useViewer";
@@ -17,6 +18,8 @@ export function PhotoGrid(props: {
   photos: GridPhoto[];
   state?: object;
   addressOf?: (id: number) => To;
+  /** What to show below a photo. */
+  below?: ((id: number) => ReactNode) | undefined;
 }) {
   const { photos, state, addressOf = (id) => `/photos/${String(id)}` } = props;
   return (
@@ -34,6 +37,7 @@ export function PhotoGrid(props: {
               loading="lazy"
             />
           </Link>
+          {props.below?.(photo.id)}
         </li>
       ))}
     </ul>

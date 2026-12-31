@@ -24,6 +24,10 @@ let server: {
   /** Answers wait here while it is set. */
   gate: Promise<void> | null;
   asked: string[];
+  /** What was asked for in "Someone else". */
+  named: { address: string; body: unknown }[];
+  /** People who have a name already, when a new one is given. */
+  taken: boolean;
 };
 let now: number;
 
@@ -36,6 +40,8 @@ beforeEach(() => {
     refuse: null,
     gate: null,
     asked: [],
+    named: [],
+    taken: false,
   };
   now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -64,6 +70,37 @@ async function reply(address: string, options?: RequestInit) {
     return Response.json(
       list(first, Number(url.searchParams.get("limit") ?? 10)),
     );
+  }
+  const known = {
+    ...{ ...tom, hidden: false, faces: 1, photos: 1 },
+    ...{ face_id: 200, face_chosen: false },
+  };
+  if (url.pathname === "/api/people" && options?.method !== "POST")
+    return Response.json({ total: 1, people: [known] });
+  if (/^\/api\/(people|faces)\b/.test(url.pathname)) {
+    if (server.refuse) return new Response(null, { status: server.refuse });
+    const body = JSON.parse(options?.body as string) as {
+      faces?: number[];
+      name?: string;
+      same_name?: boolean;
+    };
+    server.named.push({ address: url.pathname, body });
+    if (url.pathname === "/api/faces/undo") {
+      server.open.push(about(1));
+      return new Response(null, { status: 204 });
+    }
+    if (server.taken && body.name && !body.same_name)
+      return Response.json(
+        { detail: { reason: "name taken", people: [known] } },
+        { status: 409 },
+      );
+    server.open = server.open.filter(
+      (one) => !body.faces?.includes(one.face_id),
+    );
+    return Response.json({
+      ...{ ...known, name: body.name ?? known.name },
+      answers: [7, 8],
+    });
   }
   if (!url.pathname.startsWith("/api/questions/answers"))
     throw new TypeError("Failed to fetch");
@@ -489,4 +526,83 @@ test("returns to the login page when the login has ended", async () => {
   lookAtFace();
   press("y");
   await screen.findByRole("heading", { name: text.loginTitle });
+});
+
+const dialog = () => within(screen.getByRole("dialog"));
+const someoneElse = () =>
+  screen.getByRole("button", { name: new RegExp(`^${text.someoneElse}`) });
+
+async function typeWho(name: string) {
+  const field = await dialog().findByRole("combobox");
+  fireEvent.change(field, { target: { value: name } });
+  return field;
+}
+
+function send(field: HTMLElement) {
+  const form = field.closest("form");
+  if (form) fireEvent.submit(form);
+}
+
+test("says that a face is someone else we know, and undoes it", async () => {
+  await open(about(1), about(2));
+  fireEvent.keyDown(window, { key: text.keys.someoneElse });
+  const field = await typeWho("to");
+  await screen.findByRole("option", { name: /Tom/ });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByText(text.yourAnswerWas("Tom"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(server.named).toEqual([
+    {
+      address: "/api/people/2/faces",
+      body: { faces: [1], instead_of: anna.id },
+    },
+  ]);
+  expect(shownFace()).toBe(face(2));
+
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: new RegExp(`^${text.undo}`) }),
+  );
+  await screen.findByText(text.answerUndone);
+  expect(shownFace()).toBe(face(1));
+  await vi.waitFor(() => {
+    expect(server.named.at(-1)).toEqual({
+      address: "/api/faces/undo",
+      body: { answers: [7, 8] },
+    });
+  });
+});
+
+test("adds someone new, and asks when the name is taken", async () => {
+  server.taken = true;
+  await open(about(1), about(2), about(3));
+  fireEvent.click(someoneElse());
+  expect(
+    dialog().getByRole("link", { name: text.someoneElseSimilar }),
+  ).toHaveAttribute("href", "/search/face/1");
+  send(await typeWho("Tom"));
+  await screen.findByRole("heading", { name: text.sameNameTitle("Tom") });
+  fireEvent.click(
+    dialog().getByRole("button", { name: text.otherPerson("Tom") }),
+  );
+  await screen.findByText(text.yourAnswerWas("Tom"));
+  expect(server.named.at(-1)).toEqual({
+    address: "/api/people",
+    body: { faces: [1], name: "Tom", same_name: true, instead_of: anna.id },
+  });
+  expect(shownFace()).toBe(face(2));
+});
+
+test("keeps the question when someone else could not be saved", async () => {
+  await open(about(1));
+  server.refuse = 500;
+  fireEvent.click(someoneElse());
+  send(await typeWho("Eve"));
+  await screen.findByText(text.serverProblem);
+  expect(shownFace()).toBe(face(1));
+  fireEvent.click(someoneElse()); // opens again
+  expect(await dialog().findByRole("combobox")).toHaveValue("");
 });

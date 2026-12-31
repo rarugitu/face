@@ -106,6 +106,52 @@ test("P3: moves faces to someone new, or to another person with that name", asyn
   expect(server.facesOf(2)).toHaveLength(3);
 });
 
+test("P3: undoes a move, also from another page", async () => {
+  await open(1, "Anna");
+  fireEvent.click(face(1));
+  fireEvent.click(button(text.moveFaces));
+  const input = typeName("to");
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(text.facesMoved(1, "Tom"));
+  fireEvent.click(screen.getByRole("link", { name: text.people }));
+  await screen.findByRole("heading", { level: 1, name: text.people });
+  fireEvent.click(await screen.findByRole("link", { name: /^Tom/ }));
+  await screen.findByRole("heading", { level: 1, name: "Tom" });
+  await vi.waitFor(() => {
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+  });
+
+  server.refuse = 500;
+  fireEvent.click(button(text.undo));
+  await screen.findByText(text.serverProblem);
+  fireEvent.click(button(text.undo)); // still there to try again
+  expect(await screen.findByText(text.undone)).toHaveFocus();
+  expect(screen.queryByRole("button", { name: text.undo })).toBeNull();
+  await vi.waitFor(() => {
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+  });
+  expect(server.facesOf(1)).toHaveLength(3);
+});
+
+test("undoes taking faces away and confirming them", async () => {
+  await open(1, "Anna");
+  fireEvent.click(face(1));
+  fireEvent.click(button(text.takeFacesAway("Anna")));
+  await screen.findByText(text.facesTakenAway(1));
+  fireEvent.click(button(text.undo));
+  await screen.findByText(text.undone);
+  expect(server.facesOf(1)).toHaveLength(3);
+
+  fireEvent.click(face(1));
+  fireEvent.click(button(text.confirmFaces));
+  await screen.findByText(text.facesConfirmed(1));
+  server.refuse = 404;
+  fireEvent.click(button(text.undo));
+  await screen.findByText(text.cannotUndo);
+  expect(screen.queryByRole("button", { name: text.undo })).toBeNull();
+});
+
 const mainPicture = () => screen.getByRole("img", { name: text.mainPicture });
 
 test("P9: a face becomes the main picture, everywhere", async () => {

@@ -1,10 +1,13 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { findSimilarToFace } from "../api";
+import { findSimilarToFace, type SimilarPhoto } from "../api";
+import { describePhoto } from "../parts/describePhoto";
 import { FacePicture } from "../parts/FacePicture";
 import { Page } from "../parts/Page";
 import { lastOf } from "../parts/searchAddress";
 import { SimilarPhotos } from "../parts/SimilarPhotos";
+import { useUndone } from "../parts/useMessage";
+import { WhoIsFace } from "../parts/WhoIsFace";
 import { text } from "../text/en";
 import { NotFoundPage } from "./NotFoundPage";
 
@@ -15,6 +18,34 @@ export function SimilarFacesPage(props: { onLoggedOut: () => void }) {
   // The key starts from nothing when someone goes on from one face to another.
   return (
     <OneFace key={faceId} id={Number(faceId)} onLoggedOut={props.onLoggedOut} />
+  );
+}
+
+/** The most similar face of a photo, and whether it is the same person. */
+function SimilarFace(props: {
+  photo: SimilarPhoto;
+  chosen: boolean;
+  onChoose: (chosen: boolean) => void;
+}) {
+  const { face_id, person, taken_at } = props.photo;
+  return (
+    <label className="similar-face">
+      <input
+        type="checkbox"
+        checked={props.chosen}
+        onChange={(event) => {
+          props.onChoose(event.target.checked);
+        }}
+      />
+      <FacePicture
+        face={face_id}
+        alt={text.similarFace(person?.name, describePhoto(taken_at))}
+      />
+      <span>
+        {text.sameAsExample}
+        {person && <small>{person.name}</small>}
+      </span>
+    </label>
   );
 }
 
@@ -34,6 +65,10 @@ function OneFace(props: { id: number; onLoggedOut: () => void }) {
     }),
     [after, pagesBefore],
   );
+  // Stays the same on all pages of the results.
+  const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
+  const [changes, setChanges] = useState(0);
+  const undone = useUndone();
   const find = useCallback(
     (query: string) => findSimilarToFace(id, query),
     [id],
@@ -41,9 +76,15 @@ function OneFace(props: { id: number; onLoggedOut: () => void }) {
 
   return (
     <Page title={text.similarFaces}>
-      <div className="example-face">
-        <FacePicture face={id} alt={text.exampleFace} />
-      </div>
+      <WhoIsFace
+        id={id}
+        others={[...chosen]}
+        onSaved={() => {
+          setChosen(new Set());
+          setChanges((before) => before + 1);
+        }}
+        onLoggedOut={props.onLoggedOut}
+      />
       <SimilarPhotos
         find={find}
         place={place}
@@ -55,6 +96,19 @@ function OneFace(props: { id: number; onLoggedOut: () => void }) {
         }}
         address={address}
         inHistory
+        version={changes + undone}
+        below={(photo) => (
+          <SimilarFace
+            photo={photo}
+            chosen={chosen.has(photo.face_id)}
+            onChoose={(isChosen) => {
+              const next = new Set(chosen);
+              if (isChosen) next.add(photo.face_id);
+              else next.delete(photo.face_id);
+              setChosen(next);
+            }}
+          />
+        )}
         onLoggedOut={props.onLoggedOut}
       />
       <p>

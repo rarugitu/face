@@ -286,6 +286,18 @@ export const text = {
     count === 1
       ? "1 photo is left out, because someone said that it shows a different person."
       : `${numberOf(count)} photos are left out, because someone said that they show a different person.`,
+  whoIsExample: (name: string | null | undefined, confirmed: boolean) => {
+    if (!name) return "Nobody has named this face yet.";
+    return confirmed ? `This is ${name}.` : `Face thinks that this is ${name}.`;
+  },
+  thisIs: (name: string) => `This is ${name}`,
+  someoneElseIs: "Or is it someone else?",
+  alsoChosen: (count: number) => `Other faces chosen: ${String(count)}`,
+  chooseSimilar:
+    "Tick the faces that show the same person, then say above who it is. They are all saved together.",
+  sameAsExample: "Same person",
+  similarFace: (name: string | undefined, photo: string) =>
+    name ? `${name}, ${photo}` : photo,
   similarProblems: {
     unknown_face:
       "This face is no longer in your library. Its photo may have been removed.",
@@ -487,6 +499,9 @@ export const text = {
   facesMoved: (count: number, name: string) =>
     `Moved to ${name}: ${String(count)}.`,
   facesTakenAway: (count: number) => `Taken away: ${String(count)}.`,
+  undone: "Undone. A face without a name can take a moment to appear again.",
+  cannotUndo:
+    "This cannot be undone any more, because something here has changed since.",
   facePages: "Pages of faces",
   newerFaces: "Newer faces",
   olderFaces: "Older faces",
@@ -502,13 +517,18 @@ export const text = {
   answers: { yes: "Yes", no: "No", "not sure": "Not sure" },
   undo: "Undo",
   /** Single letters that people can press. Each must be a different one. */
-  keys: { yes: "Y", no: "N", "not sure": "S", undo: "U" },
+  keys: { yes: "Y", no: "N", "not sure": "S", someoneElse: "E", undo: "U" },
+  someoneElse: "Someone else",
+  someoneElseHint:
+    "Start typing to find someone you know. A name that is not there yet adds a new person.",
+  someoneElseSimilar: "Find similar faces first",
   useKeys: "Answer by pressing a single key",
   yourAnswer: {
     yes: "Your last answer: yes.",
     no: "Your last answer: no.",
     "not sure": "Your last answer: not sure.",
   },
+  yourAnswerWas: (name: string) => `Your last answer: ${name}.`,
   answerUndone: "Your last answer was undone.",
   questionClosed: "The question before this one is no longer open.",
   openQuestions: (count: number) => `Open questions: ${String(count)}`,

@@ -7,16 +7,17 @@ import {
   type Questions,
   RequestFailed,
   undoAnswer,
+  undoAnswers,
 } from "../api";
 import { text } from "../text/en";
-import { useMessage } from "./useMessage";
+import { useMessage, useUndone } from "./useMessage";
 
 interface View extends Questions {
   state: "loading" | "ready" | "problem";
   /** Something is on its way to the server, so more questions may follow. */
   busy: boolean;
   /** What happened just before this question. */
-  last: AnswerKind | "undone" | "closed" | null;
+  last: AnswerKind | { name: string } | "undone" | "closed" | null;
   canUndo: boolean;
   /** A new number each time another question is shown, even if the same one returns. */
   turn: number;
@@ -25,7 +26,7 @@ interface View extends Questions {
 interface Given {
   question: Question;
   /** Known once the server has stored the answer. */
-  id?: number;
+  undo?: (first?: number) => Promise<Questions>;
 }
 
 /** One thing to do on the server. `given` is the answer that it stores or undoes. */
@@ -68,6 +69,7 @@ export function useQuestions(
   const working = useRef(false);
   const given = useRef<Given[]>([]);
   const showMessage = useMessage();
+  const undone = useUndone();
 
   const show = useCallback((change: Partial<View>) => {
     newest.current = {
@@ -102,7 +104,7 @@ export function useQuestions(
         for (const { given: one, undoes } of dropped.reverse()) {
           if (!one) continue;
           if (!undoes) given.current = given.current.filter((g) => g !== one);
-          else if (one.id !== undefined) given.current.push(one);
+          else if (one.undo) given.current.push(one);
         }
         showMessage(text.answersNotSaved);
         show({ state: "loading", questions: [], last: null });
@@ -142,7 +144,7 @@ export function useQuestions(
   useEffect(() => {
     // A promise, so that nothing changes while React is still drawing the page.
     void Promise.resolve().then(look);
-  }, [look]);
+  }, [look, undone]);
 
   /** The photo was deleted or two people were merged, for example. */
   function goOnWithout(gone: Given, first?: number) {
@@ -170,7 +172,7 @@ export function useQuestions(
       send: async (first) => {
         try {
           const stored = await answerQuestion(question, kind, first);
-          one.id = stored.answer_id;
+          one.undo = (next) => undoAnswer(stored.answer_id, next);
           return stored;
         } catch (error) {
           if (!hasStatus(error, 404)) throw error;
@@ -178,6 +180,24 @@ export function useQuestions(
         }
       },
     });
+  }
+
+  /** Someone said who the face of this question really is. The server knows that already. */
+  function named(question: Question, name: string, answers: number[]) {
+    const { questions, open, turn } = newest.current;
+    const undoIt = async (first?: number) => {
+      await undoAnswers(answers);
+      return getQuestions(first);
+    };
+    given.current.push({ question, undo: undoIt });
+    show({
+      busy: true,
+      questions: questions.filter((one) => one.face_id !== question.face_id),
+      open: Math.max(0, open - 1),
+      last: { name },
+      turn: isSameQuestion(questions[0], question) ? turn + 1 : turn,
+    });
+    add({ send: getQuestions });
   }
 
   function undo() {
@@ -201,9 +221,9 @@ export function useQuestions(
       undoes: true,
       send: async (first) => {
         // Its answer found nothing to be about, so there is nothing to undo.
-        if (one.id === undefined) return getQuestions(first);
+        if (!one.undo) return getQuestions(first);
         try {
-          return await undoAnswer(one.id, first);
+          return await one.undo(first);
         } catch (error) {
           if (!hasStatus(error, 404)) throw error;
           return goOnWithout(one, first);
@@ -212,5 +232,5 @@ export function useQuestions(
     });
   }
 
-  return { view, answer, undo, look };
+  return { view, answer, named, undo, look };
 }

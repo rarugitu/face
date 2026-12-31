@@ -13,6 +13,8 @@ export class FakePeople {
   faces = new Map<number, { person: number; confirmed: boolean }>();
   /** The main picture that was chosen for a person. */
   pictures = new Map<number, number>();
+  /** What each answer changed: a face, and what it was before. */
+  answers: [number, { person: number; confirmed: boolean } | undefined][] = [];
   changes: { method: string; address: string; body: Body }[] = [];
   /** Refuses the next change with this status. 0 means that there is no connection. */
   refuse: number | null = null;
@@ -112,6 +114,28 @@ export class FakePeople {
         photos: this.photos - this.waiting,
         faces: this.faces.size,
       });
+    if (kind === "faces" && id === "undo") {
+      const body = JSON.parse(options?.body as string) as { answers: number[] };
+      this.changes.push({ method, address: url.pathname, body });
+      const refuse = this.refuse;
+      this.refuse = null;
+      if (refuse) return new Response(null, { status: refuse });
+      for (const number of body.answers) {
+        const [face, before] = this.answers[number] ?? [0, undefined];
+        if (before) this.faces.set(face, before);
+      }
+      this.count();
+      return new Response(null, { status: 204 });
+    }
+    if (kind === "faces") {
+      const face = this.faces.get(Number(id));
+      if (!face) return new Response(null, { status: 404 });
+      const { id: person, name } = this.find(face.person) ?? { id: 0 };
+      return Response.json({
+        ...{ id: Number(id), photo_id: Number(id), confirmed: face.confirmed },
+        person: person ? { id: person, name } : null,
+      });
+    }
     if (kind !== "people") return new Response(null, { status: 500 });
 
     const body = JSON.parse(
@@ -189,19 +213,29 @@ export class FakePeople {
       });
     }
     if (action === "faces" && more === "remove") {
+      const answers = this.remember(body.faces as number[]);
       for (const face of body.faces as number[]) this.faces.delete(face);
       this.count();
+      return Response.json({ ...person, answers });
     } else if (action === "faces") {
       return this.move(body.faces as number[], person);
     }
     return Response.json(person);
   }
 
+  /** Gives the numbers of the answers. */
+  private remember(faces: number[]) {
+    return faces.map(
+      (face) => this.answers.push([face, this.faces.get(face)]) - 1,
+    );
+  }
+
   private move(faces: number[], person: Person) {
+    const answers = this.remember(faces);
     for (const face of faces)
       this.faces.set(face, { person: person.id, confirmed: true });
     this.count();
-    return Response.json(person);
+    return Response.json({ ...person, answers });
   }
 
   private remove(person: Person) {

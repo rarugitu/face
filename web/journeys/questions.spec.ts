@@ -70,6 +70,19 @@ test("answering and undoing with single keys", async ({ page }) => {
   await expect.poll(() => countOpenQuestions(page)).toBe(1);
   expect(await countFaces(page, "Anna")).toBe(2);
 
+  // It is neither yes nor no, but someone who is not in the library yet.
+  await page.keyboard.press(text.keys.someoneElse);
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await expectAccessible(page);
+  await page.keyboard.type("Eve");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(text.noQuestions)).toBeVisible();
+  await expect(page.getByText(text.yourAnswerWas("Eve"))).toBeVisible();
+  expect(await countFaces(page, "Eve")).toBe(1);
+  await page.keyboard.press(text.keys.undo);
+  await lookAtFace(page);
+  await expect.poll(() => countOpenQuestions(page)).toBe(1);
+
   await page.keyboard.press(text.keys.no);
   await expect(page.getByText(text.noQuestions)).toBeVisible();
   await page.reload();

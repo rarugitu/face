@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { type Account, countQuestions, logOut, RequestFailed } from "../api";
 import { text } from "../text/en";
 import { ChangePassword } from "./ChangePassword";
-import { useMessage } from "./useMessage";
+import { useMessage, useUndone } from "./useMessage";
 
 /** What surrounds every page after logging in. */
 export function Layout(props: { account: Account; onLoggedOut: () => void }) {
@@ -11,6 +11,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
   const [openQuestions, setOpenQuestions] = useState(0);
   const { pathname } = useLocation();
   const showMessage = useMessage();
+  const undone = useUndone();
 
   // Once for each page someone opens. The page with the questions tells the number by itself.
   useEffect(() => {
@@ -27,7 +28,7 @@ export function Layout(props: { account: Account; onLoggedOut: () => void }) {
     return () => {
       isOld = true;
     };
-  }, [pathname]);
+  }, [pathname, undone]);
 
   async function leave() {
     try {

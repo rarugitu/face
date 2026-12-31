@@ -93,6 +93,19 @@ test("from a face in the viewer to photos with similar faces", async ({
   await page.keyboard.press("Escape");
   await expect(viewer(page)).toBeHidden();
   await expect(inGrid(page)).toBeFocused();
+
+  // Both faces become someone new in one step, and that can be undone.
+  await page.getByRole("checkbox", { name: text.sameAsExample }).check();
+  await expect(page.getByText(text.alsoChosen(1))).toBeVisible();
+  await page.getByRole("combobox").fill("Eve");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(text.facesMoved(2, "Eve"))).toBeVisible();
+  await expect(page.getByText(text.whoIsExample("Eve", true))).toBeVisible();
+  await expect(headline(page)).toHaveText(text.similarFound(1));
+  await expectAccessible(page);
+  await button(page, text.undo).click();
+  await expect(page.getByText(text.undone)).toBeVisible();
+  await expect(page.getByText(text.whoIsExample("Eve", true))).toBeHidden();
 });
 
 test("a photo from outside is nowhere in the library afterwards", async ({

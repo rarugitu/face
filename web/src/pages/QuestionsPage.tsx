@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
 import { type AnswerKind, faceAddress, type Question } from "../api";
+import { SomeoneElse } from "../parts/SomeoneElse";
 import { Page } from "../parts/Page";
 import { useKeys } from "../parts/useKeys";
 import { useQuestions } from "../parts/useQuestions";
@@ -98,7 +99,16 @@ function ActionButton(props: {
 /** Asks about one doubtful face at a time. */
 export function QuestionsPage(props: { onLoggedOut: () => void }) {
   const onCount = useOutletContext<(open: number) => void>();
-  const { view, answer, undo, look } = useQuestions(props.onLoggedOut, onCount);
+  const { view, answer, named, undo, look } = useQuestions(
+    props.onLoggedOut,
+    onCount,
+  );
+  // The number is another one each time someone asks for the dialog.
+  const [other, setOther] = useState<{ question: Question; number: number }>();
+  const askWho = useCallback((about: Question | undefined) => {
+    if (!about) return;
+    setOther((last) => ({ question: about, number: (last?.number ?? 0) + 1 }));
+  }, []);
   const [withKeys, setWithKeys] = useKeysSetting();
   const seen = useRef<{ turn: number; at: number }>(undefined);
   const lastUndo = useRef(-Infinity);
@@ -135,10 +145,13 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
                 },
               ]),
             ),
+            [text.keys.someoneElse]: () => {
+              askWho(question);
+            },
             [text.keys.undo]: act.takeBack,
           }
         : {},
-    [act, withKeys],
+    [act, askWho, question, withKeys],
   );
   useKeys(keys);
 
@@ -153,6 +166,8 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
   let last = "";
   if (view.last === "undone") last = text.answerUndone;
   else if (view.last === "closed") last = text.questionClosed;
+  else if (view.last && typeof view.last === "object")
+    last = text.yourAnswerWas(view.last.name);
   else if (view.last) last = text.yourAnswer[view.last];
 
   return (
@@ -205,6 +220,17 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
                 }}
               />
             ))}
+          {hasButtons && (
+            <ActionButton
+              label={text.someoneElse}
+              letter={text.keys.someoneElse}
+              showLetter={withKeys}
+              disabled={!question}
+              onPress={() => {
+                askWho(question);
+              }}
+            />
+          )}
           <ActionButton
             label={text.undo}
             letter={text.keys.undo}
@@ -228,6 +254,15 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
             {text.useKeys}
           </label>
         </>
+      )}
+      {other && (
+        <SomeoneElse
+          key={`other ${String(other.number)}`}
+          question={other.question}
+          onNamed={named}
+          onGone={look}
+          onLoggedOut={props.onLoggedOut}
+        />
       )}
     </Page>
   );

@@ -6,7 +6,10 @@ import { LARGEST } from "../parts/photoFiles";
 import { text } from "../text/en";
 
 const page = (ids: number[], more: Partial<SimilarPage> = {}): SimilarPage => ({
-  photos: ids.map((id) => ({ id, taken_at: null })),
+  photos: ids.map((id) => ({
+    ...{ id, taken_at: null, face_id: id * 10 },
+    person: id === 8 ? { id: 7, name: "Anna" } : null,
+  })),
   ...{ next: null, total: ids.length, ruled_out: 0 },
   ...more,
 });
@@ -36,6 +39,11 @@ const facesInViewer: FaceDetails[] = [
   { id: 16, ...position, person: null },
 ];
 
+const tom = {
+  ...{ id: 2, name: "Tom", hidden: false, faces: 1, photos: 1 },
+  ...{ face_id: 200, face_chosen: false },
+};
+
 type Reply = Response | Promise<Response> | object;
 
 /** What the server has. A test can change it at any time. */
@@ -45,6 +53,11 @@ let server: {
   upload: () => Response;
   asked: { method: string; address: string; body: unknown }[];
   signals: AbortSignal[];
+  /** Who the example is. */
+  who: {
+    person: { id: number; name: string | null } | null;
+    confirmed: boolean;
+  };
 };
 
 beforeEach(() => {
@@ -56,6 +69,7 @@ beforeEach(() => {
     upload: () => Response.json({ id: 1, already_there: false }),
     asked: [],
     signals: [],
+    who: { person: null, confirmed: false },
   };
 });
 
@@ -76,6 +90,21 @@ async function reply(address: string, options?: RequestInit) {
       ...{ id: 9, width: 4, height: 3, taken_at: null, has_location: false },
       ...{ place: null, files: [], faces: facesInViewer },
     });
+  if (/^\/api\/faces\/\d+$/.test(pathname))
+    return Response.json({ id: 15, photo_id: 3, ...server.who });
+  if (pathname === "/api/people" && options?.method !== "POST")
+    return Response.json({ total: 1, people: [tom] });
+  if (pathname.startsWith("/api/people")) {
+    const change = JSON.parse(options?.body as string) as { name?: string };
+    server.asked.push({ method: "POST", address, body: change });
+    const name = change.name ?? "Tom";
+    server.who = { person: { id: 2, name }, confirmed: true };
+    return Response.json({ ...tom, name, answers: [5] });
+  }
+  if (pathname === "/api/faces/undo") {
+    server.who = { person: null, confirmed: false };
+    return new Response(null, { status: 204 });
+  }
   const body = options?.body;
   const isExample = pathname === "/api/search/example";
   if (!isExample && !/similar$|uploads$/.test(pathname))
@@ -517,4 +546,64 @@ test("returns to the login page when the login has ended", async () => {
   await open("/search/example");
   await choose(file());
   screen.getByRole("heading", { name: text.loginTitle });
+});
+
+const whoIs = (name: string) => screen.getByRole("combobox", { name });
+function save(field: HTMLElement, name: string) {
+  fireEvent.change(field, { target: { value: name } });
+  const form = field.closest("form");
+  if (form) fireEvent.submit(form);
+  return settle();
+}
+const changes = () =>
+  server.asked.filter(({ address }) => address.startsWith("/api/people"));
+
+test("a face without similar ones can get a name, and that can be undone", async () => {
+  server.find = () => page([]);
+  await open("/search/face/15");
+  expect(headline()).toBe(text.similarFound(0));
+  await save(whoIs(text.whoIsThis), "Eve");
+  expect(changes()).toEqual([
+    {
+      ...{ method: "POST", address: "/api/people" },
+      body: { faces: [15], name: "Eve", same_name: false },
+    },
+  ]);
+  expect(screen.getByText(text.whoIsExample("Eve", true))).toBeInTheDocument();
+  expect(screen.getByText(text.facesMoved(1, "Eve"))).toBeInTheDocument();
+  await click(button(text.undo));
+  expect(screen.getByText(text.whoIsExample(null, false))).toBeInTheDocument();
+});
+
+test("chosen similar faces go to the same person, whichever page they are on", async () => {
+  server.find = (after) =>
+    after ? page([7], { total: 3 }) : page([9, 8], { next: "0.7_8", total: 3 });
+  await open("/search/face/15");
+  await click(screen.getAllByRole("checkbox")[0]);
+  await click(button(text.olderPhotos));
+  await click(screen.getAllByRole("checkbox")[0]);
+  expect(screen.getByText(text.alsoChosen(2))).toBeInTheDocument();
+
+  const field = whoIs(text.whoIsThis);
+  fireEvent.change(field, { target: { value: "to" } });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await settle();
+  expect(changes()).toEqual([
+    {
+      ...{ method: "POST", address: "/api/people/2/faces" },
+      body: { faces: [15, 90, 70] },
+    },
+  ]);
+  expect(screen.queryByText(text.alsoChosen(2))).toBeNull();
+});
+
+test("a guess can be confirmed, and other faces say who they are", async () => {
+  server.who = { person: { id: 2, name: "Tom" }, confirmed: false };
+  await open("/search/face/15");
+  expect(screen.getByText(text.whoIsExample("Tom", false))).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /Anna/ })).toBeInTheDocument();
+  await click(button(text.thisIs("Tom")));
+  expect(changes()[0]?.address).toBe("/api/people/2/faces");
+  expect(screen.queryByRole("button", { name: text.thisIs("Tom") })).toBeNull();
 });

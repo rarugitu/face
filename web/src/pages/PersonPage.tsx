@@ -12,7 +12,6 @@ import {
   mergePeople,
   moveFaces,
   namePerson,
-  newPerson,
   peopleWithThatName,
   type Person,
   RequestFailed,
@@ -27,7 +26,8 @@ import { Pages } from "../parts/Pages";
 import { SamePerson, type SamePersonQuestion } from "../parts/SamePerson";
 import { peopleCalled } from "../parts/suggestPeople";
 import { useChange } from "../parts/useChange";
-import { useMessage } from "../parts/useMessage";
+import { useGiveFaces } from "../parts/useGiveFaces";
+import { useMessage, useUndone } from "../parts/useMessage";
 import { FROM_LIST } from "../parts/useViewer";
 import { text } from "../text/en";
 import { NotFoundPage } from "./NotFoundPage";
@@ -99,6 +99,7 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
   const newestLook = useRef(0);
   const navigate = useNavigate();
   const showMessage = useMessage();
+  const undone = useUndone();
 
   const look = useCallback(async () => {
     const number = ++newestLook.current;
@@ -124,9 +125,17 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
   }, [id, onLoggedOut, pagesBefore]);
   useEffect(() => {
     void Promise.resolve().then(look);
-  }, [look]);
+  }, [look, undone]);
 
   const { busy, change } = useChange(onLoggedOut, look);
+  const {
+    giveTo,
+    giveToName,
+    question: moveQuestion,
+  } = useGiveFaces(change, ({ name, answers }, moved) => {
+    setChosen(new Set());
+    showMessage(text.facesMoved(moved.length, name ?? ""), answers);
+  });
 
   if (state === "gone")
     return (
@@ -226,47 +235,13 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
   }
 
   /** Does something with the chosen faces, and says so. */
-  function changeFaces(act: () => Promise<string | undefined>) {
+  function changeFaces(act: () => Promise<[string, number[]?]>) {
     if (nobodyChosen) return;
     void change(async () => {
-      const message = await act();
-      if (message === undefined) return undefined;
+      const [message, answers] = await act();
       setChosen(new Set());
-      showMessage(message);
+      showMessage(message, answers);
       return undefined;
-    });
-  }
-
-  function moveTo(other: Person) {
-    changeFaces(async () => {
-      const moved = await moveFaces(other.id, chosenFaces);
-      return text.facesMoved(chosenFaces.length, moved.name ?? "");
-    });
-  }
-
-  function moveToName(newName: string, sameName = false) {
-    changeFaces(async () => {
-      try {
-        const moved = await newPerson(chosenFaces, newName, sameName);
-        return text.facesMoved(chosenFaces.length, moved.name ?? "");
-      } catch (error) {
-        const people = peopleWithThatName(error);
-        if (!people) throw error;
-        setQuestion({
-          title: text.sameNameTitle(newName),
-          explanation: text.sameNameExplanation(newName),
-          face: chosenFaces[0] ?? null,
-          people,
-          onSame: moveTo,
-          other: {
-            button: text.otherPerson(newName),
-            onChoose: () => {
-              moveToName(newName, true);
-            },
-          },
-        });
-        return undefined;
-      }
     });
   }
 
@@ -416,8 +391,8 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
                 aria-disabled={nobodyChosen}
                 onClick={() => {
                   changeFaces(async () => {
-                    await moveFaces(id, chosenFaces);
-                    return text.facesConfirmed(chosenFaces.length);
+                    const { answers } = await moveFaces(id, chosenFaces);
+                    return [text.facesConfirmed(chosenFaces.length), answers];
                   });
                 }}
               >
@@ -430,7 +405,7 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
                   if (onlyFace === undefined) return;
                   changeFaces(async () => {
                     await choosePicture(id, onlyFace);
-                    return text.mainPictureChanged;
+                    return [text.mainPictureChanged];
                   });
                 }}
               >
@@ -450,8 +425,8 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
                 aria-disabled={nobodyChosen}
                 onClick={() => {
                   changeFaces(async () => {
-                    await takeFacesAway(id, chosenFaces);
-                    return text.facesTakenAway(chosenFaces.length);
+                    const { answers } = await takeFacesAway(id, chosenFaces);
+                    return [text.facesTakenAway(chosenFaces.length), answers];
                   });
                 }}
               >
@@ -556,11 +531,11 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
             people={others}
             onPerson={(other) => {
               closeDialog();
-              moveTo(other);
+              giveTo(other, chosenFaces);
             }}
             onName={(newName) => {
               closeDialog();
-              moveToName(newName);
+              giveToName(newName, chosenFaces);
             }}
             extraButton={<CancelButton onClick={closeDialog} />}
           />
@@ -587,6 +562,7 @@ function OnePerson(props: { id: number; onLoggedOut: () => void }) {
           </Form>
         </Dialog>
       )}
+      {moveQuestion}
       {question && (
         <SamePerson
           question={question}

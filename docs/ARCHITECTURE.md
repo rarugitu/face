@@ -186,6 +186,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - The answer before it counts again. If there is none, the software decides again, so the question comes back. This way a slip of the finger never costs an earlier answer (`P5`).
 - It undoes one particular answer. If someone else has answered since, that newer answer still counts.
 - An undone answer still keeps its person or group from being removed, because the record must not lose it.
+- Moving, confirming and taking away faces give the numbers of the answers that they stored. `POST /api/faces/undo` takes those back in one step. If the action also made a new person, and nobody has said anything else about them since, that person goes too.
 
 **Groups**
 
@@ -329,6 +330,8 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 - The main picture is at the top, with whether a person chose it, and has a star in the list of faces. "Use as main picture" needs exactly one chosen face. The button that goes back to the automatic picture never disappears, so the focus is not lost.
 - `SamePerson` asks before every merge, because it cannot be undone. It also shows the people from a "name taken" answer, and offers to use the name for someone else.
 - Moving, confirming, taking away and hiding never ask, because a person can correct them. Moving asks only when the typed name is taken.
+- After moving, confirming or taking away, the message offers Undo. It stays when someone goes to another page, until they close it or another message comes. `useUndone` tells the pages to look again.
+- `useGiveFaces` says who some faces are, with a known person or a typed name. The Questions page and the page with similar faces use it too.
 - `useChange` runs one change at a time and loads everything again afterwards, because moving a face can pull others along. If a person or face is gone, it says that nothing was saved.
 
 ## Asking about doubtful faces
@@ -338,6 +341,7 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 - `GET /api/questions` gives the number of open questions and the next 10. Each has up to 4 confirmed faces of the person, the most similar first. With `limit=0` it only counts.
 - `POST /api/questions/answers` stores an answer, and `POST /api/questions/answers/<id>/undo` undoes it. Both give the next questions too, because an answer can close, change or add others.
 - `first` in a request names the face on the screen. Its question stays first while it is open, so it is not replaced by a more similar one.
+- "Someone else" moves the face to another person or a new one, with the same request as the page of a person. `instead_of` names the person in the question, so the answer about them is "no".
 - An answer counts even if its question has just been closed. What a person says about a face is always worth keeping.
 
 How the page stays quick without mixing up answers:
@@ -380,6 +384,7 @@ How the page stays quick without mixing up answers:
 
 - `PhotoViewer` lies on top of the page that lists the photos. That page stays as it is, and tells the viewer which photo comes before and after.
 - `useViewer` keeps the open photo in the web address, such as `/photos/12`, together with the search behind it. The page and the photo need routes that share one element, as in `App.tsx`.
+- The page with similar faces (`SimilarFacesPage.tsx`) says who the face is, and lets people change that, also when nothing similar was found. Similar faces that they tick go to the same person in the same step, from all pages of the results.
 - `FaceLink` leads from a face to its person, and to similar faces. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - The arrow keys show other photos. In full size they look around instead. Single letters do nothing, because they would get in the way of speech control.

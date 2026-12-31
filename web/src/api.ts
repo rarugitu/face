@@ -78,8 +78,18 @@ export interface SearchPage extends ResultPage {
   left_out: { date: "none" | null; place: NoTown | null; photos: number }[];
 }
 
+export interface SimilarPhoto {
+  id: number;
+  taken_at: string | null;
+  /** The most similar face in this photo. */
+  face_id: number;
+  /** Empty if nobody has named that face. */
+  person: { id: number; name: string } | null;
+}
+
 /** Photos with faces that look like an example, the most similar first. */
 export interface SimilarPage extends ResultPage {
+  photos: SimilarPhoto[];
   /** Photos left out because someone said that they show someone else. */
   ruled_out: number;
   /** The photo that the example is in, if it is in the library. */
@@ -379,6 +389,21 @@ export interface Person {
   face_chosen: boolean;
 }
 
+/** After a change to someone's faces, with the numbers of the answers that it stored. */
+export interface ChangedPerson extends Person {
+  answers: number[];
+}
+
+/** One face, and who it is now. */
+export interface OneFace {
+  id: number;
+  photo_id: number;
+  /** By a person, and not a guess. */
+  confirmed: boolean;
+  /** Without a name, this is a group of similar faces. */
+  person: { id: number; name: string | null } | null;
+}
+
 export type PeopleKind = "named" | "unnamed" | "hidden";
 
 export interface PeoplePage {
@@ -429,6 +454,11 @@ export async function getFaces(id: number, before?: number): Promise<FacePage> {
   return (await response.json()) as FacePage;
 }
 
+export async function getFace(id: number): Promise<OneFace> {
+  const response = await request(`/api/faces/${String(id)}`);
+  return (await response.json()) as OneFace;
+}
+
 /** `sameName` says that there really are two people with this name. Also in `newPerson`. */
 export function namePerson(
   id: number,
@@ -444,13 +474,28 @@ export function namePerson(
   );
 }
 
-/** Moves faces to someone who is not in the library yet. */
+async function readChanged(
+  response: Promise<Response>,
+): Promise<ChangedPerson> {
+  return (await (await response).json()) as ChangedPerson;
+}
+
+/**
+ * Moves faces to someone who is not in the library yet. `insteadOf` is the person that the software
+ * asked about. Also in `moveFaces`.
+ */
 export function newPerson(
   faces: number[],
   name: string,
-  sameName = false,
-): Promise<Person> {
-  return readPerson(post("/api/people", { faces, name, same_name: sameName }));
+  more: { sameName?: boolean; insteadOf?: number | undefined } = {},
+): Promise<ChangedPerson> {
+  const { sameName = false, insteadOf } = more;
+  return readChanged(
+    post("/api/people", {
+      ...{ faces, name, same_name: sameName },
+      instead_of: insteadOf,
+    }),
+  );
 }
 
 /** Joins the others into the person `id`. */
@@ -459,12 +504,26 @@ export function mergePeople(id: number, others: number[]): Promise<Person> {
 }
 
 /** Confirms the faces that are this person already. */
-export function moveFaces(id: number, faces: number[]): Promise<Person> {
-  return readPerson(post(`${personAddress(id)}/faces`, { faces }));
+export function moveFaces(
+  id: number,
+  faces: number[],
+  insteadOf?: number,
+): Promise<ChangedPerson> {
+  return readChanged(
+    post(`${personAddress(id)}/faces`, { faces, instead_of: insteadOf }),
+  );
 }
 
-export function takeFacesAway(id: number, faces: number[]): Promise<Person> {
-  return readPerson(post(`${personAddress(id)}/faces/remove`, { faces }));
+export function takeFacesAway(
+  id: number,
+  faces: number[],
+): Promise<ChangedPerson> {
+  return readChanged(post(`${personAddress(id)}/faces/remove`, { faces }));
+}
+
+/** Takes back one of the three changes above. */
+export async function undoAnswers(answers: number[]): Promise<void> {
+  await post("/api/faces/undo", { answers });
 }
 
 /** Makes one of their faces the main picture. This also confirms it. */

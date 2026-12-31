@@ -588,6 +588,38 @@ select {
   width: 9rem;
 }
 
+.who-is > div {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.who-is p {
+  margin-block: 0 0.5rem;
+}
+
+.similar-face {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding-block: 0.25rem;
+  cursor: pointer;
+}
+
+.similar-face .face {
+  width: 2.75rem;
+}
+
+.similar-face span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.similar-face small {
+  display: block;
+  color: var(--quiet);
+}
+
 /* The size of this box is what the photo is fitted into. */
 .example-photo {
   container-type: size;

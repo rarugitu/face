@@ -59,6 +59,8 @@ export function useSearch<Found extends ResultPage>(
   before: string[] | undefined,
   onLoggedOut: () => void,
   find: (query: string) => Promise<Found>,
+  /** Another number asks again, because something in the library has changed. */
+  version = 0,
 ) {
   const [answer, setAnswer] = useState<Answer<Found>>();
   const [attempt, setAttempt] = useState(0);
@@ -89,7 +91,7 @@ export function useSearch<Found extends ResultPage>(
     return () => {
       isOld = true;
     };
-  }, [query, before, attempt, onLoggedOut, find]);
+  }, [query, before, attempt, onLoggedOut, find, version]);
 
   const again = useCallback(() => {
     setAttempt((last) => last + 1);

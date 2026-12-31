@@ -96,6 +96,20 @@ test("naming, merging and correcting people with only the keyboard", async ({
   await page.keyboard.press("Enter");
   await expect(page.getByText(text.facesMoved(1, "Tom"))).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(6);
+
+  // That was a slip, so back and once more.
+  await press(button(page, text.undo));
+  await expect(page.getByText(text.undone)).toBeFocused();
+  await expect(page.getByRole("checkbox")).toHaveCount(7);
+  expect(await countFaces(page, "Tom")).toBe(2);
+  await press(face(page, 1), "Space");
+  await press(button(page, text.moveFaces));
+  await page.keyboard.type("to");
+  await expect(page.getByRole("option", { name: "Tom" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(text.facesMoved(1, "Tom"))).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(6);
   await press(face(page, 1), "Space");
   await press(button(page, text.takeFacesAway("Anna")));
   await expect(page.getByText(text.facesTakenAway(1))).toBeVisible();

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router";
-import { previewAddress, type SimilarPage } from "../api";
+import { previewAddress, type SimilarPage, type SimilarPhoto } from "../api";
 import { text } from "../text/en";
 import { FaceLink } from "./FaceLink";
 import { PhotoGrid } from "./PhotoGrid";
@@ -31,6 +31,10 @@ export function SimilarPhotos(props: {
   inHistory: boolean;
   /** What the page calls the example, if it has to be told apart from others. */
   example?: string | undefined;
+  /** For choosing the similar faces. */
+  below?: (photo: SimilarPhoto) => ReactNode;
+  /** Another number searches again. */
+  version?: number;
   onLoggedOut: () => void;
 }) {
   const { find, place, address, example, onLoggedOut } = props;
@@ -39,6 +43,7 @@ export function SimilarPhotos(props: {
     place.before,
     onLoggedOut,
     find,
+    props.version,
   );
   const viewer = useViewer(address, `${address}/photos`);
   const neighbours = useResultNeighbours(answer, viewer.id, onLoggedOut, find);
@@ -118,6 +123,9 @@ export function SimilarPhotos(props: {
       {found && (
         <>
           <p>{found.total > 0 ? text.onlySimilar : text.nothingSimilar}</p>
+          {props.below && found.photos.length > 0 && (
+            <p>{text.chooseSimilar}</p>
+          )}
           {found.ruled_out > 0 && <p>{text.ruledOut(found.ruled_out)}</p>}
           {found.photo_id !== undefined && (
             <p>
@@ -129,6 +137,13 @@ export function SimilarPhotos(props: {
           {found.photos.length > 0 && (
             <PhotoGrid
               addressOf={viewer.addressOf}
+              below={
+                props.below &&
+                ((id) => {
+                  const photo = found.photos.find((one) => one.id === id);
+                  return photo && props.below?.(photo);
+                })
+              }
               state={props.inHistory ? { before: answer?.before } : {}}
               photos={found.photos.map((photo) => ({
                 id: photo.id,

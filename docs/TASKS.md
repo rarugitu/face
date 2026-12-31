@@ -136,6 +136,11 @@ Every task also has to meet the rules in `AGENTS.md`: tests for each requirement
     - "Deleting a … person also deletes the related face data." The app forgets the name and the answers. The faces stay, because their photos stay, and form a group without a name again.
     - "Old backups expire on a set schedule." In version 1 they stay until the owner deletes them. T33 could do this for the nightly backups.
 
+- [x] **T25 Corrections from the trial**: `P1` `P3` `P4`
+  - Needs: T14, T18
+  - Build: "Someone else" on the Questions page, for known and new people. Undo after moving, confirming or taking away faces. Naming a face on the page with similar faces, together with similar ones.
+  - Done when: each works with only the keyboard, and undoing brings back exactly what was there before.
+
 - [ ] **T23 Version 1 trial** (**Owner**)
   - Needs: all tasks above except T03
   - Build: run the version 1 list in section 10 of the PRD with 1,000 real photos, in Chrome, Edge and Safari.

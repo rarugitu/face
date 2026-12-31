@@ -19,7 +19,7 @@ import { SamePerson, type SamePersonQuestion } from "../parts/SamePerson";
 import { ScanStatus } from "../parts/ScanStatus";
 import { useChange } from "../parts/useChange";
 import { useKeepInPlace } from "../parts/useKeepInPlace";
-import { useMessage } from "../parts/useMessage";
+import { useMessage, useUndone } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
 import { text } from "../text/en";
 
@@ -173,6 +173,7 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
   const [looksLeft, setLooksLeft] = useState(LOOKS_AFTERWARDS);
   const newestLook = useRef(0);
   const showMessage = useMessage();
+  const undone = useUndone();
 
   /** `anew` also puts the groups in order again, and leaves out those that are done. */
   const look = useCallback(
@@ -208,7 +209,7 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
   );
   useEffect(() => {
     void Promise.resolve().then(() => look());
-  }, [look]);
+  }, [look, undone]);
   useRepeat(look, looksLeft > 0);
 
   // What had the focus can disappear: a field once its group has a name, for example.
