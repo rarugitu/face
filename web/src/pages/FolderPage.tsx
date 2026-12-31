@@ -104,7 +104,11 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
         </>
       )}
       {folder?.several && (
-        <FolderList folders={folder.folders} onRemove={setForgetting} />
+        <FolderList
+          folders={folder.folders}
+          mayRemove={!mayHaveMoved}
+          onRemove={setForgetting}
+        />
       )}
       {folder && folder.gone_count > 0 && (
         <section>
@@ -208,7 +212,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
         >
           <Form
             button={text.remove}
-            reasons={{ 409: text.folderIsBack }}
+            reasons={{ 409: text.folderIsBack, 423: text.goneWait }}
             onSend={async () => {
               if (forgetting.id !== null)
                 showMessage(text.removed(await forgetFolder(forgetting.id)));

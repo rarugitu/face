@@ -52,6 +52,10 @@ class Connected(Exception):  # noqa: N818  # not an error
     """The folder is still there, so the library does not forget it."""
 
 
+class Checking(Exception):  # noqa: N818  # not an error
+    """A photo that seems to be gone may have moved to a folder that is still being checked."""
+
+
 @dataclass
 class Listing:
     files: dict[str, Found] = field(default_factory=dict[str, Found])
@@ -380,8 +384,8 @@ def forget(engine: Engine, storage: Storage | None, source_id: int, folders: Pho
     """Removes a folder that the owner has disconnected on purpose, with its photos (A8).
 
     Photos that are also in another folder or among the uploads stay. Raises Connected when the
-    folder is still there, and OSError when nobody can say. If this stops halfway, asking again
-    does the rest. Gives the number of photos removed.
+    folder is still there, Checking while others are checked, and OSError when nobody can say.
+    If this stops halfway, asking again does the rest. Gives the number of photos removed.
     """
     with Session(engine) as session, session.begin():
         wait_for_other_changes(session)
@@ -390,8 +394,11 @@ def forget(engine: Engine, storage: Storage | None, source_id: int, folders: Pho
         )
         if name is None:
             return 0
-        if name in folders.look():
+        others = folders.look()
+        if name in others:
             raise Connected
+        if is_checking(session, others):
+            raise Checking
         session.execute(
             update(PhotoFile)
             .where(PhotoFile.source_id == source_id, PhotoFile.missing_since.is_(None))

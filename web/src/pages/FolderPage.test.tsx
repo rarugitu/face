@@ -106,6 +106,15 @@ test("removes a folder that was disconnected only after asking", async () => {
   expect(screen.queryByRole("button", button)).not.toBeInTheDocument();
 });
 
+test("a folder is not removed while others are being checked", async () => {
+  const old = { ...off, connected: false, only_here: 38 };
+  open({ ...several, checking: true, folders: [one, old] });
+  await screen.findByText(text.goneWait);
+  expect(
+    screen.queryByRole("button", { name: text.removeFolder(old.name) }),
+  ).not.toBeInTheDocument();
+});
+
 test("a missing photo may have moved to a folder that is not checked yet", async () => {
   const gone = [{ id: 7, path: "Family/one.jpg", missing_since: null }];
   open({ ...several, checking: true, gone, gone_count: 1 });

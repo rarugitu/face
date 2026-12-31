@@ -71,6 +71,9 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     folder.connect(engine, name)
                 if connected is not None and (back := now.keys() - connected):
                     folder.look_again(engine, back)
+                if connected and connected - now.keys():
+                    # The photos of a folder that is gone may have moved to one of the others.
+                    folder.look_again(engine, now)
                 connected = set(now)
                 if time.monotonic() >= check_at:
                     folder.look_again(engine, now)

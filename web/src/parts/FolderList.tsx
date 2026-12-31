@@ -11,6 +11,7 @@ function describeProblem(folder: OneFolder): string | undefined {
 /** Several photo folders, each with what is wrong with it. */
 export function FolderList(props: {
   folders: OneFolder[];
+  mayRemove: boolean;
   onRemove: (folder: OneFolder) => void;
 }) {
   const connected = props.folders.filter((folder) => folder.connected);
@@ -41,6 +42,7 @@ export function FolderList(props: {
         <section>
           <h2>{text.oldFolders}</h2>
           <p>{text.oldFoldersExplanation}</p>
+          {!props.mayRemove && <p>{text.goneWait}</p>}
           <ul className="files">
             {old.map((folder) => (
               <li key={folder.name}>
@@ -48,15 +50,17 @@ export function FolderList(props: {
                   <strong className="path">{folder.name}</strong>{" "}
                   {text.onlyHere(folder.only_here ?? 0)}
                 </span>
-                <button
-                  type="button"
-                  aria-label={text.removeFolder(folder.name)}
-                  onClick={() => {
-                    props.onRemove(folder);
-                  }}
-                >
-                  {text.remove}
-                </button>
+                {props.mayRemove && (
+                  <button
+                    type="button"
+                    aria-label={text.removeFolder(folder.name)}
+                    onClick={() => {
+                      props.onRemove(folder);
+                    }}
+                  >
+                    {text.remove}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

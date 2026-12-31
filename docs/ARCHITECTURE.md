@@ -158,7 +158,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 - **Each is checked for itself,** with its own time and its own problem. So a folder that is off, empty or no longer allowed keeps all of its photos, and the others go on.
 - **An empty one is always a problem,** even if it never held a photo. A folder that is not connected is an empty one on the disk of the Pi.
 - **A folder that hangs** cannot be interrupted. So the scanner looks through a folder, and reads photos, in a thread of its own (`reach.work_on`). It asks every few seconds whether the folder still answers, and leaves the thread behind after 30 seconds without an answer.
-- **A photo that moves from one folder to another** keeps its faces, as within one folder. In between, it can look as if it was gone. So missing photos cannot be removed until all folders are checked.
+- **A photo that moves from one folder to another** keeps its faces, as within one folder. In between, it can look as if it was gone. So nothing can be removed until all folders are checked, and the scanner checks them again when one was disconnected.
 - **Folders come and go while Face runs.** When a folder is no longer there at all, the owner has disconnected it. Nothing happens to its photos. The "Photo folder" page then offers to remove them (`folder.forget`), except those that are also somewhere else. That works only while the folder is not there.
 
 **A folder on a NAS** (`A10`, `A11`, `D6`)

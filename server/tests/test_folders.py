@@ -466,6 +466,22 @@ def test_a_disconnected_folder_keeps_its_photos_until_the_owner_removes_them(
     assert home.owner.post("/api/folder/forget", json=forget).json() == {"removed": 0}
 
 
+def test_a_folder_is_not_forgotten_before_the_others_are_checked(home: Home):
+    """Its photos may have moved to one of them."""
+    home.scan()
+    home.name_everyone()
+    number = home.state()[ANNA]["id"]
+    (home.anna / "2023" / "lake.png").rename(home.tom / "lake.png")
+    home.disconnect(home.anna)
+    now = home.folders.now()
+    folder.look_again(home.engine, now)
+    forget = {"id": number}
+    assert home.owner.post("/api/folder/forget", json=forget).status_code == 423
+    assert folder.check_all_requested(home.engine, now)
+    assert home.owner.post("/api/folder/forget", json=forget).json() == {"removed": 0}
+    assert home.ask("SELECT count(*) FROM answers") == [(2,)]
+
+
 def test_only_folders_can_be_forgotten(home: Home):
     home.scan()
     upload = home.owner.post("/api/uploads", params={"name": "a.png"}, content=picture(BLUE))

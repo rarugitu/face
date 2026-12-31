@@ -197,6 +197,8 @@ def folder_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             return Removed(removed=folder.forget(engine, storage, one.id, folders))
         except folder.Connected:
             raise HTTPException(409, "still connected") from None
+        except folder.Checking:
+            raise HTTPException(423, "still looking") from None
         except OSError as error:
             raise HTTPException(503, "no way to tell") from error
 
