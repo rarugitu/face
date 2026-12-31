@@ -87,8 +87,8 @@ def history(session: Session, face_id: int, login: Login) -> History:
     rows = session.execute(
         text("""
             SELECT a.id, a.person_id, p.name AS person, a.answer, a.user_id, a.answered_at,
-            who.name AS who, u.answer_id IS NOT NULL AS is_undone, u.undone_at,
-            u.user_id AS undone_by, undoer.name AS undoer
+            who.shown_name AS who, u.answer_id IS NOT NULL AS is_undone, u.undone_at,
+            u.user_id AS undone_by, undoer.shown_name AS undoer
             FROM answers a JOIN people p ON p.id = a.person_id
             LEFT JOIN users who ON who.id = a.user_id
             LEFT JOIN undone_answers u ON u.answer_id = a.id

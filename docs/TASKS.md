@@ -178,4 +178,5 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
   - It can be wrong now and then, such as with closed eyes on a small face. "The same picture" in `ARCHITECTURE.md` has the numbers.
 - [x] **T38 Photos on a map:** `F7`. The page "Location". Its touches have not been tried on real phones yet. T37 does that.
 - [x] **T39 Logging in through iam, and visitors:** `U9` `U10` `U4`. Replaces the family passwords of T34. T30 has to set `FACE_ADDRESS`, `FACE_IAM_ADDRESS` and the way to iam in the network policy.
+- [x] **T45 The owner's name from iam:** `U9`. The owner sees both names, such as `anna (Owner)`. Family members have only their name from iam.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)

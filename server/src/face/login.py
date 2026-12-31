@@ -85,7 +85,7 @@ class Account(BaseModel):
 
     @classmethod
     def of(cls, user: User) -> Self:
-        return cls(name=user.name, role=user.role)
+        return cls(name=user.shown_name, role=user.role)
 
 
 class SessionState(BaseModel):
@@ -314,12 +314,14 @@ def has_users(session: Session) -> bool:
 def find_or_add(session: Session, person: Person) -> int:
     """The account of someone who comes from iam. Family members get one at their first login.
 
-    There is only one owner account. Whoever has that role in iam uses it.
+    There is only one owner account. Whoever has that role in iam uses it, and it shows their name
+    there too.
     """
     owner = session.scalar(select(User.id).where(User.role == Role.OWNER))
     if owner is None:  # it has to come first, because /api/setup only works without any account
         raise LoginError(Problem.FAILED)
     if person.role is Role.OWNER:
+        session.execute(update(User).where(User.id == owner).values(iam_name=person.name))
         return owner
     known = select(User.id).where(User.iam_id == person.iam_id)
     for number in count(1):
@@ -471,8 +473,10 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
         includes the commands that help with scanning.
         """
         with Session(engine) as session:
-            old_hash = session.scalar(select(User.password_hash).where(User.id == login.user_id))
-        count_attempt(engine, login.account.name)
+            name, old_hash = session.execute(
+                select(User.name, User.password_hash).where(User.id == login.user_id)
+            ).one_or_none() or ("", None)
+        count_attempt(engine, name)
         if not passwords.matches(change.current.get_secret_value(), old_hash):
             raise HTTPException(403, "wrong password")
         new_hash = passwords.hash(change.new.get_secret_value())
@@ -494,6 +498,6 @@ def login_routes(engine: Engine, passwords: Passwords, settings: Settings) -> AP
             )
             for helpers in (HelperLogin, HelperAttempt):
                 session.execute(delete(helpers).where(helpers.user_id == login.user_id))
-            forget_failures(session, login.account.name)
+            forget_failures(session, name)
 
     return router

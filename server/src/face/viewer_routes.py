@@ -160,7 +160,7 @@ def different_from(
 ) -> list[DifferentDetails]:
     """What people said about these copies of one picture."""
     rows = session.execute(
-        select(DifferentPicture, User.name)
+        select(DifferentPicture, User.shown_name)
         .outerjoin(User, User.id == DifferentPicture.user_id)
         .where(
             or_(DifferentPicture.photo_id.in_(photo_ids), DifferentPicture.other_id.in_(photo_ids))

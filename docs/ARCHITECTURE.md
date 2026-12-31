@@ -567,6 +567,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 4. The note says who this is and which roles they have in Face. Then Face makes a login of its own, as for the password. iam is not asked again.
 
 - **Roles.** Without `owner` or `family`, nobody gets in. With `family`, someone gets an account at their first login, found by their number in iam and never by their name. If the name is taken, a number follows it. The role `owner` opens the first account, so there is always exactly one owner, and no route changes a role.
+- **The owner has two names.** The first account keeps the name from the setup, because the password belongs to it. Each login through iam also stores the name from there, and people see both, such as `anna (Owner)`. The database makes that text (`shown_name`). Family members have only their name from iam.
 - **Nobody gets in through iam before the first account exists.**
 - **How long.** These logins last 7 days, and those with the password 30. Only a new login shows whether iam still lets someone in, so that is how long a role that was taken away can still work. Removing the account in Face ends its logins at once.
 - **Logging out** also ends the login at iam. Otherwise the next person at the same computer would be in with one click.

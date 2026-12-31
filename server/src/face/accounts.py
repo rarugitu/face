@@ -29,7 +29,7 @@ class ListedAccount(BaseModel):
 
     @classmethod
     def of(cls, user: User) -> Self:
-        return cls.model_validate(user, from_attributes=True)
+        return cls(id=user.id, name=user.shown_name, role=user.role, created_at=user.created_at)
 
 
 class Accounts(BaseModel):

@@ -53,6 +53,7 @@ FACE_IAM_ADDRESS=https://iam.example.com
 
 To try it on your own computer, without HTTPS, create a second client named `face-dev`. Its addresses are `http://127.0.0.1/api/login/iam/back` and `http://127.0.0.1:8080/login`. In `deploy/.env`, leave out `FACE_ADDRESS` and add `FACE_IAM_CLIENT=face-dev`.
 
+- **You see both of your names,** such as `anna (Owner)`: the one from iam, and the one of the first account. With the password, log in with the name of the first account.
 - **A family member gets an account at their first login.** You then see it on the "Family accounts" page.
 - **To remove someone,** first take their role away in iam, and then remove the account in Face. If you only do it in iam, they can stay logged in for up to 7 days.
 - **If iam or the internet is down,** nobody new can log in through it. The first account still works with its password.

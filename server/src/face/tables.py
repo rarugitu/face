@@ -9,6 +9,7 @@ from sqlalchemy import (
     REAL,
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     Double,
     Enum,
@@ -115,12 +116,23 @@ class User(Table):
             " AND (role = 'family') = (iam_id IS NOT NULL)",
             name="way_to_log_in",
         ),
+        CheckConstraint("role = 'owner' OR iam_name IS NULL", name="only_owner_has_two_names"),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str]
     password_hash: Mapped[str | None]
     iam_id: Mapped[str | None] = mapped_column(unique=True)
+    # The owner's name in iam, from their latest login there. The password still needs "name".
+    iam_name: Mapped[str | None]
+    # What people see. Never use it to find an account.
+    shown_name: Mapped[str] = mapped_column(
+        Computed(
+            "CASE WHEN lower(iam_name) <> lower(name) THEN iam_name || ' (' || name || ')'"
+            " ELSE name END",
+            persisted=True,
+        )
+    )
     role: Mapped[Role] = mapped_column(one_of(Role, "role"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

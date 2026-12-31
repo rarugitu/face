@@ -84,9 +84,44 @@ def test_the_owner_role_opens_the_first_account(
     app: FastAPI, iam: FakeIam, owner: TestClient, roles: list[str]
 ):
     client = log_in(app, someone("someone", *roles), iam)
-    assert account(client) == {"name": "Owner", "role": "owner"}
+    assert account(client) == {"name": "someone (Owner)", "role": "owner"}
     assert len(client.get("/api/accounts").json()["accounts"]) == 1
     assert TestClient(app).post("/api/login", json=OWNER).status_code == 200, "still works"
+
+
+def test_the_owner_is_shown_with_the_name_from_iam(app: FastAPI, iam: FakeIam, owner: TestClient):
+    eve = log_in(app, EVE, iam)
+    log_in(app, someone("anna", "owner"), iam)
+    # Everywhere, and also for logins from before.
+    assert account(owner) == {"name": "anna (Owner)", "role": "owner"}
+    listed = owner.get("/api/accounts").json()["accounts"]
+    assert [one["name"] for one in listed] == ["anna (Owner)", "eve"]
+    assert account(eve) == {"name": "eve", "role": "family"}, "only their name from iam"
+
+    # The latest name counts, and the same name is not shown twice.
+    log_in(app, someone("anna.new", "owner"), iam)
+    assert account(owner) == {"name": "anna.new (Owner)", "role": "owner"}
+    log_in(app, someone("owner", "owner"), iam)
+    assert account(owner) == {"name": "Owner", "role": "owner"}
+
+
+def test_the_password_still_belongs_to_the_first_name(
+    app: FastAPI, iam: FakeIam, owner: TestClient
+):
+    log_in(app, someone("anna", "owner"), iam)
+    for name in ("anna", "anna (Owner)"):
+        answer = TestClient(app).post("/api/login", json={**OWNER, "name": name})
+        assert answer.status_code == 401
+    for _ in range(3):
+        wrong = {"current": "wrong", "new": "another password"}
+        assert owner.post("/api/password", json=wrong).status_code == 403
+    change = {"current": OWNER["password"], "new": "another password"}
+    assert owner.post("/api/password", json=change).status_code == 204
+    # Counted for the first name, and forgotten again after the right password.
+    for _ in range(4):
+        assert TestClient(app).post("/api/login", json=OWNER).status_code == 401
+    new = {**OWNER, "password": "another password"}
+    assert TestClient(app).post("/api/login", json=new).status_code == 200
 
 
 @pytest.mark.parametrize("roles", [[], ["admin"], "owner", None, [["owner"]]])
