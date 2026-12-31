@@ -323,14 +323,16 @@ async function openOnPhone(
       fireEvent[`pointer${type}`](image, {
         ...{ pointerType: "touch", pointerId, clientX, clientY },
       });
-  return {
-    area,
-    box,
-    down: finger("Down"),
-    move: finger("Move"),
-    up: finger("Up"),
-    cancel: finger("Cancel"),
-  };
+  const [down, move] = [finger("Down"), finger("Move")];
+  const [up, cancel] = [finger("Up"), finger("Cancel")];
+  // React adds the listeners a moment after the photo appears. No finger is that quick.
+  await vi.waitFor(() => {
+    down(9, [200, 200]);
+    move(9, [190, 200]);
+    expect(box.style.translate).toBe("-10px");
+  });
+  cancel(9, [190, 200]);
+  return { area, box, down, move, up, cancel };
 }
 
 test("a finger swipes to other photos", async () => {
