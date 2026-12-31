@@ -165,7 +165,7 @@ The NAS itself decides when its disks go to sleep: in DSM, under **Control Panel
 | Previews | On the SSD of the Pi |
 | Backups of the database | On the NAS, in `face-backups` |
 
-k3s keeps the database and the previews in `/var/lib/rancher/k3s/storage`. They stay there even when someone deletes Face from k3s.
+k3s keeps the database and the previews in `/var/lib/rancher/k3s/storage`, unless its ConfigMap `local-path-config` names another folder. They stay there even when someone deletes Face from k3s.
 
 A library from the Mac cannot be moved here: the Pi starts with a new scan.
 
