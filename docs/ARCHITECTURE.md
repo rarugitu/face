@@ -409,7 +409,7 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 
 **Changing people.** Code that changes people or answers calls `wait_for_other_changes` first, and then `record_answers`, `undo_answer`, `answers_changed` or `person_changed`. These update all matches and questions at once. Only putting faces into groups is left to the scanner, which does it a moment later.
 
-**Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one.
+**Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one. With 3,000 movies of 10 moments on top of that, one answer took 0.3 seconds, and matching a movie 0.2 seconds, on a MacBook with Postgres limited to two cores.
 
 ## Search
 

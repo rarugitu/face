@@ -332,12 +332,14 @@ def similar_faces(session: Session, vector: Sequence[float]) -> list[SimilarFace
                 WHERE v.model = :model
                 AND f.photo_id NOT IN (SELECT id FROM photos WHERE copy_of IS NOT NULL)
             ) AS compared
-            WHERE similarity >= CASE WHEN in_movie THEN :movie_lower ELSE :lower END
+            WHERE similarity >= :lowest  -- twice as fast, because it needs no join
+            AND similarity >= CASE WHEN in_movie THEN :movie_lower ELSE :lower END
             ORDER BY similarity DESC, face_id
         """),
         {
             "vector": Vector(list(vector)).to_text(),
             "model": RULES.model,
+            "lowest": RULES.lowest,
             "lower": RULES.lower,
             "movie_lower": RULES.limits(in_movie=True)[1],
         },
