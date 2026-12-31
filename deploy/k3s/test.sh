@@ -84,15 +84,17 @@ docker run --detach --name "$name" --hostname pi --network "$name" --privileged 
       --kubelet-arg "eviction-hard=nodefs.available<1%,imagefs.available<1%"' >/dev/null
 address=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name")
 
-# The NAS. Its two folders are on disks of their own, as with NFS. The one with the photos is read-only
+# The NAS. Its folders are on disks of their own, as with NFS. The one with the photos is read-only
 # from the first moment, which only "overlay" can do here. Making it read-only a moment later would
 # count for the Pi, but not for the containers.
 turn_nas_on() {
   on_node 'mount -t overlay -o ro,lowerdir=/nas/photos:/nas/empty overlay /mnt/face/photos/nas
-    mount --bind /nas/uploads /mnt/face/uploads/nas'
+    mount --bind /nas/uploads /mnt/face/uploads/nas
+    mount --bind /nas/backups /mnt/face/backups/nas'
 }
-turn_nas_off() { on_node 'umount /mnt/face/photos/nas /mnt/face/uploads/nas'; }
+turn_nas_off() { on_node 'umount /mnt/face/photos/nas /mnt/face/uploads/nas /mnt/face/backups/nas'; }
 on_node 'umask 022; mkdir -p /mnt/face/photos/nas /mnt/face/uploads/nas /nas/photos /nas/uploads /nas/empty
+  mkdir -p /mnt/face/backups/nas /nas/backups; mount -t tmpfs backups /nas/backups; chmod 777 /nas/backups
   mount -t tmpfs photos /nas/photos; mount -t tmpfs uploads /nas/uploads
   chmod 777 /nas/photos /nas/uploads' # even if the NAS would let Face change the photos
 on_node 'cat >/nas/photos/one.heic' <../../server/tests/fixtures/rotated.heic
@@ -413,6 +415,75 @@ client nas-is-on || fail "Face does not see that the NAS is back"
 client scanned || fail "not everything was scanned"
 [ "$(pods)" = "$before" ] || fail "something had to start again: $(pods)"
 show_most_memory scanner
+
+step "Nightly backups"
+for part in server scanner; do
+  kubectl exec "deployment/$part" -- sh -c '[ ! -e /backups ] && ! grep -i backup /proc/mounts' </dev/null \
+    || fail "the $part can see the backups"
+done
+[ "$(kubectl get cronjob backup --output jsonpath='{.spec.schedule} {.spec.suspend}')" = "30 3 * * * false" ] \
+  || fail "there is no backup each night"
+
+job_by_hand() { # name, changes for sed. Does not wait long for the NAS, and does not try again.
+  kubectl create job "$1" --from cronjob/backup --dry-run=client --output yaml </dev/null \
+    | sed -e 's/--wait=600/--wait=5/; s/backoffLimit: 2/backoffLimit: 0/' -e "$2" \
+    | apply --namespace face
+}
+backup_by_hand() { # name, complete or failed
+  job_by_hand "$1" ""
+  kubectl wait "job/$1" --for "condition=$2" --timeout 120s </dev/null >/dev/null || {
+    kubectl logs "job/$1" </dev/null >&2 || true
+    fail "the backup $1 is not $2"
+  }
+}
+backups() { on_node 'ls -A /nas/backups'; }
+
+# The same pod, but asleep, to look around in it
+job_by_hand look 's/- face-nightly-backup/- sleep/; s/- --wait=.*/- "300"/'
+wait_for "the pod for backups" kubectl exec job/look -- true
+check_limits job/look "/backups/nas /dev/mqueue /dev/shm /dev/termination-log /tmp "
+check_reach face job/look "$database:5432 "
+kubectl delete job look >/dev/null
+
+client name-anna || fail "a face cannot get a name"
+backup_by_hand first complete
+file=$(backups)
+case $file in
+  face-nightly-????-??-??-??????-utc.tar) ;;
+  *) fail "the NAS holds something else than one backup: $file" ;;
+esac
+on_node "tar -tf /nas/backups/$file" >"$work/names"
+for table in people answers faces photos users; do
+  grep -qx "database/$table.gz" "$work/names" || fail "the backup has no $table"
+done
+grep -qE '^(uploads|previews)/|sessions' "$work/names" && fail "the backup holds too much"
+on_node "tar -xOf /nas/backups/$file database/people.gz | gzip -d" | grep -q Anna \
+  || fail "the backup does not hold the names"
+client backup-is-good || fail "the website does not know about the backup"
+
+turn_nas_off
+backup_by_hand without-nas failed
+[ -z "$(on_node 'ls -A /mnt/face/backups/nas')" ] || fail "a backup is on the Pi, below the NAS"
+kubectl logs job/without-nas </dev/null 2>&1 | grep -q "folder for backups" || fail "the reason is not in the log"
+turn_nas_on
+[ "$(backups)" = "$file" ] || fail "a failed backup changed the others"
+client backup-failed || fail "the website does not warn about the failed backup"
+
+step "Restoring a nightly backup"
+restore() { PATH="$work/bin:$PATH" ./restore.sh owner@pi "$@" </dev/null; }
+client change-everything || fail "the library cannot be changed"
+restore | grep -q "FILE=$file" || fail "the list of backups is wrong"
+restore "$file" 2>"$work/refused" && fail "a library was replaced without a question"
+grep -q REPLACE=yes "$work/refused" || fail "the refusal does not say what to do: $(cat "$work/refused")"
+client is-changed || fail "a refused restore changed something"
+# As if the SSD was new
+on_node 'rm -r /var/lib/rancher/k3s/storage/*previews*/previews'
+REPLACE=yes restore "$file" || fail "the backup cannot be restored"
+client is-restored || fail "something is missing after the restore"
+[ "$(kubectl get cronjob backup --output jsonpath='{.spec.suspend}')" = false ] || fail "the backups stay off"
+kubectl get pod restore >/dev/null 2>&1 && fail "the pod that restores is still there"
+backup_by_hand second complete
+[ "$(backups | wc -l | tr -d ' ')" = 2 ] || fail "there are not two backups now"
 
 step "A new version"
 BUILD_OPTIONS="--label test=2" deploy || fail "a new version does not start"

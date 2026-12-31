@@ -1,0 +1,13 @@
+[Unit]
+Description=Face: the nightly backups on the NAS
+# Try again however often it failed. Otherwise systemd gives up for good after 5 quick failures, and
+# Face would not see the NAS again.
+StartLimitIntervalSec=0
+
+[Mount]
+What=192.0.2.10:/volume1/face-backups
+Where=/mnt/face/backups/nas
+Type=nfs
+# "soft": a NAS that is off leads to an error after a while, instead of waiting for ever.
+Options=rw,nfsvers=4.1,soft,timeo=50,retrans=2,noatime,nosuid,nodev,noexec
+TimeoutSec=30

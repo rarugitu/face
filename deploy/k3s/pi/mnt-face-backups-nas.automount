@@ -1,0 +1,8 @@
+[Unit]
+Description=Face: the nightly backups on the NAS, connected when somebody looks
+
+[Automount]
+Where=/mnt/face/backups/nas
+
+[Install]
+WantedBy=multi-user.target

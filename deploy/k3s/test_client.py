@@ -172,12 +172,76 @@ def scanned() -> None:
     assert uploaded(browser)["large.jpg"]["state"] == "done"
 
 
+def named(browser: Browser) -> dict[str, dict[str, Any]]:
+    return {person["name"]: person for person in browser.get("/api/people")["people"]}
+
+
+def details(browser: Browser) -> dict[int, Any]:
+    """Every photo with its faces, and who they are."""
+    photos = [photo["id"] for photo in browser.get("/api/photos")["photos"]]
+    return {photo: browser.get(f"/api/photos/{photo}")["faces"] for photo in photos}
+
+
+def name_anna() -> None:
+    browser = owner()
+    [face] = [face for faces in details(browser).values() for face in faces]
+    status, answer = browser.ask("/api/people", {"faces": [face["id"]], "name": "Anna"})
+    assert status == 201, f"naming a face answers {status}: {answer}"
+
+
+def backup_is(warning: str | None, problem: str | None) -> None:
+    """R7"""
+    state = owner().get("/api/backup")
+    assert state["nightly"] and state["good_at"] and state["good_size"], f"no backup: {state}"
+    assert (state["warning"], state["problem"]) == (warning, problem), f"the backup: {state}"
+    space = owner().get("/api/space")
+    assert space["folder"] and space["uploads"] and space["database"], f"the space: {space}"
+
+
+def change_everything() -> None:
+    browser = owner()
+    status, _ = browser.ask(
+        f"/api/people/{named(browser)['Anna']['id']}/name", {"name": "Tom"}, "PUT"
+    )
+    assert status == 200
+    status, _ = browser.ask("/api/uploads?name=after-the-backup.jpg", picture(2))
+    assert status == 201
+
+
+def is_changed() -> None:
+    assert set(named(owner())) == {"Tom"}
+
+
+def is_restored() -> None:
+    """Names from before, uploads from after, and all previews."""
+    browser = owner()
+    assert set(named(browser)) == {"Anna"}, f"people: {len(named(browser))}"
+    assert "after-the-backup.jpg" in uploaded(browser), "an upload is lost"
+    until("all is scanned", lambda: browser.get("/api/scan")["waiting"] == 0, 300)
+    after = details(browser)
+    for photo in after:
+        until(
+            f"photo {photo} has a preview",
+            lambda photo=photo: browser.ask(f"/api/photos/{photo}/preview")[0] == 200,
+        )
+    until("all is scanned", lambda: browser.get("/api/scan")["waiting"] == 0, 300)
+    faces = [face for faces in after.values() for face in faces]
+    assert len(faces) == 1 and faces[0]["person"]["name"] == "Anna", "the faces have changed"
+    assert browser.get("/api/backup")["good_at"], "the restored backup does not count"
+
+
 STEPS: dict[str, Callable[[], None]] = {
     "start": start,
     "nas-is-off": lambda: look(nas_is_on=False),
     "nas-is-on": lambda: look(nas_is_on=True),
     "memory": memory,
     "scanned": scanned,
+    "name-anna": name_anna,
+    "backup-is-good": lambda: backup_is(None, None),
+    "backup-failed": lambda: backup_is("failed", "folder"),
+    "change-everything": change_everything,
+    "is-changed": is_changed,
+    "is-restored": is_restored,
     "make-too-large": lambda: sys.stdout.buffer.write(picture(190)) and None,
 }
 

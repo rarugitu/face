@@ -46,7 +46,7 @@ on_pi "$k3s --version" >/dev/null \
   || fail "$pi has no k3s, or sudo asks for a password there. See \"Prepare the Pi\" in docs/PI.md"
 on_pi "$k3s kubectl get nodes" >/dev/null || fail "k3s does not answer on $pi"
 
-for folder in photos uploads; do
+for folder in photos uploads backups; do
   place=/mnt/face/$folder/nas
   # Looking into it connects the NAS, if it is on. A NAS that is off does not stop us.
   on_pi "timeout 60 ls $place" >/dev/null 2>&1 || true
@@ -57,7 +57,7 @@ for folder in photos uploads; do
   case $now in
     *" autofs "*) say "The NAS does not answer for $place now. Going on without it" ;;
     *" ro,"* | *" ro "*) ;;
-    *) [ "$folder" = uploads ] || fail "the Pi could change your photos. $place must be read-only (ro)" ;;
+    *) [ "$folder" != photos ] || fail "the Pi could change your photos. $place must be read-only (ro)" ;;
   esac
 done
 

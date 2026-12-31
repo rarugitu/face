@@ -22,6 +22,7 @@
 /photos/
 /backups/
 face-backup-*.tar*
+face-nightly-*.tar*
 *.dump
 *.sql.gz
 .env
