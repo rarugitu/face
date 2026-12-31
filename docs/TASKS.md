@@ -156,7 +156,7 @@ This work is on the branch `v2-work`, and its list there shows how far it is. It
   - whether the Linux of the Pi has Landlock, and all that k3s needs for the network rules. `make deploy` says so.
   - speed and memory on the Pi, with large photos
 - [ ] **T31 NAS folders:** `A10` `A11` `A12` `D6`
-- [ ] **T32 Moving a library to the Pi:** `R6`
+- **T32 Moving a library to the Pi:** dropped by the owner on 2026-12-31. The Pi starts with a new scan of the folder on the NAS.
 - [ ] **T33 Nightly backups:** `R7` `R8`, and deleting old ones on a schedule
 - [x] **T34 Family accounts:** `U4` `U5` `U6` `U7` `U8`
 - [x] **T35 Phone layout:** `D5`. Tested with the screens and touches of phones, but not yet on real ones. T37 does that.

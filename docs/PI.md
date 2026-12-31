@@ -129,7 +129,7 @@ With many photos, the first scan can take the Pi very long. Your Mac can help: s
 
 k3s keeps the last two in `/var/lib/rancher/k3s/storage`. They stay there even when someone deletes Face from k3s.
 
-**There is no backup on the Pi yet.** `make backup` and `make restore` only work with Docker Compose. Nightly backups to the NAS (T33) and moving a library from the Mac (T32) are still to be built. Until then, do not put work into this library that you cannot lose.
+**There is no backup on the Pi yet.** `make backup` and `make restore` only work with Docker Compose. Nightly backups to the NAS (T33) are still to be built. A library from the Mac cannot be moved here: the Pi starts with a new scan. Until then, do not put work into this library that you cannot lose.
 
 ## Memory
 

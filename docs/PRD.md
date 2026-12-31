@@ -68,7 +68,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 
 **Settling doubts.** The app shows a face and asks "Is this Anna?" The user answers yes, no or not sure. Later matches take the answer into account.
 
-**Moving to the Pi (version 2).** The owner moves the library from the MacBook to the Raspberry Pi. All names and answers are still there, and nothing is scanned again. The owner then creates logins for the family.
+**Starting on the Pi (version 2).** The owner connects the folder on the NAS to the Raspberry Pi and starts with an empty library. Face scans everything there, and the owner's Mac can help. The owner names people again, and then lets the family in. The library on the MacBook is not moved.
 
 **Family use (version 2).** A family member opens the site on their phone, logs in, and finds photos of their grandmother. Later, on a computer, they add photos from a trip, and the app recognises the people it knows.
 
@@ -168,7 +168,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | R3 | Back up and restore the library with one command each, using written steps that have been tested. | 1 | Must |
 | R4 | Update to a new version without losing data. | 1 | Must |
 | R5 | Deploy to k3s with manifests kept in this repo, using the same container images. | 2 | Must |
-| R6 | Move a library from the MacBook to the Pi without scanning or naming again, even though the photo folder has a different path there. | 2 | Must |
+| R6 | Dropped on 2026-12-31: moving a library from the MacBook to the Pi. The Pi starts with a new scan of the folder on the NAS. | – | – |
 | R7 | Back up the database to the NAS every night, and warn the owner when a backup fails. | 2 | Must |
 | R8 | Show the owner how much space photos, previews and the database use. | 2 | Should |
 
@@ -196,7 +196,7 @@ The numbers in this section are proposals. The prototype (section 11) will show 
 
 | | Version 1, MacBook M4 | Version 2, Raspberry Pi 5 |
 |---|---|---|
-| First scan | 1,000 photos in 10 minutes or less | 20,000 photos overnight, run on the MacBook and moved over |
+| First scan | 1,000 photos in 10 minutes or less | 20,000 photos overnight, with the help of the MacBook |
 | New photos | Within a minute for a single photo | 100 photos in 10 minutes or less |
 | Search | Half a second or less | One second or less, with 20,000 photos |
 | During a scan | The website stays responsive | The website stays responsive |
@@ -327,7 +327,7 @@ Face data is sensitive personal data in many countries. Private use within a hou
 
 **Version 2**
 
-- A library built on the MacBook works on the Pi with every name intact and no new scan.
+- A new library on the Pi finds all photos in the folder on the NAS, with all its subfolders.
 - A family member finds a photo of two named people on their phone, without help.
 - The speed and memory targets are met on the Pi with 20,000 photos.
 - The app cannot be reached from the internet without the VPN.
@@ -344,7 +344,7 @@ Face data is sensitive personal data in many countries. Private use within a hou
 
 **Version 2**
 
-5. **Pi and NAS.** k3s manifests, NAS folders, HTTPS, network policy, nightly backups, and moving the library.
+5. **Pi and NAS.** k3s manifests, NAS folders, HTTPS, network policy, and nightly backups.
 6. **Family.** Accounts and rights, phone layout, duplicate copies, and testing with 20,000 photos.
 
 ## 12. Existing alternative

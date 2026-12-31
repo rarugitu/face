@@ -107,7 +107,7 @@ The details are in `server/src/face/tables.py`.
 
 **Rules**
 
-- Identify photos by content hash, and store paths relative to their source. Moving a library from the Mac to the Pi depends on this (`R6`).
+- Identify photos by content hash, and store paths relative to their source. So the folder can be connected in another place later without a new scan.
 - The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones. Leave out undone answers when copying, or they count again.
 - To find out what people said, never read `answers` alone. Use `newest_answers` or `STANDING` in `matching.py`, which leave out the undone ones.
 - `face_people` can always be rebuilt from `face_vectors` and `answers`. "Matching" says what that means for groups.
