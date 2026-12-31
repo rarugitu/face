@@ -2,7 +2,7 @@
 
 A private website that finds people in your family's photos. It runs on your own hardware and sends no photos, faces or names anywhere.
 
-Version 1 is almost finished: it finds faces, groups them, and lets you name and search people. See `docs/PRD.md` for the plan and `docs/TASKS.md` for progress.
+Version 1 is finished: it finds faces, groups them, and lets you name and search people. See `docs/PRD.md` for the plan and `docs/TASKS.md` for progress.
 
 ## Start it
 

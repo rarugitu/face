@@ -73,6 +73,7 @@ cd web && pnpm vitest run src/App.test.tsx
 
 ## Git
 
+- `main` holds version 1. Work on version 2 starts from the branch `v2-work` and goes back there. Never merge it into `main` unless the owner asks for that. Fixes for version 1 go to `main`, and then from `main` into `v2-work`.
 - One task per branch, with small commits. The first line says what changed, in the imperative and under 70 characters.
 - Use the Git identity already configured by the owner. Do not make one up.
 - Never open a pull request unless the owner asks. When asked, set it to squash merge and delete the branch afterwards.
