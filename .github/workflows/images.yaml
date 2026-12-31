@@ -1,0 +1,39 @@
+# Builds the images of "make deploy" and stores them on ghcr.io, the image store of GitHub.
+# checks.yaml starts this for main, after all checks have passed. Branches only try the build.
+name: Images
+
+on:
+  workflow_call:
+  workflow_dispatch: # by hand on main: the same commit again, with newer base images
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/images.yaml
+      - deploy/Dockerfile
+      - deploy/Dockerfile.dockerignore
+      - deploy/publish.sh
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04-arm # a native ARM64 machine
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build only
+        if: github.ref != 'refs/heads/main'
+        run: ./deploy/publish.sh
+      - name: Build and upload
+        if: github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          ./deploy/publish.sh "ghcr.io/$GITHUB_REPOSITORY_OWNER"

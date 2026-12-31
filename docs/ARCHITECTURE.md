@@ -63,6 +63,7 @@ deploy/
   help-scan.sh   lets this computer help another one with a scan, for "make help-scan"
   backup.sh      backs up and restores, for "make backup" and "make restore"
   backup-test.sh backs up one copy of the app and restores it into another
+  publish.sh     builds the images and uploads them, for GitHub
   k3s/           version 2, see `docs/PI.md`
     base/        everything that is the same in each home
     address/     puts the address of the website wherever it is needed
@@ -856,6 +857,8 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 **Memory.** Kubernetes stops a whole container that runs out of memory (`memory.oom.group`), not only the process that took too much. So on k3s, the processes that open photos have to stay below the limit by themselves. `confined.py` reads the limit of the container, keeps 256 MiB for the server, and gives 40% of the rest to a photo to search with, and 30% each to an upload and to a photo in the viewer. These three are the most that happens at once. With the limit in `base/server.yaml`, that is enough for the 48 megapixels of an iPhone in each: measured, they need 645 of 698 MB, and 429 of 523 MB. The scanner opens photos itself and keeps 128 MiB free. A photo that needs more fails, and the container goes on. In Docker Compose, each process has 4 GB as before.
 
 **Versions.** The image is copied to the Pi over ssh, and k3s never downloads it. Its name holds the commit and a number that depends on its content, so newer base images also start a new version. Postgres gets there the same way.
+
+**Images on GitHub.** After all checks pass on `main`, `.github/workflows/images.yaml` runs `deploy/publish.sh`. It builds the same two images as `deploy.sh`, for ARM64 only, and uploads them to `ghcr.io` as `face` and `face-database`. Each has a tag with its number, as on the Pi, and `latest`. The numbers can differ from those on the Pi, because each computer builds its own image. On other branches, GitHub only tries the build, and only when these files change. Nothing uses the uploaded images yet: `make deploy` still builds and copies its own.
 
 ## Version 2 is already in view
 

@@ -182,4 +182,5 @@ This is on `main` since 2026-12-31, and runs on the owner's Pi.
 - [x] **T49 From a photo to the map:** `F7` `D2`. The place next to an open photo opens the map there.
 - [x] **T47 Smooth swiping:** `D5`. The next photo comes in beside the open one and follows the finger, as in the gallery of a phone. Not yet tried on real phones. T37 does that.
 - [x] **T48 Polish:** the language row of the PRD. The website is in Polish and English. It follows the browser, and everyone can change it at the bottom of each page.
+- [x] **T50 Images on GitHub:** `R2` `R5`. After the checks pass on `main`, GitHub builds the images of `make deploy` and stores them on `ghcr.io`.
 - [ ] **T37 Trial with 20,000 photos and the family** (**Owner**)
