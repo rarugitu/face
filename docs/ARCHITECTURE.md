@@ -92,6 +92,8 @@ The details are in `server/src/face/tables.py`.
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. The only folder of a computer is called `photos`, and one of several `photos/<its name>`. |
 | `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
+| `photo_looks` | For finding copies: what a photo looks like in 192 numbers, and whether it was compared | Can be rebuilt from the previews. |
+| `different_pictures` | Two photos that a person said are not the same picture, user, time | An answer like those about faces: no scan changes it. Undoing it deletes the row. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
 | `uploaders` | An uploaded file, and a user who uploaded it | Several people can upload the same photo. The user is empty once that account is removed. |
@@ -114,6 +116,7 @@ The details are in `server/src/face/tables.py`.
 - Identify photos by content hash, and store paths relative to their source. So the folder can be connected in another place later without a new scan.
 - The database refuses to change an answer, and refuses to delete a face, photo or person that still has answers. Code that is asked to delete one deletes its answers first, on purpose. To merge two people, add copies of the answers for the person who stays, then delete the old ones. Leave out undone answers when copying, or they count again.
 - To find out what people said, never read `answers` alone. Use `newest_answers` or `STANDING` in `matching.py`, which leave out the undone ones.
+- `photos.copy_of` leads from a copy to the photo that is shown instead, and `faces.copy_of` from a face in it to the same face there. Both can be rebuilt. A list or count of photos needs `IS_SHOWN` from `shown.py`, or it shows a picture twice.
 - `face_people` can always be rebuilt from `face_vectors` and `answers`. "Matching" says what that means for groups.
 - When only the recognition model changes, keep the rows in `faces` and calculate new vectors.
 - Vectors from different models are never compared.
@@ -126,7 +129,8 @@ The details are in `server/src/face/tables.py`.
 4. **Preview.** Save a preview of about 1,280 pixels on the long side.
 5. **Find faces.** Run YuNet at more than one scale, because it handles faces from about 10 to 300 pixels. Boxes are cut off at the edge of the photo.
 6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` and `helper_worker.py` do.
-7. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
+7. **Look for copies.** See "The same picture".
+8. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
 
@@ -241,6 +245,7 @@ The owner's Mac can help with a long scan (`S6`). `make help-scan` starts the pr
 - **Which photo it is.** The server calculates the content hash while it sends a file, and keeps it in the lease. Nothing in the result says which photo it belongs to. If the server knows the photo already, the result is ignored (`A7`).
 - **Everything else is checked:** sizes, numbers, the number of faces, the length of each vector, and the model. The size, date and coordinates of the photo can only come from the helper, because the server never opens the photo.
 - **The preview** arrives as plain pixels, and the server makes the JPEG from them, with the same steps as the scanner. So it decodes nothing, and needs no process of its own for that. A harmful photo that took over the helper cannot put a harmful file among the previews. The price is about 4 MB for each photo on the network.
+- **What the photo looks like,** for finding copies, comes from the helper too. A wrong answer can keep two copies apart, but hides nothing, because the scanner then compares the previews itself. If a helper sends none, the scanner makes it from the preview.
 - `finish` in `scan.py` then stores the result, exactly as for the scanner.
 - **Both sides have to be the same version,** because only faces that the same steps found can be compared. `version.py` compares all Python files of the app and the libraries for photos. A test shows that the scanner and a helper store the same, down to each byte of the previews.
 
@@ -300,6 +305,53 @@ With 20,000 photos, each answer took 10 to 60 milliseconds, and up to 0.3 second
 - The map can have the focus. Arrow keys then move it, and + and − zoom. Buttons do the same.
 - The list of countries and towns is an equal way to the same photos, and a link skips the map. On small screens the list starts closed.
 - Photos open in the viewer at `/location/photos/<id>`.
+
+## The same picture
+
+The library can hold a picture in several sizes and formats, such as a HEIC original, a JPEG export and a smaller copy on the NAS. Lists, searches, counts, questions and the map show it once (`A13`).
+
+| File | What it does |
+|---|---|
+| `look.py` | Says whether two pictures are the same |
+| `copies.py` | Finds copies, chooses the one to show, and keeps what people say about them |
+| `twins.py` | Finds the same face in two copies |
+| `shown.py` | Leaves copies out of lists, and counts them |
+
+**Nothing is merged.** A copy stays a photo of its own, with its files, faces and answers. Only `copy_of` says that another photo is shown instead. `work_out_again` in `copies.py` takes all of that back, and the scanner then starts from the beginning. It does so by itself when `KEY` in `copies.py` changes.
+
+**Finding copies.** The scanner does it after each photo, from the previews alone. So it needs neither the photo folder nor a new scan, also in a library from before.
+
+1. Each photo has a look: the picture in 8 by 8 squares, with their light and colours. It is made during the scan, in the same process as everything else about the photo. Postgres finds the photos with a similar one.
+2. The proportions have to be the same, and so has the time when it was taken, if both photos have one.
+3. The two previews are put on top of each other and compared in six ways, such as the largest difference in a small and in a larger spot. All six have to be small. A photo has to be the same as every copy that a picture has already.
+4. Two photos with the same size and format have to look exactly the same. Otherwise they could be two shots of a burst.
+
+In doubt, both are shown. Plain pictures, such as snow, fog and night, and photos with less than 800 pixels on the long side are never compared, because too little tells them apart.
+
+**Which one is shown:** one whose file is there, then the one with the most pixels, then the format that cameras make (HEIC, JPEG, others), then the one that was there first. It changes when files come and go. A photo with a date or place is never hidden behind one without.
+
+**What people say always wins** (`P5`).
+
+- **Faces.** An answer on any copy counts for the face that is shown, also after another copy is shown, and after the one with the answer is deleted: its answers are then repeated for the copy that stays. A face that somebody answered about, and that nobody found in the photo that is shown, is added there.
+- **Answers that contradict each other** keep two photos apart. When the answers agree later, the scanner compares them again.
+- **"Not the same picture"** in the viewer separates a copy for good, and `different_pictures` remembers it. Everyone with an account can say it, and undo what they said themselves. The owner can undo it for everyone. A copy that was separated keeps the answers given on its own faces. The others stay with the photo that was shown.
+
+**How well it works.** Measured with made-up pictures in eight kinds of scenes. Half of them were used to choose the limits. The other half gave nearly the same numbers: 152 of 176 copies found, after 148 of 176.
+
+| | Result |
+|---|---|
+| Copies with enough detail and at least 800 pixels: other sizes, JPEG, WebP, saved twice, other colour profiles | 300 of 352 found. Most of the others were sharpened, made smaller in a rough way, or had very strong colours of an iPhone. |
+| Snow, night and plain pictures | None found, and none joined wrongly |
+| Moved or turned a little, cropped, black and white, brighter, more contrast, warmer, with a date | Never taken for a copy |
+| Closed eyes on a small face, and small retouched places | Taken for a copy in 28 of 192 pairs |
+| Stronger or weaker colours | In 8 of 224 pairs, all on a grey page |
+| A smaller copy of another shot in which nothing had moved | In 64 of 224 pairs, but never if both photos have the full size |
+
+The owner has accepted that this is wrong now and then, because the viewer shows every copy and can separate it. The nearest picture that has to stay apart is 8 percent beyond the limits: a printed date on a copy with 800 pixels. `tests/test_look.py` checks both sides with made-up pictures. After changing a limit, measure again, and change `KEY`.
+
+**Speed,** with 24,000 photos, 4,000 of them copies, on a MacBook: finding similar photos takes 4 ms, comparing two previews 12 ms, and joining two photos 6 ms. If somebody has answered about a face in them, joining takes 0.2 seconds, because the faces like it are matched again. Searches and lists take as long as before, within 2 ms.
+
+**In the web interface,** a photo with copies has a small mark with their number in every grid. `PhotoCopies` in the viewer lists them with a small picture, size, format and file, and opens each to compare it.
 
 ## Matching
 
@@ -567,7 +619,8 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 
 | Address below `/api/photos/<id>` | Gives |
 |---|---|
-| (nothing more) | Size, date, place, files and faces. From the database alone, so it works when the folder is off. |
+| (nothing more) | Size, date, place, files, faces and copies. From the database alone, so it works when the folder is off. |
+| `/different` | `POST` says that this copy is not the same picture, and `DELETE` with a number undoes it. See "The same picture". |
 | `/neighbours` | The photos next to it in the list of all photos |
 | `/full` | The photo in full size, in a form that the browser shows upright |
 | `/original` | The original file, unchanged and with its own name, to be saved |
