@@ -21,12 +21,10 @@ from sqlalchemy.orm import Session
 from face.database import wait_for_other_changes
 from face.folders import UPLOADS, shown_path
 from face.tables import (
-    Lookalike,
     LookalikeChoice,
     LookalikeChoiceKind,
     Photo,
     PhotoFile,
-    PhotoKind,
     Source,
     SourceKind,
 )
@@ -185,21 +183,6 @@ def next_open(groups: Iterable[Group], group: Group) -> int | None:
         return None
     after = bisect_right(others, group.place, key=lambda one: one.place)
     return others[after % len(others)].cover.id
-
-
-def count_left(session: Session) -> int:
-    """Photos that still have to be compared with the others."""
-    compared = (
-        select(Lookalike.photo_id)
-        .where(Lookalike.photo_id == Photo.id, Lookalike.compared_with.is_not(None))
-        .exists()
-    )
-    return (
-        session.scalar(
-            select(func.count()).select_from(Photo).where(Photo.kind == PhotoKind.PHOTO, ~compared)
-        )
-        or 0
-    )
 
 
 # Files

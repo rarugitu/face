@@ -16,6 +16,7 @@ from face import favourites
 from face.favourites import Group, NotInGroup, NotItsFile, State
 from face.ids import LARGEST_ID, Id
 from face.login import CurrentLogin
+from face.lookalikes import count_left
 from face.tables import Face, LookalikeChoice, LookalikeChoiceKind, Photo, PhotoKind, User
 
 ON_A_PAGE = 30  # groups
@@ -225,7 +226,7 @@ def favourite_routes(engine: Engine) -> APIRouter:
     def list_groups(show: State = State.OPEN, page: Page = 1) -> GroupPage:  # pyright: ignore[reportUnusedFunction]
         with Session(snapshot) as session:
             groups = favourites.find_groups(session)
-            left = favourites.count_left(session)
+            left = count_left(session)
         by_state = {state: [one for one in groups if one.state is state] for state in State}
         return GroupPage(
             open=len(by_state[State.OPEN]),
