@@ -88,6 +88,10 @@ const samples: Samples<Texts> = {
     [2, 7000],
     [90, 6000],
   ],
+  moviesWaiting: [
+    [1, true],
+    [2, false],
+  ],
   found: [
     [1, 2],
     [5, 0, 2],

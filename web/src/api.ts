@@ -52,6 +52,8 @@ export interface FolderState {
   /** How many of them are movies. */
   movies: number;
   waiting: number;
+  /** How many of those are movies. They are scanned after all photos. */
+  movies_waiting: number;
   per_minute: number | null;
   gone_count: number;
   gone_movies: number;
@@ -82,6 +84,8 @@ export interface ScanProgress {
   total: number;
   done: number;
   waiting: number;
+  /** How many of those are movies. They are scanned after all photos. */
+  movies_waiting: number;
   skipped: number;
   /** Photos the scan does now. Empty while there is none, or when it has just begun. */
   per_minute: number | null;

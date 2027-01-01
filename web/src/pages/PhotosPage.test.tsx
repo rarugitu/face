@@ -19,6 +19,7 @@ const quiet: ScanProgress = {
   total: 0,
   done: 0,
   waiting: 0,
+  movies_waiting: 0,
   per_minute: null,
   skipped: 0,
   checking: false,
@@ -208,6 +209,19 @@ test("says that there are no photos yet", async () => {
   open();
   await screen.findByText(text.noPhotos);
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+test("does not guess how long movies take", async () => {
+  library.progress = {
+    ...quiet,
+    ...{ total: 3, done: 1, waiting: 2, movies_waiting: 2, per_minute: 12 },
+  };
+  open();
+  expect(
+    await screen.findByRole("progressbar", { name: text.scanning }),
+  ).toHaveAccessibleDescription(
+    `${text.scanned(1, 3)} ${text.moviesWaiting(2, false)} ${text.found(0, 0)}`,
+  );
 });
 
 test("follows the scan by itself until it is done", async () => {

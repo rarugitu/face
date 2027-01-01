@@ -1,6 +1,6 @@
 """What is in the library: the files that hold photos, and removing photos for good."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Set
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -10,11 +10,16 @@ from sqlalchemy.orm import Session, aliased
 
 from face import copies, matching
 from face.database import wait_for_other_changes
-from face.photos import SkipReason
+from face.photos import MOVIE_ENDINGS, SkipReason
 from face.storage import Storage
-from face.tables import Answer, Face, JobState, Photo, PhotoFile, ScanJob
+from face.tables import Answer, Face, JobState, Photo, PhotoFile, PhotoKind, ScanJob, Source
 
 OTHER = aliased(PhotoFile)
+
+# A condition for files, also for those that nobody has opened yet.
+IS_MOVIE_FILE = func.lower(PhotoFile.path).regexp_match(
+    rf"\.({'|'.join(sorted(name[1:] for name in MOVIE_ENDINGS))})$"
+)
 
 SPEED_FROM = 30  # photos. Fewer would make the number jump with every large or small photo.
 LEAST_FOR_SPEED = 4
@@ -86,16 +91,33 @@ def job_for(found: Found, photo_id: int | None) -> dict[str, JobState | str | No
     return {"state": JobState.DONE if photo_id else JobState.WAITING, "reason": None}
 
 
+def count_waiting_movies(session: Session, sources: Collection[str] | None = None) -> int:
+    """In these sources, or in all. The scanner takes them after all photos."""
+    waiting = (
+        select(func.count(ScanJob.id))
+        .join(PhotoFile, PhotoFile.id == ScanJob.photo_file_id)
+        .where(ScanJob.state == JobState.WAITING, PhotoFile.missing_since.is_(None), IS_MOVIE_FILE)
+    )
+    if sources is not None:
+        waiting = waiting.join(Source, Source.id == PhotoFile.source_id).where(
+            Source.name.in_(sources)
+        )
+    return session.scalar(waiting) or 0
+
+
 def photos_per_minute(session: Session) -> float | None:
     """How fast the scan is now, from the last photos it finished. None when it is too early.
 
     Files with a photo that is known already are done all at once, in the same transaction and so
-    at the same time. They count as one, because nobody had to scan them.
+    at the same time. They count as one, because nobody had to scan them. Movies do not count,
+    because one can take as long as a thousand photos.
     """
     now = func.clock_timestamp()
     ends = (
         select(ScanJob.updated_at)
+        .join(PhotoFile, PhotoFile.id == ScanJob.photo_file_id)
         .where(ScanJob.state != JobState.WAITING, ScanJob.updated_at > now - SPEED_WITHIN)
+        .where(~IS_MOVIE_FILE)
         .distinct()
         .order_by(ScanJob.updated_at.desc())
         .limit(SPEED_FROM + 1)
@@ -142,3 +164,24 @@ def delete_needless_previews(engine: Engine, storage: Storage, content_hashes: l
             wait_for_other_changes(session)
             needed = select(Photo.content_hash).where(Photo.content_hash.in_(some))
             storage.delete_previews(list(set(some) - set(session.scalars(needed))))
+
+
+def delete_needless_stills(
+    engine: Engine, storage: Storage, found: Mapping[bytes, Set[int]]
+) -> None:
+    """Deletes stills of movies that are in the library, except those that show a moment."""
+    for content_hash, times in found.items():
+        with Session(engine) as session, session.begin():
+            wait_for_other_changes(session)
+            storage.delete_stills(content_hash, times - times_of_stills(session, content_hash))
+
+
+def times_of_stills(session: Session, content_hash: bytes) -> set[int]:
+    """When the moments of this movie are best seen. Empty for a photo."""
+    times = (
+        select(Face.seen_at_ms)
+        .join(Photo, Photo.id == Face.photo_id)
+        .where(Photo.content_hash == content_hash, Photo.kind == PhotoKind.MOVIE)
+        .where(Face.seen_at_ms.is_not(None))
+    )
+    return {at_ms for at_ms in session.scalars(times) if at_ms is not None}

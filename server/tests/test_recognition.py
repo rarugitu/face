@@ -169,6 +169,9 @@ def test_says_which_model_is_missing(tmp_path: Path) -> None:
         load(tmp_path)
 
 
-def test_the_server_does_not_load_opencv() -> None:
-    code = "import sys, face.app, face.recognition; sys.exit('cv2' in sys.modules)"
+@pytest.mark.parametrize("program", ["app", "scanner"])
+def test_the_server_does_not_load_opencv_and_nobody_loads_ffmpeg(program: str) -> None:
+    """Only the process that reads one movie does, without any rights."""
+    code = f"import sys, face.{program}, face.recognition; "
+    code += "sys.exit(bool({'cv2', 'av'} & sys.modules.keys()))"
     subprocess.run([sys.executable, "-c", code], check=True)

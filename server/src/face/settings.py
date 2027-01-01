@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     check_folder_minutes: float = Field(default=15, ge=0)
     # When not to do that, such as 21:00-7:00, so that the disks of a NAS can sleep.
     quiet_hours: str | None = None
-    time_zone: str | None = None  # of the quiet hours, such as Europe/Berlin
+    # Such as Europe/Berlin. For the quiet hours, and for the many movies that store only the time
+    # in UTC.
+    time_zone: str | None = None
     models_dir: Path | None = None  # the face models, which are part of the image
     host: str = "127.0.0.1"
     port: int = 8080
@@ -54,6 +56,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def quiet_hours_make_sense(self) -> Self:
+        if self.time_zone:
+            quiet.find_zone(self.time_zone)
         self.quiet()
         return self
 

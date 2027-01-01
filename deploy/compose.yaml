@@ -93,6 +93,10 @@ services:
   scanner:
     <<: *app
     command: face-scanner
+    environment:
+      <<: *settings
+      # Where the movies are from, because many store only the time in UTC
+      FACE_TIME_ZONE: ${FACE_TIME_ZONE:-}
     networks: [inside]
     healthcheck:
       test: face-scanner --check

@@ -3,6 +3,7 @@
 A helper is the program `scan_helper.py` on another computer of the owner, such as a Mac that is
 much faster than the Pi. The scanner of the server keeps working at the same time. A helper gets
 each photo with a lease that ends after a few minutes, unless it says that it is still there.
+Movies are not lent.
 
 What a helper says comes from outside. It is checked here, and only the server's own reading of a
 file decides which photo it is. Nothing is decoded: the preview arrives as plain pixels.
@@ -107,6 +108,14 @@ class FaceFound(Strict):
             raise ValueError("not a face")
         return self
 
+    def face(self) -> FoundFace:
+        return FoundFace(
+            *(self.left, self.top, self.right, self.bottom),
+            landmarks=tuple(self.landmarks),
+            confidence=self.confidence,
+            vector=tuple(self.vector),
+        )
+
 
 class PictureFound(Strict):
     width: Annotated[int, Field(ge=1, le=photos.MAX_PIXELS)]
@@ -182,15 +191,7 @@ def understand(said: bytes) -> tuple[Result, Picture | None]:
         place,
         preview,
         found.model,
-        [
-            FoundFace(
-                *(face.left, face.top, face.right, face.bottom),
-                landmarks=tuple(face.landmarks),
-                confidence=face.confidence,
-                vector=tuple(face.vector),
-            )
-            for face in found.faces
-        ],
+        [face.face() for face in found.faces],
         None if found.look is None else Look(bytes.fromhex(found.look) or None),
     )
 

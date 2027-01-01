@@ -209,7 +209,7 @@ export const en = {
   photos: "Photos",
   noPhotos: "There are no photos yet. Add some below.",
   noPhotosForVisitors: "There are no photos yet.",
-  scanning: "Scanning photos",
+  scanning: "Scanning photos and movies",
   scanFinished: "Scan finished",
   scanned: (done: number, total: number) =>
     `Scanned: ${String(done)} of ${String(total)}.`,
@@ -227,6 +227,10 @@ export const en = {
           : `about ${counted(Math.round(minutes / 60), "hour")}`;
     return `${speed}, ${left} left.`;
   },
+  moviesWaiting: (movies: number, afterPhotos: boolean) =>
+    afterPhotos
+      ? `Movies waiting: ${String(movies)}. They come after the photos.`
+      : `Movies waiting: ${String(movies)}. A long one can take many minutes.`,
   found: (photos: number, faces: number, movies = 0) =>
     `Photos: ${String(photos - movies)}.` +
     (movies > 0 ? ` Movies: ${String(movies)}.` : "") +
@@ -727,7 +731,7 @@ export const en = {
   skippedFiles: (count: number) => `Skipped files (${String(count)})`,
   onlyFirst: (count: number) => `Only the first ${String(count)} are shown.`,
   skipReasons: {
-    unsupported: "Not a kind of photo that Face can read",
+    unsupported: "Not a kind of photo or movie that Face can read",
     damaged: "Damaged",
     "too large": "Too large",
     "no access": "Face is not allowed to open it",

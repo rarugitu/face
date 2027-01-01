@@ -530,3 +530,16 @@ def test_a_search_in_1000_photos_takes_less_than_half_a_second(library: Library)
     start = time.perf_counter()
     assert library.search(query)["total"] > 0
     assert time.perf_counter() - start < 0.5
+
+
+def test_a_movie_with_many_moments_of_a_person_is_one_result(library: Library):
+    """M7. The same for everyone who is in it."""
+    anna, tom = library.person("Anna"), library.person("Tom")
+    movie = library.photo(anna, anna, tom, anna, tom)
+    library.run(
+        "UPDATE photos SET kind = 'movie', length_ms = 9000, preview_at_ms = 0 WHERE id = :id",
+        id=movie,
+    )
+    for people in ([anna], [anna, tom]):
+        found = library.client.get("/api/search", params={"with": people}).json()
+        assert ([photo["id"] for photo in found["photos"]], found["total"]) == ([movie], 1)

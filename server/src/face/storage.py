@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from face import reach
@@ -99,6 +100,12 @@ class Storage:
         """A JPEG like a preview, of the moment `faces.seen_at_ms`. Faces share it."""
         return self.stills(content_hash) / f"{at_ms}.jpg"
 
+    def picture_with_face(self, content_hash: bytes, seen_at_ms: int | None) -> Path:
+        """The JPEG that shows a face: the preview of a photo, or a still of a movie."""
+        if seen_at_ms is None:
+            return self.preview(content_hash)
+        return self.still(content_hash, seen_at_ms)
+
     def delete_upload(
         self, path: str, content_hash: bytes, size: int | None, modified_ns: int | None
     ) -> None:
@@ -124,15 +131,23 @@ class Storage:
             raise OSError(errno.EHOSTDOWN, "the disk for uploads is off")
 
     def delete_previews(self, content_hashes: list[bytes]) -> None:
-        """Leaves what cannot be deleted now to the scanner, which looks for it again and again."""
+        """Also the stills of movies. Leaves what cannot be deleted now to the scanner, which looks
+        for it again and again."""
         failed = 0
         for content_hash in content_hashes:
             try:
+                with contextlib.suppress(FileNotFoundError):  # as for every photo
+                    shutil.rmtree(self.stills(content_hash))
                 self.preview(content_hash).unlink(missing_ok=True)
             except OSError:
                 failed += 1
         if failed:
             log.warning("Previews that cannot be deleted now: %d", failed)
+
+    def delete_stills(self, content_hash: bytes, times: Iterable[int]) -> None:
+        for at_ms in times:
+            with contextlib.suppress(OSError):  # as above
+                self.still(content_hash, at_ms).unlink(missing_ok=True)
 
 
 def is_upload(file: Path, content_hash: bytes, size: int | None, modified_ns: int | None) -> bool:

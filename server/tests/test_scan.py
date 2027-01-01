@@ -118,9 +118,14 @@ class Library:
         )
 
     def previews_fit(self) -> bool:
-        """Every photo has a preview, every preview has a photo, and nothing else was left."""
+        """Every photo has a preview, every preview has a photo, and nothing else was left. The same
+        for the stills of movies."""
         hashes = [bytes(row[0]) for row in self.ask("SELECT content_hash FROM photos")]  # type: ignore[arg-type]
-        expected = {self.storage.preview(content_hash) for content_hash in hashes}
+        moments = "SELECT content_hash, seen_at_ms FROM faces JOIN photos p ON p.id = photo_id"
+        expected = {self.storage.preview(content_hash) for content_hash in hashes} | {
+            self.storage.still(bytes(content_hash), at_ms)  # type: ignore[arg-type]
+            for content_hash, at_ms in self.ask(f"{moments} WHERE seen_at_ms IS NOT NULL")
+        }
         files = {path for path in self.storage.previews.rglob("*") if path.is_file()}
         incoming = self.storage.incoming
         return files == expected and (not incoming.exists() or not any(incoming.iterdir()))
@@ -859,6 +864,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "total": 3,
         "done": 0,
         "waiting": 3,
+        "movies_waiting": 0,
         "skipped": 0,
         "per_minute": None,
         "checking": False,

@@ -1,10 +1,11 @@
-"""P4, P5, P6 and S5: who each face is. Uses made-up vectors with known similarities."""
+"""P4, P5, P6, S5 and M6: who each face is. Uses made-up vectors with known similarities."""
 
 import math
 import random
 import threading
 import time
 from collections.abc import Sequence
+from itertools import combinations
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,7 @@ from face.tables import AnswerKind
 YES, NO, NOT_SURE = AnswerKind.YES, AnswerKind.NO, AnswerKind.NOT_SURE
 RULES = Rules(model="test", upper=0.7, lower=0.5, group=0.7)
 Vector = tuple[float, ...]
+Time = tuple[int, int]  # when a face in a movie came, and when it went
 
 
 def like(similarity: float, axis: int = 0, other: int = 1) -> Vector:
@@ -65,24 +67,31 @@ class Album:
         with self.engine.connect() as connection:
             return list(connection.execute(text(question), values))
 
-    def photo(self, *vectors: Vector, model: str = "test") -> list[int]:
-        """Adds a photo with these faces, without matching them."""
+    def photo(
+        self, *vectors: Vector, model: str = "test", times: Sequence[Time] | None = None
+    ) -> list[int]:
+        """Adds a photo with these faces, without matching them. With times, it is a movie."""
         with self.engine.begin() as connection:
             photo_id = connection.execute(
                 text(
-                    "INSERT INTO photos (content_hash, width, height)"
-                    " VALUES (sha256(gen_random_uuid()::text::bytea), 1, 1) RETURNING id"
-                )
+                    "INSERT INTO photos (content_hash, width, height, kind, length_ms,"
+                    " preview_at_ms) VALUES (sha256(gen_random_uuid()::text::bytea), 1, 1,"
+                    " :kind, :length, :start) RETURNING id"
+                ),
+                {"kind": "movie", "length": 60_000, "start": 0}
+                if times is not None
+                else {"kind": "photo", "length": None, "start": None},
             ).scalar_one()
             faces: list[int] = []
-            for vector in vectors:
+            for number, vector in enumerate(vectors):
+                came, went = times[number] if times is not None else (None, None)
                 face_id = connection.execute(
                     text(
                         'INSERT INTO faces (photo_id, "left", top, "right", bottom, landmarks,'
-                        " confidence) VALUES (:photo, 0, 0, 1, 1, array_fill(0.5, ARRAY[10]), 1)"
-                        " RETURNING id"
+                        " confidence, seen_from_ms, seen_at_ms, seen_to_ms) VALUES (:photo, 0, 0,"
+                        " 1, 1, array_fill(0.5, ARRAY[10]), 1, :came, :came, :went) RETURNING id"
                     ),
-                    {"photo": photo_id},
+                    {"photo": photo_id, "came": came, "went": went},
                 ).scalar_one()
                 faces.append(face_id)
                 self.describe(connection, face_id, vector, model)
@@ -100,6 +109,14 @@ class Album:
 
     def scan(self, *vectors: Vector) -> list[int]:
         faces = self.photo(*vectors)
+        self.match()
+        return faces
+
+    def movie(self, *vectors: Vector, times: Sequence[Time] | None = None) -> list[int]:
+        """Scans a movie with these moments, one after another unless it says when."""
+        if times is None:
+            times = [(number * 2000, number * 2000 + 1000) for number in range(len(vectors))]
+        faces = self.photo(*vectors, times=times)
         self.match()
         return faces
 
@@ -473,6 +490,179 @@ def test_faces_in_one_photo_are_never_grouped(album: Album):
     assert album.who(two) is None
 
 
+# M6: movies
+
+
+def test_one_person_can_be_in_many_moments_of_a_movie(album: Album):
+    anna = album.person("Anna", only(0))
+    faces = album.movie(*[like(0.9 - number / 50, 0, number + 1) for number in range(5)])
+    assert [album.who(face) for face in faces] == [anna] * 5
+    assert album.ask("SELECT * FROM questions") == []
+
+
+@pytest.mark.parametrize(
+    ("second", "is_added"),
+    [
+        ((2000, 3000), False),  # in the middle of the other one
+        ((0, 9000), False),
+        ((4000, 6000), False),  # the picture at that second shows both
+        ((0, 1000), False),
+        ((4001, 6000), True),
+        ((0, 999), True),
+    ],
+)
+def test_two_moments_at_the_same_time_are_not_the_same_person(
+    album: Album, second: Time, is_added: bool
+):
+    anna = album.person("Anna", only(0))
+    clear, other = album.movie(like(0.9), like(0.8, 0, 2), times=[(1000, 4000), second])
+    assert album.who(clear) == anna
+    assert album.who(other) == (anna if is_added else None)
+    assert album.question(other) == (None if is_added else anna)
+    album.answer((other, anna, YES))
+    assert album.who(other) == anna
+    assert album.who(clear) == (anna if is_added else None), "what a person says comes first"
+
+
+def test_only_the_most_similar_doubtful_moment_is_asked_about(album: Album):
+    anna, tom = album.person("Anna", only(0)), album.person("Tom", only(6))
+    one, best, third = album.movie(like(0.55), like(0.65, 0, 2), like(0.6, 0, 3))
+    [elsewhere] = album.movie(like(0.52, 0, 4))
+    [photo] = album.scan(like(0.51, 0, 5))
+    tom_too = album.movie(like(0.6, 6, 7), like(0.55, 0, 8))
+
+    def asked() -> set[tuple[int, int]]:
+        return {tuple(row) for row in album.ask("SELECT face_id, person_id FROM questions")}
+
+    others = {(elsewhere, anna), (photo, anna), (tom_too[0], tom), (tom_too[1], anna)}
+    assert asked() == {(best, anna)} | others
+    [no] = album.answer((best, anna, NO), match=False)
+    assert asked() == {(third, anna)} | others, "at once, without waiting for the scanner"
+    [not_sure] = album.answer((third, anna, NOT_SURE), match=False)
+    assert asked() == {(one, anna)} | others
+    album.undo(not_sure, match=False)
+    assert asked() == {(third, anna)} | others
+    album.undo(no, match=False)
+    assert asked() == {(best, anna)} | others
+    album.match()
+    before = album.people_and_questions()
+    album.rebuild()
+    album.match()
+    assert album.people_and_questions() == before
+
+
+def test_a_yes_often_settles_the_other_moments(album: Album):
+    """They have the same light and clothes. It counts in photos and other movies too."""
+    anna = album.person("Anna", turned(0))
+    asked, near, doubtful = album.movie(turned(50), turned(58), turned(110))
+    [photo], [movie] = album.scan(turned(75)), album.movie(turned(80))
+    assert [album.question(face) for face in (asked, near, doubtful)] == [anna, None, None]
+    album.answer((asked, anna, YES), match=False)
+    assert [album.who(face) for face in (asked, near, photo, movie)] == [anna] * 4
+    assert album.question(doubtful) == anna
+
+
+def test_moments_that_wait_for_their_question_are_grouped(album: Album):
+    anna = album.person("Anna", only(0))
+    asked, *waiting = album.movie(like(0.65), like(0.6), like(0.6))
+    assert album.question(asked) == anna
+    assert album.groups() == {frozenset(waiting)}
+    group = album.who(waiting[0])
+    album.answer((asked, anna, NOT_SURE))
+    assert (album.question(waiting[0]), album.who(waiting[0])) == (anna, None)
+    assert (group,) not in album.ask("SELECT id FROM people"), "one face is no group"
+
+
+def test_no_scan_changes_an_answer_about_a_movie(album: Album):
+    anna, tom = album.person("Anna", only(0)), album.person("Tom", only(6))
+    yes, no, not_sure, moved = album.movie(only(3), like(0.95), like(0.9), like(0.99))
+    album.answer((yes, anna, YES), (no, anna, NO), (not_sure, anna, NOT_SURE), (moved, tom, YES))
+    limits = [RULES, Rules("test", 0.4, 0.3, 0.4), Rules("test", 0.7, 0.5, 0.7, movies=(0.3, 0.2))]
+    for rules in limits:
+        album.rules = rules
+        for again in (lambda: None, album.rebuild):
+            again()
+            album.run("UPDATE photos SET matched_with = NULL")
+            album.match()
+            assert (album.who(yes), album.who(moved)) == (anna, tom)
+            assert anna not in {album.who(no), album.who(not_sure), album.question(no)}
+
+
+def test_moments_are_grouped_unless_they_overlap(album: Album):
+    one, two, at_once = album.movie(
+        only(0), only(0), only(0), times=[(0, 1000), (2000, 3000), (2500, 4000)]
+    )
+    assert album.groups() == {frozenset({one, two})}, "also within a single movie"
+    other, twin = album.movie(only(0), only(0), times=[(0, 1000), (0, 1000)])
+    assert album.groups() == {frozenset({one, two, other}), frozenset({at_once, twin})}
+
+
+def test_groups_with_moments_at_the_same_time_never_join(album: Album):
+    left, right = album.movie(turned(0), turned(50), times=[(0, 2000), (1000, 3000)])
+    [one], [two] = album.scan(turned(-1)), album.scan(turned(51))
+    before = album.groups()
+    assert before == {frozenset({left, one}), frozenset({right, two})}
+    album.rules = Rules("test", upper=0.7, lower=0.5, group=0.6)
+    album.match()
+    assert album.groups() == before
+    album.run("UPDATE faces SET seen_from_ms = 2001, seen_at_ms = 2001 WHERE id = :f", f=right)
+    album.rules = Rules("test", upper=0.7, lower=0.5, group=0.61)
+    album.match()
+    assert album.groups() == {frozenset({left, right, one, two})}
+
+
+def test_movies_can_get_limits_of_their_own_later(album: Album):
+    """Without matching the photos again, and without a scan."""
+    anna = album.person("Anna", only(0))
+    [photo], [movie], [low] = (
+        album.scan(like(0.8)),
+        album.movie(like(0.8, 0, 2)),
+        album.movie(like(0.45, 0, 3)),
+    )
+    assert (album.who(photo), album.who(movie), album.question(low)) == (anna, anna, None)
+    [[before]] = album.ask(
+        "SELECT DISTINCT matched_with FROM photos WHERE matched_with IS NOT NULL"
+    )
+    album.rules = Rules("test", 0.7, 0.5, 0.7, movies=(0.85, 0.4))
+    waiting: list[int] = []
+    with Session(album.engine) as session, session.begin():
+        while photo_id := matching.next_photo(session, album.rules):
+            waiting.append(photo_id)
+            matching.match_photo(session, photo_id, album.rules)
+    movies = album.ask("SELECT id FROM photos WHERE kind = 'movie' ORDER BY id DESC")
+    assert waiting == [row[0] for row in movies]
+    assert album.ask("SELECT DISTINCT matched_with FROM photos WHERE kind = 'photo'") == [(before,)]
+    assert (album.who(photo), album.who(movie)) == (anna, None)
+    assert (album.question(movie), album.question(low)) == (anna, anna)
+    with Session(album.engine) as session:
+        found = {face.face_id for face in matching.similar_faces(session, only(0))}
+    assert {photo, movie, low} <= found
+    # An answer reaches the doubtful moments below the limit for photos too.
+    [far] = album.movie(like(0.45, 8, 9))
+    assert album.question(far) is None
+    album.answer((album.photo(only(8))[0], anna, YES), match=False)
+    assert album.question(far) == anna
+
+
+def test_a_new_model_never_leads_to_two_questions_about_one_movie(album: Album):
+    """The old question stays until the new model has seen that moment."""
+    anna = album.person("Anna", only(0))
+    asked, other = album.movie(like(0.65), like(0.6, 0, 2))
+    album.rules = Rules("newer", upper=0.7, lower=0.5, group=0.7)
+    [[confirmed]] = album.ask("SELECT face_id FROM face_people WHERE decided_by = 'user'")
+    with album.engine.begin() as connection:
+        album.describe(connection, confirmed, only(0), "newer")
+        album.describe(connection, other, like(0.68), "newer")
+    [far] = album.photo(only(9), model="newer")
+    album.answer((far, anna, YES), (other, anna, NOT_SURE))
+    album.undo(album.ask("SELECT max(id) FROM answers")[0][0])
+    assert (album.question(asked), album.question(other)) == (anna, None)
+    with album.engine.begin() as connection:
+        album.describe(connection, asked, like(0.6), "newer")
+    album.match()
+    assert (album.question(asked), album.question(other)) == (None, anna)
+
+
 # Groups
 
 
@@ -662,9 +852,30 @@ def check_answers(album: Album) -> None:
                 assert questions.get(face) != person
             if kind != "yes" and face in current:
                 assert current[face][1] != person
-    doubles = "SELECT f.photo_id, person_id FROM face_people JOIN faces f ON f.id = face_id"
-    doubles += " WHERE decided_by = 'software' GROUP BY 1, 2 HAVING count(*) > 1"
-    assert album.ask(doubles) == []
+    times = times_of(album)
+    for table in ("face_people WHERE decided_by = 'software'", "questions"):
+        faces_of: dict[tuple[int, int], list[int]] = {}
+        for face, person in album.ask(f"SELECT face_id, person_id FROM {table}"):
+            faces_of.setdefault((times[face][0], person), []).append(face)
+        for some in faces_of.values():
+            if table == "questions":
+                assert len(some) == 1 or times[some[0]][1] is None, "one for each movie"
+            else:
+                assert not any(meet(times[a], times[b]) for a, b in combinations(some, 2))
+
+
+def times_of(album: Album) -> dict[int, tuple[int, Time | None]]:
+    """The photo or movie of each face, and in a movie the time."""
+    rows = album.ask("SELECT id, photo_id, seen_from_ms, seen_to_ms FROM faces")
+    return {row[0]: (row[1], None if row[2] is None else (row[2], row[3])) for row in rows}
+
+
+def meet(one: tuple[int, Time | None], other: tuple[int, Time | None]) -> bool:
+    if one[0] != other[0]:
+        return False
+    if one[1] is None or other[1] is None:
+        return True
+    return max(one[1][0], other[1][0]) <= min(one[1][1], other[1][1])
 
 
 def expected_matches(album: Album) -> tuple[set[Any], set[Any]]:
@@ -673,11 +884,11 @@ def expected_matches(album: Album) -> tuple[set[Any], set[Any]]:
         row[0]: np.array([float(x) for x in row[1][1:-1].split(",")])
         for row in album.ask("SELECT face_id, vector::text FROM face_vectors")
     }
-    photo_of = {row[0]: row[1] for row in album.ask("SELECT id, photo_id FROM faces")}
+    times = times_of(album)
     visible = {row[0] for row in album.ask("SELECT id FROM people WHERE name <> '' AND NOT hidden")}
     answers = newest(album)
     fixed = fixed_faces(answers)
-    taken = {(photo_of[face], person) for face, (person, _) in fixed.items()}
+    taken = [(times[face], person) for face, (person, _) in fixed.items()]
     people: set[Any] = {(face, person, "user", None) for face, (person, _) in fixed.items()}
     asked: list[tuple[int, int, float]] = []
     clear: list[tuple[float, int, int]] = []
@@ -685,29 +896,37 @@ def expected_matches(album: Album) -> tuple[set[Any], set[Any]]:
         given = answers.get(face, {})
         if face in fixed:
             continue
+        upper, lower = album.rules.upper, album.rules.lower
+        if times[face][1] and album.rules.movies:
+            upper, lower = album.rules.movies
         found = [
             (float(vector @ vectors[other]), -person, number)
             for other, (person, number) in fixed.items()
             if given.get(person, (0, ""))[1] != "no"
         ]
-        if not found or max(found)[0] < album.rules.lower:
+        if not found or max(found)[0] < lower:
             continue
         best, person = max(found)[0], -max(found)[1]
         if person in given:
             later = [s for s, p, number in found if -p == person and number > given[person][0]]
-            if max(later, default=0) >= album.rules.upper:
+            if max(later, default=0) >= upper:
                 asked.append((face, person, best))
-        elif best >= album.rules.upper:
+        elif best >= upper:
             clear.append((-best, face, person))
         else:
             asked.append((face, person, best))
     for best, face, person in sorted(clear):
-        if (photo_of[face], person) in taken:
+        if any(meet(times[face], time) for time, one in taken if one == person):
             asked.append((face, person, -best))
         else:
-            taken.add((photo_of[face], person))
+            taken.append((times[face], person))
             people.add((face, person, "software", f"{-best:.5f}"))
-    return people, {(f, p, f"{best:.5f}") for f, p, best in asked if p in visible}
+    questions: set[Any] = set()
+    for face, person, best in asked:
+        others = [(-s, f) for f, p, s in asked if p == person and times[f][0] == times[face][0]]
+        if person in visible and (times[face][1] is None or min(others) == (-best, face)):
+            questions.add((face, person, f"{best:.5f}"))
+    return people, questions
 
 
 def close_to(some: set[Any], others: set[Any]) -> bool:
@@ -720,6 +939,12 @@ def close_to(some: set[Any], others: set[Any]) -> bool:
     )
 
 
+def some_times(chance: random.Random, count: int) -> list[Time]:
+    """Some of these moments overlap, and some only touch."""
+    starts = [chance.randint(0, 8) * 1000 for _ in range(count)]
+    return [(start, start + chance.randint(0, 3) * 1000) for start in starts]
+
+
 @pytest.mark.parametrize("seed", range(12))
 def test_answers_survive_everything_in_any_order(album: Album, seed: int):
     chance = random.Random(seed)
@@ -729,10 +954,11 @@ def test_answers_survive_everything_in_any_order(album: Album, seed: int):
     people = [album.person(name) for name in ("Anna", "Tom", "Eve")]
 
     def new_photo() -> None:
-        vectors = centres[generator.integers(0, 5, chance.randint(1, 4))]
+        vectors = centres[generator.integers(0, 5, chance.randint(1, 6))]
         vectors = vectors + generator.normal(scale=0.2, size=vectors.shape)
         vectors /= np.linalg.norm(vectors, axis=1)[:, None]
-        album.photo(*[tuple(round(float(x), 6) for x in vector) for vector in vectors])
+        rounded = [tuple(round(float(x), 6) for x in vector) for vector in vectors]
+        album.photo(*rounded, times=chance.choice([None, some_times(chance, len(rounded))]))
 
     def match_some() -> None:
         matching.match_waiting(album.engine, seconds=chance.choice([0.01, 0.1]))
@@ -775,7 +1001,9 @@ def test_answers_survive_everything_in_any_order(album: Album, seed: int):
 
     def new_limits() -> None:
         upper = chance.choice([0.6, 0.7, 0.8])
-        album.rules = Rules("test", upper, upper - 0.15, chance.choice([0.6, 0.75]))
+        movies = chance.choice([None, (upper + 0.05, upper - 0.2), (upper - 0.05, upper - 0.1)])
+        group = chance.choice([0.6, 0.75])
+        album.rules = Rules("test", upper, upper - 0.15, group, movies=movies)
 
     def match_again() -> None:
         album.run("UPDATE photos SET matched_with = NULL WHERE random() < 0.5")

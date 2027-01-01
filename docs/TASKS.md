@@ -189,17 +189,17 @@ This is on `main` since 2026-12-31, and runs on the owner's Pi.
 
 People in movies. The owner decided on 2027-01-01 to start with this while T31 and T37 are still open. "Movies" in `docs/ARCHITECTURE.md` has the plan.
 
-- [ ] **T51 Reading movies**: `M2`
+- [x] **T51 Reading movies**: `M2`
   - Needs: nothing
   - Build: FFmpeg and PyAV without GPL parts in the image. A process without rights that reads a movie: upright pictures in normal colours, about one for each second, with length, date and coordinates, or the reason why it was skipped.
   - Done when: tests cover H.264, HEVC, HDR, all four rotations, movies without a date, damaged and unsupported ones. The licences are in the image, and `make check-updates` covers FFmpeg.
 
-- [ ] **T52 Scanning movies**: `M1` `M3` `M4` `M5`
+- [x] **T52 Scanning movies**: `M1` `M3` `M4` `M5`
   - Needs: T51
   - Build: the database change, movies in the folder check, finding faces, joining them into moments, saving still pictures, and progress.
   - Done when: tests cover new, changed, moved and missing movies, a scanner that stops halfway, and photos that go first. The movie half of a Live Photo is still skipped.
 
-- [ ] **T53 Recognising people in movies**: `M6` `P4` `P5`
+- [x] **T53 Recognising people in movies**: `M6` `P4` `P5`
   - Needs: T52
   - Build: the three changes under "Matching" in the plan.
   - Done when: tests prove that one person can be in many moments, that there is one question at a time for each person and movie, and that no rescan changes an answer.

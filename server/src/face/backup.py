@@ -4,7 +4,7 @@ A backup is one tar file, written to the standard output and read from the stand
 
     about.json           what this is, and the version of its database. First, to refuse it quickly.
     database/<table>.gz  the rows of one table, in the text format of Postgres' COPY
-    uploads/, previews/  as in the storage folder
+    uploads/, previews/  as in the storage folder, with the stills of movies
     contents.json        the size and SHA-256 of all of them. Last, so half a file never has it.
 
 The nightly backups of `nightly.py` are the same, but with the database only.
@@ -87,7 +87,7 @@ LEFT_OUT = {
 NAMES = re.compile(
     r"database/[a-z0-9_]+\.gz"
     r"|uploads/([0-9a-f]{64}|[0-9]{4}/[0-9]{2})/(?!\.{1,2}$)[^/\x00]+"
-    r"|previews/[0-9a-f]{2}/[0-9a-f]{64}\.jpg"
+    r"|previews/[0-9a-f]{2}/[0-9a-f]{64}(/[0-9]{1,18})?\.jpg"
 )
 
 FILES = ("uploads/", "previews/")
@@ -234,13 +234,23 @@ def leftover_uploads(connection: Connection) -> list[KnownUpload]:
 
 
 def names_in_use(connection: Connection) -> list[str]:
-    """The uploads and previews the database knows, as they are called in a backup."""
-    if not inspect(connection).has_table("photo_files"):
+    """The uploads, previews and stills the database knows, as they are called in a backup."""
+    inspector = inspect(connection)
+    if not inspector.has_table("photo_files"):
         return []
     previews = connection.scalars(text("SELECT content_hash FROM photos ORDER BY id"))
+    stills: Iterable[Any] = ()
+    if any(column["name"] == "seen_at_ms" for column in inspector.get_columns("faces")):
+        stills = connection.execute(
+            text(
+                "SELECT DISTINCT encode(content_hash, 'hex') AS digest, seen_at_ms FROM faces"
+                " JOIN photos ON photos.id = photo_id WHERE seen_at_ms IS NOT NULL ORDER BY 1, 2"
+            )
+        )
     return [
         *(f"uploads/{upload.path}" for upload in known_uploads(connection)),
         *(f"previews/{digest[:2]}/{digest}.jpg" for digest in map(bytes.hex, previews)),
+        *(f"previews/{one.digest[:2]}/{one.digest}/{one.seen_at_ms}.jpg" for one in stills),
     ]
 
 
@@ -736,7 +746,8 @@ def restore(
                 remove_unused(engine, storage, placed)
             raise
         try:
-            remove_unused(engine, storage, list(storage.previews.glob("*/*")))
+            previews = [file for file in storage.previews.rglob("*") if file.is_file()]
+            remove_unused(engine, storage, previews)
             finish_deletions(engine, storage)
             for folder in {storage.new_previews, storage.incoming}:
                 shutil.rmtree(folder, ignore_errors=True)

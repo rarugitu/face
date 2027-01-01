@@ -84,18 +84,22 @@ class NotNamed(Exception):  # noqa: N818
 
 
 def list_people(session: Session, show: Show, offset: int, limit: int) -> tuple[int, list[Summary]]:
-    """How many there are, and one page of them. Names in order, and then the largest groups."""
+    """How many there are, and one page of them. Names in order, and then the largest groups.
+
+    Those in the most photos and movies. Someone can have many faces in a single movie.
+    """
     ids = session.scalars(
         text("""
             SELECT p.id FROM people p
             LEFT JOIN (
-                SELECT person_id, count(*) AS faces FROM face_people GROUP BY person_id
+                SELECT fp.person_id, count(*) AS faces, count(DISTINCT f.photo_id) AS photos
+                FROM face_people fp JOIN faces f ON f.id = fp.face_id GROUP BY fp.person_id
             ) AS c ON c.person_id = p.id
             WHERE p.hidden = (:show = 'hidden')
             AND (:show = 'hidden' OR (p.name IS NOT NULL) = (:show = 'named'))
             -- An empty group only holds old answers.
             AND (p.name IS NOT NULL OR c.faces > 0)
-            ORDER BY p.name IS NULL, lower(p.name), c.faces DESC, p.id
+            ORDER BY p.name IS NULL, lower(p.name), c.photos DESC, c.faces DESC, p.id
         """),
         {"show": show.value},
     ).all()

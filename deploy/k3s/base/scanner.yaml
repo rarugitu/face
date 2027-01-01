@@ -94,7 +94,7 @@ spec:
               value: postgresql+psycopg://face:$(PASSWORD)@$(DATABASE_SERVICE_HOST):5432/face
           resources:
             requests: { cpu: 100m, memory: 512Mi }
-            limits: { cpu: "3", memory: 1344Mi } # leaves one of the four cores to the others
+            limits: { cpu: "3", memory: 1376Mi } # leaves one of the four cores to the others
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
