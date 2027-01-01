@@ -15,6 +15,7 @@ import {
   type View,
   wholeScale,
 } from "./gestures";
+import { MoviePicture } from "./MoviePicture";
 import { Outlines } from "./Outlines";
 import { GAP } from "./strip";
 import { showView, useTouch } from "./useTouch";
@@ -48,6 +49,8 @@ export function PhotoPicture(props: {
   detailsOf: (id: number) => PhotoDetails | undefined;
   /** Shown while the open photo is not known. */
   children: ReactNode;
+  /** What is on top of the preview of a movie: a picture of a moment, or the player. */
+  movie: ReactNode;
   outlines: boolean;
   full: boolean;
   /** What scrolls in full size. */
@@ -161,6 +164,7 @@ export function PhotoPicture(props: {
               isOpen={slide.side === 0}
               outlines={props.outlines}
               full={full && slide.side === 0}
+              movie={slide.side === 0 ? props.movie : <MoviePicture />}
               onFullLoaded={props.onFullLoaded}
               onFullFailed={props.onFullFailed}
             />
@@ -178,14 +182,19 @@ function Slide(props: {
   isOpen: boolean;
   outlines: boolean;
   full: boolean;
+  movie: ReactNode;
   onFullLoaded: () => void;
   onFullFailed: () => void;
 }) {
   const { id, photo, isOpen } = props;
   if (!photo) return null;
+  const isMovie = photo.kind === "movie";
   const size = { "--width": photo.width, "--height": photo.height };
   return (
-    <div className="picture" style={size as CSSProperties}>
+    <div
+      className={isMovie ? "picture movie" : "picture"}
+      style={size as CSSProperties}
+    >
       <img
         src={previewAddress(id)}
         alt={isOpen ? describeWithFaces(photo) : ""}
@@ -205,7 +214,8 @@ function Slide(props: {
           onError={props.onFullFailed}
         />
       )}
-      {props.outlines && (
+      {isMovie && props.movie}
+      {props.outlines && !isMovie && (
         <Outlines
           faces={photo.faces}
           names={photo.faces.map((face) => face.person?.name)}

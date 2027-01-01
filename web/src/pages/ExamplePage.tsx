@@ -294,6 +294,7 @@ export function ExamplePage(props: { onLoggedOut: () => void }) {
       {!choice && viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={null}
           next={null}
           onMove={viewer.move}

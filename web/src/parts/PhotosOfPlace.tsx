@@ -107,6 +107,7 @@ export function PhotosOfPlace<Found extends ResultPage>(props: {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={neighbours.previous}
           next={neighbours.next}
           onMove={viewer.move}

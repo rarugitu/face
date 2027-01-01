@@ -359,7 +359,7 @@ test("M7: a face from a movie says its time, and leads to that moment", async ()
     name: "Movie, from 0:12, with face 2",
   });
   expect(ofMovie).toHaveTextContent("Movie, from 0:12");
-  expect(ofMovie).toHaveAttribute("href", "/photos/101?at=12400");
+  expect(ofMovie).toHaveAttribute("href", "/photos/101?at=12400&face=101");
   expect(
     screen.getByRole("link", { name: text.photoOfFace(1) }),
   ).toHaveAttribute("href", "/photos/102");

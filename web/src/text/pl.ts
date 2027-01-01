@@ -332,8 +332,8 @@ export const pl = {
     return `${movie}, długość: ${listOf(some.map(([count, forms]) => counted(count, forms)))}`;
   },
 
-  previousPhoto: "Poprzednie zdjęcie",
-  nextPhoto: "Następne zdjęcie",
+  previousPhoto: "Poprzednie",
+  nextPhoto: "Następne",
   outlineFaces: "Pokaż twarze",
   fullSize: "Pełny rozmiar",
   download: "Pobierz",
@@ -344,6 +344,33 @@ export const pl = {
     "Przesuń palcem w bok, żeby zmienić zdjęcie. Rozsuń na nim dwa palce, żeby je powiększyć.",
   fullSizeFingers:
     "Przesuwaj zdjęcie jednym palcem, a dwoma zmieniaj powiększenie. Przycisk „Pełny rozmiar” znów pokazuje całe zdjęcie.",
+  play: "Odtwórz",
+  playFrom: (time: string) => `Odtwórz od ${time}`,
+  movieKeys:
+    "Klawisze: ← i → pokazują inne zdjęcia i filmy, Esc zamyka. W odtwarzaczu strzałki mogą przewijać film.",
+  movieFingers:
+    "Przesuń obraz palcem w bok, żeby zobaczyć inne zdjęcia i filmy. Na dole odtwarzacza działają jego przyciski.",
+  cannotBePlayed:
+    "Ta przeglądarka nie potrafi odtworzyć tego filmu. Możesz obejrzeć kadry albo pobrać film i otworzyć go w innej aplikacji.",
+  movieStopped:
+    "Nie udało się wczytać dalszej części filmu. Naciśnij „Odtwórz”, żeby spróbować ponownie.",
+  movieProblems: {
+    folder_off:
+      "Filmu nie można teraz odtworzyć, bo nie ma połączenia z dyskiem, na którym się znajduje. Sprawdź, czy dysk lub NAS jest podłączony i włączony, i ponownie naciśnij „Odtwórz”. Nadal możesz oglądać kadry.",
+    no_access:
+      "Filmu nie można odtworzyć, bo Face nie ma prawa go otworzyć. Nadal możesz oglądać kadry.",
+    changed:
+      "Filmu nie można odtworzyć, bo jego plik się zmienił. Poszukaj nowych zdjęć i filmów w folderze zdjęć. Nadal możesz oglądać kadry.",
+    gone: "Filmu nie można odtworzyć, bo jego plik został przeniesiony lub usunięty. Nadal możesz oglądać kadry.",
+  },
+  inMovie: "Kto i kiedy jest w filmie",
+  noFacesInMovie: "W tym filmie nie znaleziono twarzy.",
+  inYourSearch: "Z wyszukiwania",
+  playMoment: (name: string, times: string) => `Odtwórz ${times}, ${name}`,
+  picture: "Kadr",
+  pictureOfMoment: (name: string, times: string) => `Kadr: ${name}, ${times}`,
+  stillOf: (name: string, time: string) => `${name}, kadr z ${time}`,
+  movieLength: "Długość",
   photoArea: "Zdjęcie w pełnym rozmiarze",
   loadingFullSize: "Wczytywanie pełnego rozmiaru…",
   photoAndFaces: (photo: string, names: string[], unnamed: number) => {
@@ -374,7 +401,8 @@ export const pl = {
   inTopFolder: "Bezpośrednio w folderze zdjęć",
   inUploads: "Dodane w Face",
   fileMissing: "Nie ma go już w folderze",
-  noFile: "Nie ma już żadnego pliku z tym zdjęciem.",
+  noFile: (kind: "photo" | "movie") =>
+    `Nie ma już żadnego pliku z tym ${kind === "movie" ? "filmem" : "zdjęciem"}.`,
   moreCopies: (count: number) =>
     `Jeszcze ${counted(count, ["kopia", "kopie", "kopii"])}`,
   copies: "Kopie",

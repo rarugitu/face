@@ -4,6 +4,7 @@ import type { FaceDetails, PhotoDetails } from "../api";
 import { lookAt } from "../map/view";
 import { language, text } from "../text";
 import { describeFolder } from "./describePhoto";
+import { clockTime } from "./movieTimes";
 import { PhotoCopies } from "./PhotoCopies";
 
 function describeDate(takenAt: string | null): string {
@@ -34,7 +35,10 @@ function mapFor(spot: { x: number; y: number }, shown: boolean) {
   return { view, circle: shown ? circle : undefined, fromPhoto: true };
 }
 
-/** Where and when a photo was taken, its files, other copies of it, and who is in it. */
+/**
+ * Where and when a photo was taken, its files, other copies of it, and who is in it. Who is in a
+ * movie is in `MovieMoments`.
+ */
 export function PhotoFacts(props: {
   photo: PhotoDetails;
   faceActions?: (face: FaceDetails) => ReactNode;
@@ -63,7 +67,7 @@ export function PhotoFacts(props: {
           )}
         </dd>
         <dt>{photo.files.length > 1 ? text.files : text.file}</dt>
-        {photo.files.length === 0 && <dd>{text.noFile}</dd>}
+        {photo.files.length === 0 && <dd>{text.noFile(photo.kind)}</dd>}
         {photo.files.map((file, index) => (
           // Files never change places while a photo is open, and two can have the same name.
           <dd key={index}>
@@ -74,6 +78,12 @@ export function PhotoFacts(props: {
             )}
           </dd>
         ))}
+        {photo.length_ms !== null && (
+          <>
+            <dt>{text.movieLength}</dt>
+            <dd>{clockTime(photo.length_ms)}</dd>
+          </>
+        )}
         <dt>{text.photoSize}</dt>
         <dd>{text.pixels(photo.width, photo.height)}</dd>
       </dl>
@@ -83,10 +93,11 @@ export function PhotoFacts(props: {
         onOpen={onOpen}
         onChange={onChange}
       />
-      <h3>{text.faces(photo.faces.length)}</h3>
-      {photo.faces.length === 0 ? (
+      {photo.kind === "photo" && <h3>{text.faces(photo.faces.length)}</h3>}
+      {photo.kind === "photo" && photo.faces.length === 0 && (
         <p>{text.noFaces}</p>
-      ) : (
+      )}
+      {photo.kind === "photo" && photo.faces.length > 0 && (
         <ul>
           {photo.faces.map((face, index) => (
             <li key={face.id}>

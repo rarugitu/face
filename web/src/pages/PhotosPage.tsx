@@ -347,6 +347,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={neighbours?.newer}
           next={neighbours?.older}
           onMove={moveTo}

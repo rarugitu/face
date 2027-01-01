@@ -158,6 +158,8 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
+          wanted={peopleIn(params)}
           previous={neighbours.previous}
           next={neighbours.next}
           onMove={viewer.move}

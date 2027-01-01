@@ -44,6 +44,11 @@ const lacks = [
 ] as const;
 
 const samples: Samples<Texts> = {
+  playFrom: [["0:12"]],
+  playMoment: [[NAME, "0:12 – 0:40"]],
+  pictureOfMoment: [[NAME, "0:12 – 0:40"]],
+  stillOf: [[NAME, "0:13"]],
+  noFile: [["photo"], ["movie"]],
   pageTitle: name,
   tooManyAttempts: [[1], [2], [5], [22], [60], [90], [240], [900]],
   iamExplanation: name,

@@ -1,12 +1,23 @@
 import { useEffect, useRef } from "react";
 import { type To, useLocation, useMatch, useNavigate } from "react-router";
-import { momentIn, withMoment, withoutMoment } from "./movieTimes";
+import type { FaceDetails } from "../api";
+import { faceIn, momentIn, withMoment, withoutMoment } from "./movieTimes";
 
 /** Goes with each link to a photo, so that closing the photo can go back instead of forward. */
 export const FROM_LIST = { fromList: true };
 
 /** The link to a photo in a grid. */
 export const linkId = (photo: number) => `photo-${String(photo)}`;
+
+/** The moment at which a movie opens, and a way to remember another one. */
+export interface ChosenMoment {
+  /** In thousandths of a second, if the address has one. */
+  at: number | undefined;
+  /** The face that it is about. */
+  face: number | undefined;
+  /** Null forgets it. */
+  onChoose: (face: FaceDetails | null) => void;
+}
 
 /** Where the keyboard goes when the viewer closes: to the last photo, or to the page's title. */
 export function focusPhoto(id: number) {
@@ -29,15 +40,29 @@ export function useViewer(list: string, photos: string) {
     closing.current = false;
   }, [isOpen]);
 
-  const addressOf = (id: number, at: number | null = null): To => ({
+  const addressOf = (
+    id: number,
+    at: number | null = null,
+    face?: number,
+  ): To => ({
     pathname: `${photos}/${String(id)}`,
-    search: withMoment(search, at),
+    search: withMoment(search, at, face),
   });
+  const id = match ? Number(match.params.photoId) : undefined;
+  const moment: ChosenMoment = {
+    at: momentIn(search),
+    face: faceIn(search),
+    // In the address, so that it is still there after coming back from the page of a person.
+    onChoose: (face) => {
+      if (id === undefined || closing.current) return;
+      const to = addressOf(id, face?.seen_from_ms, face?.id);
+      void navigate(to, { replace: true, state });
+    },
+  };
   return {
     /** Undefined when no photo is open, and not a number when the address makes no sense. */
-    id: match ? Number(match.params.photoId) : undefined,
-    /** The moment at which to open a movie, in thousandths of a second, if the address has one. */
-    at: match ? momentIn(search) : undefined,
+    id,
+    moment,
     addressOf,
     /** Shows another photo. Going back in the browser still leads to the list. */
     move: (id: number) => {
