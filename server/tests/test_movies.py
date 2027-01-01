@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import struct
 import subprocess
 import sys
 from datetime import datetime
@@ -13,6 +14,7 @@ from typing import Any, BinaryIO, Literal
 import av
 import numpy as np
 import pytest
+from av.stream import Disposition
 from av.video.reformatter import Colorspace
 from made_movies import MIRRORED, cut, make_movie
 from PIL import Image
@@ -239,6 +241,13 @@ def test_without_a_word_about_colours_large_movies_have_newer_ones():
     assert colour(small) != close_to(SKIN, 4)
 
 
+def test_colours_that_do_not_exist_are_ignored():
+    frame = av.VideoFrame.from_image(Image.new("RGB", SIZE, GREY)).reformat(format="yuv420p")
+    frame.colorspace, frame.color_primaries, frame.color_trc = 3, 3, 3  # reserved
+    found = movies.to_image(frame, SIZE).getpixel((40, 40))
+    assert found == close_to(GREY, 3)
+
+
 # When and where
 
 
@@ -335,6 +344,34 @@ def test_other_movies_are_unsupported():
         assert why_skipped(other_movie(format, codec)) is SkipReason.UNSUPPORTED
 
 
+def test_a_cover_picture_is_not_the_movie():
+    cover = io.BytesIO()
+    Image.new("RGB", (640, 640), "red").save(cover, "JPEG")
+    file = io.BytesIO()
+    with (
+        av.open(io.BytesIO(make_movie(shades(3), seconds=3)), "r") as movie,
+        av.open(file, "w", format="mp4") as container,
+    ):
+        source = movie.streams.video[0]
+        picture = container.add_stream("mjpeg", rate=1)
+        assert isinstance(picture, av.VideoStream)
+        context = picture.codec_context
+        context.width, context.height, context.pix_fmt = 640, 640, "yuvj420p"
+        picture.disposition = Disposition.attached_pic
+        copied = container.add_stream_from_template(source)
+        packet = av.Packet(cover.getvalue())
+        packet.stream, packet.pts, packet.dts = picture, 0, 0
+        container.mux(packet)
+        for packet in movie.demux(source):
+            if packet.size:
+                packet.stream = copied
+                container.mux(packet)
+    with av.open(io.BytesIO(file.getvalue()), "r") as made:
+        assert len(made.streams.video) == 2
+    _, pictures = read(file.getvalue())
+    assert [shown_image(picture) for picture in pictures] == [0, 1, 2]
+
+
 def test_a_movie_above_8k_is_too_large():
     assert why_skipped(make_movie([Image.new("RGB", (8256, 4480))])) is SkipReason.TOO_LARGE
 
@@ -374,6 +411,18 @@ def test_a_movie_that_claims_too_much_does_no_harm():
     for count in (10**7, 2**31 - 1, 2**32 - 1):
         claim = (100).to_bytes(4) + count.to_bytes(4)
         assert why_skipped(good[:place] + claim + good[place + 8 :]) is SkipReason.DAMAGED
+    # A table with ten million pictures of one byte, which all lie in the same place.
+    many = 10**7
+    endless = bytearray(good)
+    for name, offset, numbers in (
+        (b"stsz", 8, (1, many)),
+        (b"stts", 12, (many,)),
+        (b"stsc", 8, (1, 1, many, 1)),
+    ):
+        place = good.index(name) + offset
+        endless[place : place + 4 * len(numbers)] = struct.pack(f">{len(numbers)}I", *numbers)
+    assert why_skipped(bytes(endless)) is SkipReason.DAMAGED
+
     place = good.index(b"stts") + 12
     movie, pictures = read(good[:place] + (2**31 - 1).to_bytes(4) + good[place + 4 :])
     assert movie.length_ms < 2**31

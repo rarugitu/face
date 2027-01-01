@@ -189,7 +189,7 @@ This is on `main` since 2026-12-31, and runs on the owner's Pi.
 
 People in movies. The owner decided on 2027-01-01 to start with this while T31 and T37 are still open. "Movies" in `docs/ARCHITECTURE.md` has the plan.
 
-- [ ] **T51 Reading movies**: `M2`
+- [x] **T51 Reading movies**: `M2`
   - Needs: nothing
   - Build: FFmpeg and PyAV without GPL parts in the image. A process without rights that reads a movie: upright pictures in normal colours, about one for each second, with length, date and coordinates, or the reason why it was skipped.
   - Done when: tests cover H.264, HEVC, HDR, all four rotations, movies without a date, damaged and unsupported ones. The licences are in the image, and `make check-updates` covers FFmpeg.
