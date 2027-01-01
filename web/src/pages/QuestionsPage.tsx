@@ -11,6 +11,7 @@ import { SomeoneElse } from "../parts/SomeoneElse";
 import { Page } from "../parts/Page";
 import { PhotoViewer } from "../parts/PhotoViewer";
 import { useKeys } from "../parts/useKeys";
+import { useKeysSetting } from "../parts/useKeysSetting";
 import { useLanguage } from "../parts/useLanguage";
 import { useMessage } from "../parts/useMessage";
 import { useQuestions } from "../parts/useQuestions";
@@ -21,20 +22,6 @@ const ANSWERS: AnswerKind[] = ["yes", "no", "not sure"];
 const LOAD_AHEAD = 3;
 /** Nobody can see a new face and judge it faster than this. A second press comes from a shaky hand. */
 const TOO_FAST_MS = 350;
-
-const KEYS_SETTING = "face-single-keys";
-
-/** Single keys get in the way of some people, such as those who control the computer by voice. */
-function useKeysSetting() {
-  const [on, setOn] = useState(
-    () => localStorage.getItem(KEYS_SETTING) !== "off",
-  );
-  function change(next: boolean) {
-    localStorage.setItem(KEYS_SETTING, next ? "on" : "off");
-    setOn(next);
-  }
-  return [on, change] as const;
-}
 
 /** Loads the pictures of the next questions, so that they appear at once. */
 function useLoadAhead(questions: Question[]) {

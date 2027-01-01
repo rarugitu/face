@@ -7,6 +7,9 @@ import { FolderPage } from "./pages/FolderPage";
 import { HelpScanPage } from "./pages/HelpScanPage";
 import { LocationPage } from "./pages/LocationPage";
 import { LoginPage } from "./pages/LoginPage";
+import { LookalikeGroupPage } from "./pages/LookalikeGroupPage";
+import { LookalikeReportPage } from "./pages/LookalikeReportPage";
+import { LookalikesPage } from "./pages/LookalikesPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OnlyOwnerPage } from "./pages/OnlyOwnerPage";
 import { PeoplePage } from "./pages/PeoplePage";
@@ -178,6 +181,39 @@ export function App() {
                 path="people/:id"
                 element={<PersonPage isOwner={isOwner} onLoggedOut={logOut} />}
               />
+              <Route
+                path="similar"
+                element={
+                  account ? (
+                    <LookalikesPage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.lookalikes.title} />
+                  )
+                }
+              />
+              <Route
+                path="similar/report"
+                element={
+                  account ? (
+                    <LookalikeReportPage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.lookalikes.reportTitle} />
+                  )
+                }
+              />
+              <Route
+                path="similar/:photoId"
+                element={
+                  account ? (
+                    <LookalikeGroupPage onLoggedOut={logOut} />
+                  ) : (
+                    <OnlyOwnerPage title={text.lookalikes.groupTitle} />
+                  )
+                }
+              >
+                <Route index element={null} />
+                <Route path="photos/:openId" element={null} />
+              </Route>
               <Route
                 path="questions"
                 element={

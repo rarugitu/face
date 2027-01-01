@@ -622,6 +622,13 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 | `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
 | `GET /api/lookalikes/report.csv` | The whole report as a file |
 
+**In the web interface,** the pages are at `/similar`, `/similar/<photo>` and `/similar/report`. Visitors do not see them.
+
+- The page of a group sends the numbers of all photos it has loaded as `seen`, so a photo that came later is never taken for seen. It sends one change at a time, and then asks for the group again.
+- A photo opens in the usual viewer, which moves only within the group. The page passes two buttons to it in `extra`, with the keys F and K. The order stays until the viewer is closed, also when someone keeps a photo and it moves on the page.
+- The setting that turns single keys off is the same as for the questions.
+- On phones, the table of the report scrolls sideways, and the page does not.
+
 ## Matching
 
 `matching.py` decides who each face is. The scanner calls it after every photo, so groups appear while a scan is still running (`S5`).

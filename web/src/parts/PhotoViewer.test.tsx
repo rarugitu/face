@@ -629,3 +629,40 @@ test("two fingers do nothing without an original", async () => {
   expect(box.style.scale).toBe("");
   expect(fullImage()).toBeNull();
 });
+
+test("a page can add buttons and keys", async () => {
+  const onPress = vi.fn();
+  const button = { label: "Extra", pressed: true, letter: "F", onPress };
+  const extra = { buttons: [button], busy: false, keysHint: "F is extra" };
+  const { rerender } = open({ extra });
+  await picture();
+  screen.getByText("F is extra");
+  const shown = screen.getByRole("button", { name: "Extra" });
+  expect(shown).toHaveAttribute("aria-pressed", "true");
+  expect(shown).toHaveAttribute("aria-keyshortcuts", "F");
+  press("f");
+  fireEvent.click(shown);
+  expect(onPress).toHaveBeenCalledTimes(2);
+  press("f", { repeat: true }); // holding it
+  press("f", { ctrlKey: true }); // searches in the page
+  press("g");
+  expect(onPress).toHaveBeenCalledTimes(2);
+
+  rerender(viewer({ extra: { ...extra, busy: true, problem: "No <b>" } }));
+  fireEvent.click(shown);
+  expect(onPress).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("alert")).toHaveTextContent("No <b>");
+});
+
+test("without them, the letters do nothing", async () => {
+  open();
+  await picture();
+  press("f");
+  press("k");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: text.lookalikes.favourite }),
+  ).toBeNull();
+  expect(onMove).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
