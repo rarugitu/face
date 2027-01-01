@@ -25,6 +25,7 @@ import { MoviePicture } from "./MoviePicture";
 import { MoviePlayer, type PlayerProblem, type Start } from "./MoviePlayer";
 import { PhotoFacts } from "./PhotoFacts";
 import { PhotoPicture } from "./PhotoPicture";
+import { ToggleButton } from "./ToggleButton";
 import { type ChosenMoment, focusPhoto } from "./useViewer";
 import "./viewer.css";
 
@@ -104,6 +105,25 @@ function useKeys(
   });
 }
 
+/** What the page that lists the photos adds to the viewer, about the open photo. */
+export interface ViewerExtra {
+  buttons: {
+    label: string;
+    pressed: boolean;
+    /** One capital letter. Without it, only the button works. */
+    letter?: string | undefined;
+    onPress: () => void;
+  }[];
+  /** While a change is on its way. */
+  busy: boolean;
+  /** What the letters do. */
+  keysHint?: string | undefined;
+  /** What has just happened, for screen readers. The buttons show it too. */
+  says?: string | undefined;
+  /** Why it did not work. */
+  problem?: string | undefined;
+}
+
 /**
  * One photo on top of the page that lists it, which stays as it is. That page decides what comes
  * before and after: null is nothing, and undefined is not known yet. `useViewer` keeps the photo in
@@ -122,8 +142,9 @@ export function PhotoViewer(props: {
   wanted?: number[];
   /** What people can do with a face, shown next to its name. `onChange` looks at it again. */
   faceActions?: (face: FaceDetails, onChange: () => void) => ReactNode;
+  extra?: ViewerExtra | undefined;
 }) {
-  const { id, onMove, onClose, onLoggedOut } = props;
+  const { id, extra, onMove, onClose, onLoggedOut } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLElement>(null);
@@ -351,6 +372,11 @@ export function PhotoViewer(props: {
       move(previous, -1);
     } else if (event.key === "ArrowRight") {
       move(next, 1);
+    } else {
+      const letter = event.key.toUpperCase();
+      const button = extra?.buttons.find((one) => one.letter === letter);
+      // Holding a key must not go back and forth.
+      if (button && !event.repeat) button.onPress();
     }
   });
 
@@ -414,6 +440,21 @@ export function PhotoViewer(props: {
         >
           {text.download}
         </a>
+        {extra?.buttons.map(({ label, pressed, letter, onPress }) => (
+          <ToggleButton
+            key={label}
+            label={label}
+            pressed={pressed}
+            busy={extra.busy}
+            letter={letter}
+            onPress={onPress}
+          />
+        ))}
+        {extra?.problem && (
+          <p className="problem" role="alert">
+            {extra.problem}
+          </p>
+        )}
       </div>
       <PhotoPicture
         id={id}
@@ -499,6 +540,12 @@ export function PhotoViewer(props: {
               ? text.movieKeys
               : text.viewerKeys}
         </p>
+        {extra && (
+          <p role="status" className="only-read">
+            {extra.says}
+          </p>
+        )}
+        {extra?.keysHint && <p className="hint for-keys">{extra.keysHint}</p>}
         <p className="hint for-fingers">
           {full
             ? text.fullSizeFingers
