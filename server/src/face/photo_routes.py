@@ -84,7 +84,9 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         waiting=counts.get(JobState.WAITING, 0),
         skipped=counts.get(JobState.SKIPPED, 0),
         movies_waiting=movies_waiting,
-        per_minute=photos_per_minute(session) if counts[JobState.WAITING] > movies_waiting else None,
+        per_minute=photos_per_minute(session)
+        if counts[JobState.WAITING] > movies_waiting
+        else None,
         # Before the scanner has started for the first time, there is no source yet.
         checking=any(
             name not in sources or sources[name].check_requested_at is not None
