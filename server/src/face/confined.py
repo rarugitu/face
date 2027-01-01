@@ -27,9 +27,10 @@ LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
 # megapixels, the largest that iPhones take, an example needs 650 MB, and the others 430 MB.
 PART_FOR_EXAMPLE = 0.4
 PART_FOR_PHOTO = 0.3
-# The scanner goes on with photos during a movie. This is for the process that reads the movie. A
-# photo that needs more than the rest stops it.
-PART_FOR_MOVIE = 0.45
+# The scanner goes on with photos during a movie. This is for the process that reads the movie. In
+# 4K with HDR, as iPhones record, it needs 800 to 850 MB. The rest is enough for a photo with 24
+# megapixels, the usual ones of iPhones, and a larger one stops the movie.
+PART_FOR_MOVIE = 0.7
 MOST_FOR_MOVIE = 1536 * 1024**2  # where nothing has to share
 
 may_use = MOST_MEMORY  # by this process, see `allow`

@@ -707,7 +707,8 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - **Stuck** means 10 minutes without any progress, however long the movie is. Then the process is stopped, and the attempt counts, as after a crash. The scanner itself goes on.
 - **Not the movie's fault** is a folder that does not answer, an error while reading, and a file that changes meanwhile. The attempt does not count.
 - **After a restart,** a movie starts again from its beginning, because phone movies are short.
-- **Memory.** On k3s, the process gets 45% of what the scanner may use, and the scanner the rest while there is a movie. That is enough for a photo with 48 megapixels. For a larger one, or one that fails, the scanner stops the movie, and starts it again later. So no photo fails because of a movie. With Docker Compose, the process has 1.5 GB.
+- **Without an end.** A damaged movie can give pictures for ever. So it may go on for 10 minutes more than twice its length, and after that the attempt has failed.
+- **Memory.** On k3s, the process gets 70% of what the scanner may use, and the scanner the rest while there is a movie. That is enough for a movie in 4K with HDR, and for a photo with 24 megapixels. For a larger photo, or one that fails, the scanner stops the movie, and starts it again later. So no photo fails because of a movie. With Docker Compose, the process has 1.5 GB.
 - **Live Photos.** The movie half has the name of its photo, and is left out. If the photo arrives later, the scanner notices it before it reads the movie. If the movie was scanned already, the next folder check removes it from the library, unless somebody has said something about a face in it. Then it stays a movie (`P5`).
 - **Lost stills** come back like lost previews: only those pictures are made, and nobody looks for faces again.
 - **Helpers** get no movies, because the Pi should manage 10 hours alone.
