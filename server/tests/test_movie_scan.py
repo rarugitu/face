@@ -35,7 +35,7 @@ from test_scan import recognizer as recognizer
 from face import confined, folder, matching, movie_scan, reach
 from face.folders import PhotoFolders
 from face.helpers import Helpers, Refused
-from face.movie_scan import MOST_PIXELS, Found, Message, MovieScanner, understand
+from face.movie_scan import MOST_PIXELS, MOST_TOO_LONG, Found, Message, MovieScanner, understand
 from face.scan import PhotoScanner, Stopping, look_through_previews
 
 SIZE = (64, 48)
@@ -720,6 +720,8 @@ def test_the_made_up_words_are_right_otherwise(
         [BEGIN, {**STILL, "moments": [{**MOMENT, "seen_from_ms": 1001}]}, END],
         [BEGIN, {**STILL, "moments": [MOMENT] * 100}, END],
         [BEGIN, *[{"what": "progress", "at_ms": 5}] * 2, END],
+        [BEGIN, {"what": "progress", "at_ms": 2 * 2000 + MOST_TOO_LONG + 1}, END],
+        [BEGIN, *[STILL] * 100, END],
         [BEGIN, {"what": "something else"}, END],
         [{"what": "skipped", "reason": "no access"}],
         [{"what": "skipped"}],
@@ -740,6 +742,36 @@ def test_wrong_words_of_the_process_change_nothing(
     assert (library.count("photos"), library.count("faces")) == (0, 0)
     assert library.previews_fit()
     assert "Anna" not in caplog.text
+
+
+@pytest.mark.parametrize("endless", ["progress", "still"])
+def test_a_movie_without_end_is_stopped(
+    library: Movies, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, endless: str
+):
+    """As a damaged one once was. Otherwise nothing after it would ever be scanned."""
+    say(monkeypatch, tmp_path, BEGIN)
+    script = tmp_path / "liar.py"
+    going_on = {"progress": ({"what": "progress"}, 0), "still": ({**STILL, "pixels": None}, FULL)}
+    words, size = going_on[endless]
+    words = {name: value for name, value in words.items() if name != "pixels"}
+    script.write_text(
+        script.read_text()
+        + f"words = json.loads({json.dumps(json.dumps(words))})\n"
+        + "at_ms = 0\n"
+        + "while True:\n"
+        + "    at_ms += 1000 if words['what'] == 'progress' else 0\n"
+        + "    one = {**words, 'at_ms': at_ms or 1000}\n"
+        + f"    for part in (json.dumps(one).encode(), bytes({size})):\n"
+        + "        sys.stdout.buffer.write(len(part).to_bytes(8) + part)\n"
+    )
+    library.add("endless.mov", b"movie")
+    library.check()
+    for attempt in (1, 2):
+        library.scan_all()
+        assert library.jobs() == {"endless.mov": ("waiting", attempt, None)}
+    library.scan_all()
+    assert library.jobs() == {"endless.mov": ("skipped", 3, "failed")}
+    assert library.count("photos") == 0
 
 
 def test_wrong_words_about_a_lost_still(
