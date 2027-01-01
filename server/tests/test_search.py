@@ -411,7 +411,8 @@ def test_oldest_first_is_the_other_way_round_and_keeps_pages(library: Library):
     seen: list[int] = []
     after: dict[str, str] = {}
     while True:
-        answer = library.search(f"with={anna}&order=oldest", limit=1, **after)
+        # Everything goes in the parameters. A query string is dropped when parameters are added too.
+        answer = library.search(**{"with": anna, "order": "oldest", "limit": 1, **after})
         seen.append(answer["photos"][0]["id"])
         if answer["next"] is None:
             break
