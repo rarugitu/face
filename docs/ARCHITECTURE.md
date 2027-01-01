@@ -4,13 +4,37 @@ How Face is put together. `docs/PRD.md` says what it must do. This file describe
 
 ## Overview
 
+```mermaid
+flowchart LR
+    browser["Browser"]
+    helper["Helper on the owner's Mac<br/>only during make help-scan"]
+    iam["iam<br/>only for logging in and out"]
+
+    subgraph face["Face"]
+        server["Server<br/>API and web interface"]
+        checks["Short-lived processes<br/>open uploads, full-size photos<br/>and example photos"]
+        scanner["Scanner<br/>finds and matches faces"]
+        movie["Movie process<br/>reads one movie at a time"]
+    end
+
+    database[("Postgres + pgvector")]
+    storage[("File storage<br/>uploads, previews, stills")]
+    photos[("Connected photo folder<br/>read-only")]
+
+    browser --> server
+    helper --> server
+    server -.-> iam
+    server --> checks
+    server --> database
+    server --> storage
+    server --> photos
+    scanner --> movie
+    scanner --> database
+    scanner --> storage
+    scanner --> photos
 ```
-Browser ──> Server ──────> Postgres + pgvector <────── Scanner
-              │                                           │
-              └──────> File storage (uploads, previews) <─┤
-                                                          │
-                       Connected photo folder (read-only) <┘
-```
+
+An arrow goes from the part that asks to the part that answers. The server and the scanner never talk to each other directly: the waiting list in Postgres connects them. The processes that open photos and movies get an open file and have no rights of their own.
 
 - **Server:** the API and the built web interface, in one container.
 - **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests. Only the photo of someone who searches with an example goes past it: a short-lived process of the server looks at that one, see "Searching with an example". The server's checks of uploads and photos in full size also happen in such processes, see "Opening photos from users".
@@ -83,7 +107,184 @@ Photos, models, previews and database files are never stored in the repo. Model 
 
 ## Data model
 
-The details are in `server/src/face/tables.py`.
+The details are in `server/src/face/tables.py`. The diagrams show how the tables connect, with the most important columns only. A table that belongs to another diagram has no columns. When a table or a connection changes, change them too.
+
+**Photos, movies and their files**
+
+```mermaid
+erDiagram
+    sources ||--o{ photo_files : "holds"
+    photos |o--o{ photo_files : "was found in"
+    places |o--o{ photos : "taken in"
+    places |o--o{ places : "city of a district"
+    photos |o--o{ photos : "shown instead of a copy"
+    photos ||--o| photo_looks : "looks like"
+    photos ||--o{ different_pictures : "is not the same as"
+    photos ||--o{ different_pictures : "was shown instead"
+    photo_files ||--o| uploads : "came as"
+    photo_files ||--o{ uploaders : "uploaded by"
+    photo_files ||--o| scan_jobs : "waits in"
+    users |o--o{ uploaders : ""
+    users |o--o{ different_pictures : "said"
+
+    sources {
+        bigint id PK
+        varchar kind
+        text name UK
+    }
+    photo_files {
+        bigint id PK
+        bigint source_id FK
+        bigint photo_id FK "empty until the file is read"
+        text path "relative to the source"
+        timestamptz missing_since
+    }
+    photos {
+        bigint id PK
+        bytea content_hash UK
+        varchar kind "photo or movie"
+        bigint length_ms "only movies"
+        timestamp taken_at "without a time zone"
+        bigint place_id FK
+        bigint copy_of FK
+    }
+    places {
+        bigint id PK "from GeoNames"
+        text name
+        bigint city_id FK
+    }
+    photo_looks {
+        bigint photo_id PK, FK
+        vector look "192 numbers"
+    }
+    different_pictures {
+        bigint id PK
+        bigint photo_id FK
+        bigint other_id FK
+        bigint user_id FK
+    }
+    uploads {
+        bigint photo_file_id PK, FK
+        bytea content_hash UK
+        text name
+    }
+    uploaders {
+        bigint id PK
+        bigint photo_file_id FK
+        bigint user_id FK
+    }
+    scan_jobs {
+        bigint id PK
+        bigint photo_file_id FK, UK
+        varchar state
+        bigint attempts
+        text reason "why it was skipped"
+    }
+```
+
+**Faces, people and answers**
+
+```mermaid
+erDiagram
+    photos ||--o{ faces : "shows"
+    faces |o--o{ faces : "same face in a copy"
+    faces ||--o{ face_vectors : "one for each model"
+    faces ||--o| face_people : "is now"
+    people ||--o{ face_people : ""
+    faces ||--o| questions : "is doubtful"
+    people ||--o{ questions : ""
+    faces ||--o{ answers : "is asked about"
+    people ||--o{ answers : ""
+    answers ||--o| undone_answers : "undone by"
+    faces |o--o{ people : "main picture"
+    users |o--o{ answers : "gave"
+    users |o--o{ undone_answers : "undid"
+
+    faces {
+        bigint id PK
+        bigint photo_id FK
+        double left "and top, right, bottom"
+        bigint seen_at_ms "only movies, with from and to"
+        bigint copy_of FK
+    }
+    face_vectors {
+        bigint face_id PK, FK
+        text model PK
+        vector vector
+    }
+    people {
+        bigint id PK
+        text name "empty for an unnamed group"
+        boolean hidden
+        bigint main_face_id FK
+    }
+    face_people {
+        bigint face_id PK, FK
+        bigint person_id FK
+        varchar decided_by "software or a user"
+    }
+    questions {
+        bigint face_id PK, FK
+        bigint person_id FK
+        real similarity
+    }
+    answers {
+        bigint id PK
+        bigint face_id FK
+        bigint person_id FK
+        varchar answer "yes, no or not sure"
+        bigint user_id FK
+    }
+    undone_answers {
+        bigint answer_id PK, FK
+        bigint user_id FK
+    }
+```
+
+**Accounts and helpers**
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : "logged in"
+    users |o--o{ helper_attempts : "allowed"
+    users ||--o{ helper_logins : "allowed"
+    helper_logins ||--o{ leases : "works on"
+    scan_jobs ||--o| leases : "lent as"
+
+    users {
+        bigint id PK
+        text name
+        varchar role "owner or family"
+        text password_hash "only the owner"
+        text iam_id UK "only family"
+    }
+    sessions {
+        bytea token_hash PK
+        bigint user_id FK
+        timestamptz expires_at
+    }
+    helper_attempts {
+        bytea secret_hash PK
+        bytea code_hash UK
+        bigint user_id FK "empty until allowed"
+    }
+    helper_logins {
+        bigint id PK
+        bytea token_hash UK
+        bigint user_id FK
+        timestamptz expires_at
+    }
+    leases {
+        bigint job_id PK, FK
+        bigint helper_id FK
+        text key UK
+        timestamptz ends_at
+    }
+```
+
+Five tables are connected to nothing: `visitor_access`, `failed_logins`, `unfinished_deletions`, `nightly_backup` and `preview_space`.
+
+**All tables**
 
 | Table | Holds | Notes |
 |---|---|---|
@@ -94,14 +295,14 @@ The details are in `server/src/face/tables.py`.
 | `visitor_access` | Whether people may look without a login | One row at most. Without it, they may not. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. The only folder of a computer is called `photos`, and one of several `photos/<its name>`. |
-| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
+| `photos` | One row per distinct picture or movie: content hash, kind, length of a movie, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_looks` | For finding copies: what a photo looks like in 192 numbers, and whether it was compared | Can be rebuilt from the previews. |
 | `different_pictures` | Two photos that a person said are not the same picture, user, time | An answer like those about faces: no scan changes it. Undoing it deletes the row. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
 | `uploaders` | An uploaded file, and a user who uploaded it | Several people can upload the same photo. The user is empty once that account is removed. |
 | `unfinished_deletions` | A path below the uploads whose file has to go, what the file looked like, and when | Usually empty. New uploads are here for a moment too. See "Uploads". |
-| `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
+| `faces` | Photo, position, eyes, nose and mouth, how sure the detector was, and in a movie when the face was seen | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
 | `people` | Name, hidden or not, the chosen main picture | An unnamed group is a person without a name. The main picture is a user's choice, so it cannot be rebuilt. |
@@ -906,6 +1107,44 @@ With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbo
 ## On k3s
 
 Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustomize puts together. `docs/PI.md` explains how to set it up.
+
+```mermaid
+flowchart LR
+    browser["Browser"]
+    iam["iam"]
+
+    subgraph pi["Raspberry Pi with k3s"]
+        traefik["Traefik"]
+        subgraph pods["Namespace face"]
+            subgraph both["Two pods, the same image"]
+                server["Server"]
+                scanner["Scanner"]
+            end
+            backup["Backup<br/>once a day"]
+            database["Postgres + pgvector"]
+        end
+        subgraph ssd["SSD"]
+            rows[("Database")]
+            previews[("Previews and stills")]
+        end
+    end
+
+    subgraph nas["Synology NAS, over SMB"]
+        photos[("Photos<br/>read-only")]
+        uploads[("Uploads")]
+        backups[("Backups")]
+    end
+
+    browser -->|HTTPS| traefik --> server
+    server -.-> iam
+    both --> database
+    backup --> database
+    database --> rows
+    both --> previews
+    both --> photos
+    both --> uploads
+    backup --> backups
+```
 
 **Parts.** The server and the scanner are separate pods, because they may reach different things. Each starts with `face-update-database`, and an advisory lock (7303) lets the second one wait and find nothing to do. There is one of each, and the old one stops before the new one starts, so an old version never works with a changed database.
 
