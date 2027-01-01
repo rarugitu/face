@@ -147,7 +147,7 @@ test("says what is not known", async () => {
   await screen.findByRole("img", { name: text.photoWithoutDate });
   screen.getByText(text.withoutDate);
   screen.getByText(text.noTownNearby);
-  screen.getByText(text.noFile);
+  screen.getByText(text.noFile("photo"));
   screen.getByText(text.noFaces);
 });
 

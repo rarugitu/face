@@ -1,5 +1,6 @@
 import type { ListedPhoto, PhotoDetails } from "../api";
 import { language, text } from "../text";
+import { peopleInMovie } from "./moments";
 import { lengthInSeconds } from "./movieTimes";
 
 /** Tells photos and movies apart in words, such as "Photo from July 1, 2023". */
@@ -38,10 +39,15 @@ export function formatOf(file: string | undefined): string {
 
 /** Like `describePhoto`, with who is in it. */
 export function describeWithFaces(photo: PhotoDetails): string {
-  const names = photo.faces.flatMap(({ person }) => person?.name ?? []);
+  // In a movie, each person counts once, however often they are seen.
+  const faces =
+    photo.kind === "photo"
+      ? photo.faces
+      : peopleInMovie(photo.faces, []).flatMap((one) => one.moments[0] ?? []);
+  const names = faces.flatMap(({ person }) => person?.name ?? []);
   return text.photoAndFaces(
     describeWithLength(photo),
     names,
-    photo.faces.length - names.length,
+    faces.length - names.length,
   );
 }

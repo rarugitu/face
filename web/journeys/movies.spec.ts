@@ -72,9 +72,12 @@ test("M7: a movie shows its length in every list, and a face leads to its moment
   await expect(page.getByText("1 photo and 1 movie")).toBeVisible();
   await expectAccessible(page);
   const moment = page.getByRole("link", { name: /^Movie, from 0:12/ });
-  await expect(moment).toHaveAttribute("href", /^\/photos\/\d+\?at=12400$/);
+  await expect(moment).toHaveAttribute(
+    "href",
+    /^\/photos\/\d+\?at=12400&face=\d+$/,
+  );
   await moment.click();
-  await expect(page).toHaveURL(/\/photos\/\d+\?at=12400$/);
+  await expect(page).toHaveURL(/\/photos\/\d+\?at=12400&face=\d+$/);
   await expect(
     page.getByRole("heading", { name: "Movie without a date" }),
   ).toBeVisible();

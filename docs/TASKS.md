@@ -209,7 +209,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Build: the mark and the length in every grid, on the pages of people and on the map, and the choice between photos and movies in the search. All texts that count photos.
   - Done when: a movie appears once everywhere, and a search can be reopened from its web address.
 
-- [ ] **T55 Playing movies**: `M9` `M10` `M11` `M12`
+- [x] **T55 Playing movies**: `M9` `M10` `M11` `M12`
   - Needs: T52
   - Build: sending parts of the original, and the viewer for movies: playing, moments, still pictures, corrections and the download.
   - Done when: it works with only the keyboard and on phones, in Chromium and WebKit, also when the browser cannot play the movie or the folder is off.
@@ -217,6 +217,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
 - [ ] **T56 Accuracy in movies** (**Owner**)
   - Needs: T53, and 20 to 40 movies of the owner
   - Build: let the prototype's tool sort and measure the moments of movies. The owner sorts the faces, and agents see only totals.
+  - Ready: the tool is built and tested with made-up movies. What is left is for the owner: the steps under "Movies" in `prototype/README.md`, and then the limits (`movies` in `RULES`).
   - Done when: `docs/prototype-results.md` has the results, and the owner has agreed on the limits for movies.
 
 - [ ] **T57 Version 3 trial** (**Owner**)

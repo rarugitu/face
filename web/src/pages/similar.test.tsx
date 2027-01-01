@@ -91,7 +91,8 @@ async function reply(address: string, options?: RequestInit) {
     });
   if (/^\/api\/photos\/\d+$/.test(pathname))
     return Response.json({
-      ...{ id: 9, width: 4, height: 3, taken_at: null, spot: null },
+      ...{ id: 9, kind: "photo", length_ms: null, width: 4, height: 3 },
+      ...{ taken_at: null, spot: null },
       ...{ place: null, files: [], faces: facesInViewer },
       ...{ shown: true, copies: [], different: [] },
     });
@@ -639,7 +640,7 @@ test("M7: a similar face in a movie says its time, and opens the movie there", a
       name: "Movie without a date, 1 minute and 20 seconds long",
     }),
   );
-  expect(at()).toBe("/search/face/12/photos/9?at=65000");
+  expect(at()).toBe("/search/face/12/photos/9?at=65000&face=90");
   fireEvent.keyDown(document.body, { key: "Escape" });
   await settle();
   expect(at()).toBe("/search/face/12");

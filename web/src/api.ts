@@ -551,6 +551,16 @@ export function originalAddress(id: number): string {
   return `/api/photos/${String(id)}/original`;
 }
 
+/** The original of a movie, which the browser asks for in parts. */
+export function movieAddress(id: number): string {
+  return `/api/photos/${String(id)}/movie`;
+}
+
+/** The picture of a movie in which a face is best seen, at its `seen_at_ms`. */
+export function stillAddress(id: number, at: number): string {
+  return `/api/photos/${String(id)}/stills/${String(at)}`;
+}
+
 export async function getPhoto(id: number): Promise<PhotoDetails> {
   const response = await request(`/api/photos/${String(id)}`);
   return (await response.json()) as PhotoDetails;

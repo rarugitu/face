@@ -7,11 +7,12 @@ import { clockTime, lengthInSeconds, withMoment } from "./movieTimes";
 import { FROM_LIST, linkId } from "./useViewer";
 
 /** A photo or movie. When the list is about a face, also when that face comes into view. */
-type GridPhoto = ListedPhoto & Partial<Pick<Moment, "seen_from_ms">>;
+type GridPhoto = ListedPhoto &
+  Partial<Pick<Moment, "seen_from_ms"> & { face_id: number }>;
 
-const addressInAll = (id: number, at: number | null): To => ({
+const addressInAll = (id: number, at: number | null, face?: number): To => ({
   pathname: `/photos/${String(id)}`,
-  search: withMoment("", at),
+  search: withMoment("", at, face),
 });
 
 /**
@@ -21,8 +22,8 @@ const addressInAll = (id: number, at: number | null): To => ({
 export function PhotoGrid(props: {
   photos: GridPhoto[];
   state?: object;
-  /** `at` is the moment at which a movie opens. */
-  addressOf?: (id: number, at: number | null) => To;
+  /** `at` is the moment at which a movie opens, and `face` who is seen then. */
+  addressOf?: (id: number, at: number | null, face?: number) => To;
   /** What to show below a photo. */
   below?: ((id: number) => ReactNode) | undefined;
 }) {
@@ -33,7 +34,7 @@ export function PhotoGrid(props: {
         <li key={photo.id}>
           <Link
             id={linkId(photo.id)}
-            to={addressOf(photo.id, photo.seen_from_ms ?? null)}
+            to={addressOf(photo.id, photo.seen_from_ms ?? null, photo.face_id)}
             state={{ ...state, ...FROM_LIST }}
           >
             <img

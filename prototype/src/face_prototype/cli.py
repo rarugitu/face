@@ -3,7 +3,6 @@
 import argparse
 import json
 import multiprocessing
-import resource
 import sys
 import time
 from dataclasses import asdict, dataclass
@@ -13,8 +12,11 @@ import numpy as np
 
 from face_prototype import models
 from face_prototype.faces import FaceFinder, align, crop
+from face_prototype.movie_report import measure_movies
+from face_prototype.movies import find_movies
 from face_prototype.photos import UNREADABLE, find_photos, read_photo
 from face_prototype.scoring import CONFIRMED_FACES, Score, evaluate, people_to_test
+from face_prototype.totals import peak_memory_mb, percent
 from face_prototype.work import Sorting, WorkFolder, check_outside_repo
 
 WARM_UP_FACES = 5
@@ -78,6 +80,8 @@ def find(photos: Path, work: Path, model_folder: Path) -> FindTotals:
 def measure(work: Path, model_folder: Path) -> str:
     check_outside_repo(work)
     folder = WorkFolder(work)
+    if not folder.has_aligned():
+        raise ValueError(f"{work} is not a work folder of find")
     sorting = folder.read_sorting()
     if not people_to_test(sorting.people):
         raise ValueError(f"Sort more than {CONFIRMED_FACES} faces of at least one person first")
@@ -106,7 +110,7 @@ def measure_model(model: models.ModelFile, work: Path, model_folder: Path) -> Mo
         name=model.name,
         score=evaluate(vectors, sorting.people, sorting.children),
         seconds_per_face=seconds,
-        memory_mb=_peak_memory_mb(),
+        memory_mb=peak_memory_mb(),
     )
 
 
@@ -115,11 +119,11 @@ def write_report(totals: FindTotals, sorting: Sorting, results: list[ModelResult
     per_photo = totals.faces / totals.photos
     before = (totals.read_seconds + totals.find_seconds) / totals.photos
     rows: list[tuple[str, list[str]]] = [
-        ("Added automatically and right", [_percent(r.score.correct) for r in results]),
-        ("Known people's faces added", [_percent(r.score.added) for r in results]),
-        ("Known people's faces added or offered", [_percent(r.score.found) for r in results]),
-        ("The same, children only", [_percent(r.score.found_children) for r in results]),
-        ("New faces the user is asked about", [_percent(r.score.asked) for r in results]),
+        ("Added automatically and right", [percent(r.score.correct) for r in results]),
+        ("Known people's faces added", [percent(r.score.added) for r in results]),
+        ("Known people's faces added or offered", [percent(r.score.found) for r in results]),
+        ("The same, children only", [percent(r.score.found_children) for r in results]),
+        ("New faces the user is asked about", [percent(r.score.asked) for r in results]),
         ("Upper limit", [f"{r.score.limits.upper:.3f}" for r in results]),
         ("Lower limit", [f"{r.score.limits.lower:.3f}" for r in results]),
         ("Time per face", [f"{r.seconds_per_face * 1000:.0f} ms" for r in results]),
@@ -144,15 +148,6 @@ def write_report(totals: FindTotals, sorting: Sorting, results: list[ModelResult
     return "\n".join(lines) + "\n"
 
 
-def _percent(share: float | None) -> str:
-    return "none" if share is None else f"{share * 100:.1f}%"
-
-
-def _peak_memory_mb() -> float:
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return peak / (1024**2 if sys.platform == "darwin" else 1024)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(prog="face-compare", description=__doc__)
     parser.add_argument(
@@ -168,6 +163,16 @@ def main() -> None:
     find_command.add_argument("work", type=Path)
     measure_command = commands.add_parser("measure", help="compare the models on sorted faces")
     measure_command.add_argument("work", type=Path)
+    find_movies_command = commands.add_parser("find-movies", help="the same as find, for movies")
+    find_movies_command.add_argument("movies", type=Path)
+    find_movies_command.add_argument("work", type=Path)
+    measure_movies_command = commands.add_parser(
+        "measure-movies", help="measure how well people in movies are recognised"
+    )
+    measure_movies_command.add_argument("work", type=Path)
+    measure_movies_command.add_argument(
+        "--photos", type=Path, help="the work folder with sorted faces from photos, if there is one"
+    )
     options = parser.parse_args()
 
     try:
@@ -179,6 +184,13 @@ def main() -> None:
             totals = find(options.photos, options.work, options.models)
             print(f"{totals.faces} faces in {totals.photos} photos, {totals.skipped} skipped")
             print(f"Now sort the pictures in {WorkFolder(options.work).crops}")
+        elif options.command == "find-movies":
+            totals = find_movies(options.movies, options.work)
+            skipped = sum(totals.skipped.values())
+            print(f"{len(totals.movies)} movies read, {skipped} skipped")
+            print(f"Now sort the pictures in {WorkFolder(options.work).crops}")
+        elif options.command == "measure-movies":
+            print(measure_movies(options.work, options.photos))
         else:
             print(measure(options.work, options.models))
     except ValueError as error:

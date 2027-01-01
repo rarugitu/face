@@ -19,10 +19,32 @@ import {
 import { text } from "../text";
 import { describePhoto, describeWithFaces } from "./describePhoto";
 import type { Side } from "./gestures";
+import { momentAt, peopleInMovie } from "./moments";
+import { MovieMoments, nameInMovie } from "./MovieMoments";
+import { MoviePicture } from "./MoviePicture";
+import { MoviePlayer, type PlayerProblem, type Start } from "./MoviePlayer";
 import { PhotoFacts } from "./PhotoFacts";
 import { PhotoPicture } from "./PhotoPicture";
-import { focusPhoto } from "./useViewer";
+import { type ChosenMoment, focusPhoto } from "./useViewer";
 import "./viewer.css";
+
+/** Why there is no full size, or why a movie does not play. */
+type Problem = OriginalProblem | PlayerProblem | "cannotBeShown" | "off";
+
+/** With these, there is no download either. */
+const isWithoutOriginal = (problem: Problem): problem is OriginalProblem =>
+  problem in text.originalProblems;
+
+function describeProblem(problem: Problem, isMovie: boolean): string {
+  if (isWithoutOriginal(problem))
+    return (isMovie ? text.movieProblems : text.originalProblems)[problem];
+  return {
+    cannotBeShown: text.cannotBeShown,
+    cannotBePlayed: text.cannotBePlayed,
+    stopped: text.movieStopped,
+    off: text.serverProblem,
+  }[problem];
+}
 
 const STEP = 120; // pixels for each press of an arrow key in full size
 
@@ -70,6 +92,9 @@ function useKeys(
       const inside = target.closest("dialog") === dialog.current;
       if (!inside && target !== document.body) return;
       if (target.closest("input, textarea, select")) return;
+      // The browser has its own keys for a movie, such as the arrows for jumping.
+      if (document.fullscreenElement) return;
+      if (target.closest("video") && event.key !== "Escape") return;
       onKey(event);
     }
     document.addEventListener("keydown", listen);
@@ -91,6 +116,10 @@ export function PhotoViewer(props: {
   onMove: (id: number) => void;
   onClose: () => void;
   onLoggedOut: () => void;
+  /** The moment of a movie to show first. */
+  moment?: ChosenMoment;
+  /** The people that someone searched for. Their moments in a movie come first. */
+  wanted?: number[];
   /** What people can do with a face, shown next to its name. `onChange` looks at it again. */
   faceActions?: (face: FaceDetails, onChange: () => void) => ReactNode;
 }) {
@@ -108,13 +137,24 @@ export function PhotoViewer(props: {
   }>();
   const [original, setOriginal] = useState<{
     id: number;
-    problem: OriginalProblem | "cannotBeShown" | null;
+    problem: Problem | null;
   }>();
   const [attempt, setAttempt] = useState(0);
   const [outlines, setOutlines] = useState(true);
   // These hold the photo they belong to, so that the next photo starts fresh.
   const [fullId, setFullId] = useState<number>();
   const [loadedId, setLoadedId] = useState<number>();
+  // A movie that someone comes back to must not go on by itself, so this forgets it at once.
+  const [openId, setOpenId] = useState(id);
+  const [playing, setPlaying] = useState<Start>();
+  const [stoppedAt, setStoppedAt] = useState<number>();
+  if (openId !== id) {
+    setOpenId(id);
+    setPlaying(undefined);
+    setStoppedAt(undefined);
+  }
+  const playButton = useRef<HTMLButtonElement>(null);
+  const lostPlayer = useRef(false);
 
   const beside = (known: number | null | undefined, side: Side) =>
     known === undefined && cameFrom?.id === id && cameFrom.side === side
@@ -127,8 +167,16 @@ export function PhotoViewer(props: {
   const { photo, problem } = answerFor(id) ?? {};
   const originalProblem = original?.id === id ? original.problem : null;
   const unavailable =
-    originalProblem !== null && originalProblem !== "cannotBeShown";
+    originalProblem !== null && isWithoutOriginal(originalProblem);
   const full = fullId === id;
+  const isMovie = photo?.kind === "movie";
+  const people = isMovie ? peopleInMovie(photo.faces, props.wanted ?? []) : [];
+  const { moment } = props;
+  const chosen = momentAt(people, moment?.at, moment?.face);
+  const playFrom = stoppedAt ?? chosen?.seen_from_ms ?? moment?.at ?? 0;
+  const whoIsChosen = people.find(({ moments }) =>
+    moments.some((face) => face === chosen),
+  );
 
   const lastId = useRef(id);
   const ownTitle = useRef<string>(undefined);
@@ -171,7 +219,16 @@ export function PhotoViewer(props: {
     // Apart, because a disk that is off can answer slowly. Without an answer, trying shows it.
     getOriginalProblem(id).then(
       (found) => {
-        if (current) setOriginal({ id, problem: found });
+        if (!current) return;
+        // The server cannot know what this browser has already failed to show.
+        setOriginal((shown) =>
+          found === null &&
+          shown?.id === id &&
+          shown.problem !== null &&
+          !isWithoutOriginal(shown.problem)
+            ? shown
+            : { id, problem: found },
+        );
       },
       () => undefined,
     );
@@ -203,7 +260,7 @@ export function PhotoViewer(props: {
   };
 
   function toggleFull() {
-    if (!photo || unavailable) return;
+    if (!photo || unavailable || isMovie) return;
     setFullId(full ? undefined : id);
     setLoadedId(undefined);
     setOriginal({ id, problem: null });
@@ -211,7 +268,7 @@ export function PhotoViewer(props: {
 
   /** An image cannot say why it failed, so this asks. */
   async function fullFailed() {
-    let reason: OriginalProblem | "cannotBeShown" = "cannotBeShown";
+    let reason: Problem = "cannotBeShown";
     try {
       reason = (await getOriginalProblem(id)) ?? reason;
     } catch (error) {
@@ -226,6 +283,45 @@ export function PhotoViewer(props: {
       shown && shown.id !== id ? shown : { id, problem: reason },
     );
   }
+
+  /** Also tries again when something was wrong before. */
+  function play(at: number) {
+    setStoppedAt(undefined);
+    setOriginal({ id, problem: null });
+    setPlaying({ at });
+    // On a phone, the list of moments is below the movie.
+    area.current?.scrollIntoView({ block: "nearest" });
+  }
+
+  async function playerFailed(problem: PlayerProblem, at: number) {
+    lostPlayer.current =
+      document.activeElement instanceof HTMLVideoElement ||
+      document.activeElement === document.body;
+    setPlaying(undefined);
+    setStoppedAt(problem === "stopped" ? at : undefined);
+    // So that there is something to see.
+    const first = people[0]?.moments[0];
+    if (!chosen && first) moment?.onChoose(first);
+    let reason: Problem = problem;
+    try {
+      reason = (await getOriginalProblem(id)) ?? problem;
+    } catch (error) {
+      if (isLoggedOut(error)) {
+        onLoggedOut();
+        return;
+      }
+      reason = "off";
+    }
+    setOriginal((shown) =>
+      shown && shown.id !== id ? shown : { id, problem: reason },
+    );
+  }
+
+  useEffect(() => {
+    if (playing || !lostPlayer.current) return;
+    lostPlayer.current = false;
+    playButton.current?.focus({ preventScroll: true });
+  }, [playing]);
 
   function move(to: number | null | undefined, side: Side) {
     if (typeof to !== "number") return;
@@ -297,7 +393,7 @@ export function PhotoViewer(props: {
         <button
           type="button"
           aria-pressed={full}
-          aria-disabled={!photo || unavailable}
+          aria-disabled={!photo || unavailable || isMovie}
           onClick={toggleFull}
         >
           {text.fullSize}
@@ -321,7 +417,35 @@ export function PhotoViewer(props: {
         outlines={outlines}
         full={full && photo !== undefined}
         area={area}
-        canZoom={photo !== undefined && !unavailable}
+        canZoom={photo !== undefined && !unavailable && !isMovie}
+        movie={
+          playing ? (
+            <MoviePlayer
+              id={id}
+              label={photo ? describePhoto(photo) : ""}
+              start={playing}
+              onFailed={(reason, at) => void playerFailed(reason, at)}
+            />
+          ) : (
+            <MoviePicture
+              {...(chosen &&
+                whoIsChosen && {
+                  still: {
+                    movie: id,
+                    face: chosen,
+                    name: nameInMovie(whoIsChosen),
+                    label: whoIsChosen.name ?? String(whoIsChosen.number),
+                  },
+                })}
+              outlines={outlines}
+              from={playFrom}
+              button={playButton}
+              onPlay={() => {
+                play(playFrom);
+              }}
+            />
+          )
+        }
         onFull={(wanted) => {
           if (wanted !== full) toggleFull();
         }}
@@ -361,15 +485,41 @@ export function PhotoViewer(props: {
         </p>
         <p role="status">
           {full && loadedId !== id && text.loadingFullSize}
-          {originalProblem === "cannotBeShown" && text.cannotBeShown}
-          {unavailable && text.originalProblems[originalProblem]}
+          {originalProblem && describeProblem(originalProblem, isMovie)}
         </p>
         <p className="hint for-keys">
-          {full ? text.fullSizeKeys : text.viewerKeys}
+          {full
+            ? text.fullSizeKeys
+            : isMovie
+              ? text.movieKeys
+              : text.viewerKeys}
         </p>
         <p className="hint for-fingers">
-          {full ? text.fullSizeFingers : text.viewerFingers}
+          {full
+            ? text.fullSizeFingers
+            : isMovie
+              ? text.movieFingers
+              : text.viewerFingers}
         </p>
+        {isMovie && (
+          <MovieMoments
+            people={people}
+            chosen={chosen}
+            showsPicture={!playing}
+            canPlay={originalProblem === null || originalProblem === "stopped"}
+            onPlay={(face) => {
+              moment?.onChoose(face);
+              play(face.seen_from_ms ?? 0);
+            }}
+            onPicture={(face) => {
+              setPlaying(undefined);
+              setStoppedAt(undefined);
+              moment?.onChoose(face);
+              area.current?.scrollIntoView({ block: "nearest" });
+            }}
+            faceActions={(face) => props.faceActions?.(face, lookAgain)}
+          />
+        )}
         {photo && (
           <PhotoFacts
             key={id}

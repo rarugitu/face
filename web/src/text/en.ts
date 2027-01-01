@@ -295,8 +295,8 @@ export const en = {
     return `${movie}, ${listOf(some.map(([count, word]) => counted(count, word)))} long`;
   },
 
-  previousPhoto: "Previous photo",
-  nextPhoto: "Next photo",
+  previousPhoto: "Previous",
+  nextPhoto: "Next",
   outlineFaces: "Outline faces",
   fullSize: "Full size",
   download: "Download",
@@ -307,6 +307,34 @@ export const en = {
     "Swipe for other photos. Move two fingers apart on the photo to look closer.",
   fullSizeFingers:
     "Look around with one finger, and zoom with two. The Full size button shows the whole photo again.",
+  play: "Play",
+  playFrom: (time: string) => `Play from ${time}`,
+  movieKeys:
+    "Keys: ← and → for other photos and movies, Esc to close. In the player, the arrow keys can jump in the movie.",
+  movieFingers:
+    "Swipe on the picture for other photos and movies. The bottom of the player belongs to its own buttons.",
+  cannotBePlayed:
+    "This browser cannot play this movie. You can look at the pictures of its moments, or download it and open it in another app.",
+  movieStopped:
+    "The movie could not be loaded any further. Press Play to try again.",
+  movieProblems: {
+    folder_off:
+      "The movie cannot be played now, because the disk that holds it cannot be reached. Check that the disk or NAS is connected and turned on, then press Play again. You can still look at the pictures of its moments.",
+    no_access:
+      "The movie cannot be played, because Face is not allowed to open it. You can still look at the pictures of its moments.",
+    changed:
+      "The movie cannot be played, because its file was changed. Look for new photos and movies in the photo folder. You can still look at the pictures of its moments.",
+    gone: "The movie cannot be played, because its file was moved or deleted. You can still look at the pictures of its moments.",
+  },
+  inMovie: "Who is in it, and when",
+  noFacesInMovie: "No faces were found in this movie.",
+  inYourSearch: "In your search",
+  playMoment: (name: string, times: string) => `Play ${times}, ${name}`,
+  picture: "Picture",
+  pictureOfMoment: (name: string, times: string) =>
+    `Picture of ${name}, ${times}`,
+  stillOf: (name: string, time: string) => `${name} at ${time}`,
+  movieLength: "Length",
   photoArea: "Photo in full size",
   loadingFullSize: "Loading the full size…",
   photoAndFaces: (photo: string, names: string[], unnamed: number) => {
@@ -335,7 +363,7 @@ export const en = {
   inTopFolder: "Directly in the photo folder",
   inUploads: "Uploaded",
   fileMissing: "Missing from the folder",
-  noFile: "No file holds this photo any more.",
+  noFile: (kind: "photo" | "movie") => `No file holds this ${kind} any more.`,
   moreCopies: (count: number) =>
     count === 1 ? "1 more copy" : `${numberOf(count)} more copies`,
   copies: "Copies",

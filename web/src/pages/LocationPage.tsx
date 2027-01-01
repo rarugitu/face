@@ -299,6 +299,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && !(known && hasPhotos) && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={null}
           next={null}
           onMove={viewer.move}

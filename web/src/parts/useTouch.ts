@@ -35,6 +35,16 @@ const pictureIn = (area: HTMLElement) =>
 const scaleOf = (area: HTMLElement) =>
   Number(pictureIn(area)?.style.getPropertyValue("--scale")) || 1;
 
+const PLAYER_BUTTONS = 96; // pixels at the bottom of a movie, where the browser has its controls
+
+/** Whether a finger is on the controls of a movie. Nothing says so, but they are at its bottom. */
+function isOnPlayer({ target, clientY }: PointerEvent): boolean {
+  return (
+    target instanceof HTMLVideoElement &&
+    clientY > target.getBoundingClientRect().bottom - PLAYER_BUTTONS
+  );
+}
+
 /** Shows this part of a photo in full size. */
 export function showView(area: HTMLElement, view: View, photo: Size) {
   pictureIn(area)?.style.setProperty("--scale", String(view.scale));
@@ -193,6 +203,7 @@ export function useTouch(props: {
         // On a page that is zoomed in, people move around in it.
         const isZoomed = (window.visualViewport?.scale ?? 1) > 1.01;
         if (isZoomed || isAtEdge(finger.x, window.innerWidth)) return;
+        if (isOnPlayer(event) || document.fullscreenElement) return;
         swipe = { from: finger, isClear: false };
         moving.current?.hold();
       }

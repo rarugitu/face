@@ -16,7 +16,7 @@ from PIL import Image
 from sqlalchemy import Engine, text
 from test_photos import STORED, details, is_upright, save, upright_picture
 
-from face import originals
+from face import sending
 from face.app import create_app
 from face.storage import Storage
 from face.world_map import project
@@ -245,7 +245,7 @@ def test_downloads_an_upload(library: Library):
 
 
 def test_sends_a_large_file_in_parts(library: Library, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(originals, "PART", 100)
+    monkeypatch.setattr(sending, "PART", 100)
     assert library.get(library.photo(JPEG, "a.jpg"), "/original").content == JPEG
 
 

@@ -273,7 +273,7 @@ export function SearchResults(props: {
   busy: boolean;
   nameOf: NameOf;
   choices: SearchChoices | undefined;
-  addressOf: (photo: number, at: number | null) => To;
+  addressOf: (photo: number, at: number | null, face?: number) => To;
   onAgain: () => void;
   /** `after` of the page to open, and of all pages before that one if they are known. */
   onPage: (after: string, before: string[] | undefined) => void;
