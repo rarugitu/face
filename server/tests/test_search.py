@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 from conftest import settings_for
@@ -411,8 +412,9 @@ def test_oldest_first_is_the_other_way_round_and_keeps_pages(library: Library):
     seen: list[int] = []
     after: dict[str, str] = {}
     while True:
-        # A query string is dropped when parameters are added too, so keep both here.
-        answer = library.search(**{"with": anna, "order": "oldest", "limit": 1, **after})
+        # One query string. Extra parameters would replace it, and drop the person.
+        query = urlencode({"with": anna, "order": "oldest", "limit": 1, **after})
+        answer = library.search(query)
         seen.append(answer["photos"][0]["id"])
         if answer["next"] is None:
             break
