@@ -319,8 +319,43 @@ def test_the_scanner_and_a_movie_share_their_container(
     assert together + confined.LEAVE_FREE_BESIDE_SCANNER == int(limit) * 1024**2
     # Measured with a made-up movie in 4K with HDR, stored on its side
     assert confined.for_movie() > 850 * 1024**2
-    # A photo with 18 megapixels does not stop a movie.
-    assert confined.beside_movie() > 100 * 1024**2 + 11 * 18_000_000
+    assert confined.has_to_share()
+
+
+@linux_only
+def test_the_scanner_has_enough_memory_during_a_movie(tmp_path: Path):
+    """With the limit on the Pi, after it has scanned photos with the real models."""
+    limits = Path(__file__).parents[2] / "deploy/k3s/base/scanner.yaml"
+    [limit] = re.findall(r'cpu: "3", memory: (\d+)Mi', limits.read_text())
+    (tmp_path / "memory.max").write_text(f"{int(limit) * 1024**2}\n")
+    (tmp_path / "memory.oom.group").write_text("1\n")
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from face import confined, scanner, scan, recognition\n"
+        "confined.CONTAINER = Path(sys.argv[1])\n"
+        "photos = scan.PhotoScanner(None, None, Path(sys.argv[2]), None, lambda: None)\n"
+        "load = lambda: recognition.load(photos.models)\n"
+        "photos.recognizer = photos.aside.do(load)\n"
+        "photo = Path(sys.argv[3]).read_bytes()\n"
+        "photos.aside.do(lambda: scan.look_at(photo, photos.recognizer))\n"
+        "photos.make_room()\n"
+        "confined.limit_scanner(during_movie=True)\n"
+        "print(len(bytes(120 * 1024**2)))\n"  # for comparing faces and saving stills
+        "confined.limit_scanner()\n"
+        "photos.recognizer = photos.aside.do(load)\n"
+        "print(len(photos.aside.do(lambda: scan.look_at(photo, photos.recognizer)).faces))\n"
+    )
+    server = Path(__file__).parents[1]
+    result = subprocess.run(
+        [
+            *(sys.executable, "-c", code, str(tmp_path)),
+            *(str(server / ".models"), str(server / "tests/fixtures/astronaut.jpg")),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout.split() == [b"%d" % (120 * 1024**2), b"1"]
 
 
 @linux_only

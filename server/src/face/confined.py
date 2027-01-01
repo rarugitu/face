@@ -27,9 +27,9 @@ LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
 # megapixels, the largest that iPhones take, an example needs 650 MB, and the others 430 MB.
 PART_FOR_EXAMPLE = 0.4
 PART_FOR_PHOTO = 0.3
-# The scanner goes on with photos during a movie. This is for the process that reads the movie. In
-# 4K with HDR, as iPhones record, it needs up to 850 MiB. The rest is enough for a photo with 18
-# megapixels. A larger one stops the movie, which starts again later.
+# This is for the process that reads a movie. In 4K with HDR, as iPhones record, it needs up to
+# 850 MiB. The rest is for the scanner without its face models, which needs 100 to 200 MiB. With
+# them and a photo, it needs 400 and more, so photos and movies take turns, see `scanner.py`.
 PART_FOR_MOVIE = 0.75
 MOST_FOR_MOVIE = 1536 * 1024**2  # where nothing has to share
 
@@ -124,6 +124,18 @@ def limit_memory(part: float) -> None:
     """
     if sys.platform == "linux":
         allow(most_memory(part), for_good=True)
+
+
+def has_to_share() -> bool:
+    """Whether there is no room for a photo and a movie at the same time."""
+    return limit_of_all() is not None
+
+
+def give_back_memory() -> None:
+    """What was used and is free now. Without this, the process would keep most of it."""
+    if sys.platform == "linux":
+        with suppress(AttributeError):  # some kinds of Linux have no such function
+            ctypes.CDLL(None).malloc_trim(0)
 
 
 def limit_scanner(during_movie: bool = False) -> None:

@@ -650,19 +650,30 @@ class PhotoScanner(Scanner):
         keep_going: Callable[[], None],
         stop_movie: Callable[[], bool] = lambda: False,
     ) -> None:
-        """`stop_movie` makes room for a large photo, and says whether there was a movie."""
+        """`stop_movie` makes room for a photo that failed, and says whether there was a movie."""
         super().__init__(engine, storage, models, folders, keep_going)
         self.stop_movie = stop_movie
         self.aside = Aside(keep_going)
         self.recognizer: Recognizer | None = None
 
+    def has_work(self) -> bool:
+        self.later.forget_past()
+        with Session(self.engine) as session:
+            return session.execute(self.waiting([])).first() is not None
+
+    def make_room(self) -> None:
+        """Closes the face models, which take a few hundred megabytes with all that belongs to them.
+        Opening them again takes less than a second."""
+        if self.recognizer:
+            self.recognizer = None
+            confined.give_back_memory()
+
     def scan_next(self) -> bool:
         """Handles one waiting file. False when there is nothing to do for now."""
         self.later.forget_past()
         if self.recognizer is None:
-            with Session(self.engine) as session:
-                if session.execute(self.waiting([])).first() is None:
-                    return False
+            if not self.has_work():
+                return False
             try:
                 self.recognizer = self.aside.do(lambda: recognition.load(self.models))
                 confined.limit_scanner()
@@ -708,10 +719,8 @@ class PhotoScanner(Scanner):
         return Scanned(content_hash, self.open(data, lambda: look_at(data, recognizer)))
 
     def open[T](self, data: bytes, work: Callable[[], T]) -> T:
-        """A movie that is scanned at the same time makes room for a photo that needs it. Its scan
+        """A movie that is scanned at the same time makes room for a photo that fails. Its scan
         starts again later. So no photo fails only because of a movie (M3)."""
-        if self.aside.do(lambda: photos.memory_needed(data)) > confined.beside_movie():
-            self.stop_movie()
         try:
             return self.aside.do(work)
         except SkippedPhoto, Stopping, Stuck:

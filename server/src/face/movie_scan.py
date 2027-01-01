@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Generator
 from concurrent.futures import Future
 from contextlib import suppress
@@ -66,6 +67,9 @@ MOST_PIXELS = 3 * photos.PREVIEW_SIZE**2  # bytes, as red, green and blue
 MOST_MS = 2**31 - 1  # as in movies.py
 # Some movies say that they are shorter than they are. But damaged ones can seem to have no end.
 MOST_TOO_LONG = 10 * 60 * 1000
+# How often photos may stop one movie. Then it is their turn to wait, or a long movie would never
+# end where a few new photos arrive every quarter of an hour.
+MOST_STOPS = 3
 
 type Steps[T] = Generator[bool, None, T]  # says whether there is nothing to do for a moment
 
@@ -410,6 +414,8 @@ class MovieScanner(Scanner):
         super().__init__(engine, storage, models, folders, keep_going)
         self.time_zone = time_zone
         self.steps: Steps[bool] | None = None  # what is left to do for the movie in work
+        self.job_id: int | None = None  # of that movie
+        self.stops = Counter[int | None]()  # how often photos have stopped a movie, by its job
 
     def go_on(self, seconds: float = 1) -> bool:
         """Works on a movie for about this long. False when there is none to scan for now."""
@@ -442,24 +448,36 @@ class MovieScanner(Scanner):
         steps.close()
         return True
 
+    def give_way(self) -> bool:
+        """Stops the movie for a photo. False when that has happened too often, and it has to end
+        first."""
+        if self.steps is None:
+            return True
+        if self.stops[self.job_id] >= MOST_STOPS:
+            return False
+        self.stops[self.job_id] += 1
+        return self.stop()
+
     def scan_one(self) -> Steps[bool]:
         """Gives False when another scanner has the only movie."""
         with self.next_job() as job:
             if job is None:
                 return False
+            self.job_id = job.id
             with self.problems(job):
                 try:
                     yield from self.scan(job)
                 except SkippedPhoto as skipped:
                     self.finish(job, skipped.reason)
+            del self.stops[job.id]
         return True
 
     def scan(self, job: Job) -> Steps[None]:
         if job.attempts > MAX_ATTEMPTS:
             raise SkippedPhoto(SkipReason.FAILED)  # the scanner did not survive the attempts before
         root = self.root(job)
-        # One that is in the library already has only lost a picture. Whether it stays there is up to
-        # the check of the folder, and asking for that again and again would bring nothing back.
+        # One that is in the library already has only lost a picture. Whether it stays there is up
+        # to the check of the folder, and asking for that again and again would bring nothing back.
         may_be_half = job.size <= LARGEST_HALF and not self.is_in_library(job)
         if may_be_half and (
             yield from self.read(job, root, lambda _: is_live_half(root, job.path))

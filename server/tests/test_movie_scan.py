@@ -249,7 +249,7 @@ def test_a_photo_that_comes_after_its_movie_was_scanned(library: Movies, answere
 def test_a_long_movie_with_the_name_of_a_photo_stays(
     library: Movies, monkeypatch: pytest.MonkeyPatch
 ):
-    """Cameras start counting again, so a photo can get the name of a movie that is no half of it."""
+    """Cameras start counting again, so a photo can get the name of a movie that is not its half."""
     library.add("IMG_1.MOV", movie(*[GREEN] * 6))
     library.check()
     library.scan_all()
@@ -559,7 +559,7 @@ def test_a_photo_is_scanned_during_a_movie(library: Movies, program: Program):
     assert {job[1] for job in library.jobs().values()} == {1}  # type: ignore[index]
 
 
-def test_a_photo_that_needs_the_memory_of_a_movie_gets_it(
+def test_a_photo_that_fails_beside_a_movie_gets_its_memory(
     library: Movies, monkeypatch: pytest.MonkeyPatch, recognizer: FakeRecognizer
 ):
     slowly(monkeypatch, library)
@@ -579,14 +579,43 @@ def test_a_photo_that_needs_the_memory_of_a_movie_gets_it(
     jobs = {str(name).split("/")[-1]: job for name, job in library.jobs().items()}
     assert jobs == {"a.png": ("done", 1, None), "one.mov": ("waiting", 0, None)}
 
-    # One that is known to be too large does not even try.
+
+def test_photos_and_movies_take_turns_on_the_pi(library: Movies, monkeypatch: pytest.MonkeyPatch):
+    """There, both at once need too much memory. But a movie that was stopped again and again has to
+    end at some time."""
+    monkeypatch.setattr(confined, "has_to_share", lambda: True)
+    slowly(monkeypatch, library)
+    library.add("one.mov", movie(RED, RED, RED, RED))
+    library.check()
+    photos = library.scanner()
     movies = start(library)
-    photos_scanner.stop_movie = movies.stop
-    monkeypatch.setattr(confined, "beside_movie", lambda: 1000)
-    library.upload(picture(WHITE), "b.png")
-    assert photos_scanner.scan_next()
-    assert movies.steps is None
-    monkeypatch.undo()
+    assert not scanner.scan_photo(photos, movies), "no photo"
+    assert movies.steps, "so nothing stops the movie"
+    for number in range(movie_scan.MOST_STOPS):
+        library.upload(picture(GREEN, number), f"{number}.png")
+        assert scanner.scan_photo(photos, movies)
+        assert movies.steps is None
+        assert library.count("photos") == number + 1
+        assert library.jobs()["one.mov"] == ("waiting", 0, None), "costs no attempt"
+        while not movies.steps:
+            assert movies.go_on(0.1)
+    library.upload(picture(BLUE), "last.png")
+    while movies.steps:
+        assert not scanner.scan_photo(photos, movies), "the photo waits for the movie"
+        assert movies.go_on(0.1)
+    assert library.jobs()["one.mov"] == ("done", 1, None)
+    assert scanner.scan_photo(photos, movies), "and then it is next"
+    assert library.count("scan_jobs WHERE state = 'waiting'") == 0
+
+
+def test_photos_do_not_stop_movies_elsewhere(library: Movies, monkeypatch: pytest.MonkeyPatch):
+    slowly(monkeypatch, library)
+    library.add("one.mov", movie(RED, RED, RED))
+    library.check()
+    movies = start(library)
+    library.upload(picture(GREEN))
+    assert scanner.scan_photo(library.scanner(), movies)
+    assert movies.steps
 
 
 def test_helpers_get_no_movies(library: Movies):
