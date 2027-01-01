@@ -82,6 +82,17 @@ RIGHTS = {
     # Saying that a copy is not the same picture. Anyone can say so, as about people.
     "POST /api/photos/{photo_id}/different": Who.FAMILY,
     "DELETE /api/photos/{photo_id}/different/{said}": Who.OWN,
+    # Photos that look alike. Everyone with an account chooses, and visitors do not see it (G4).
+    "GET /api/lookalikes": Who.FAMILY,
+    "GET /api/lookalikes/report": Who.FAMILY,
+    "GET /api/lookalikes/report.csv": Who.FAMILY,
+    "GET /api/lookalikes/{photo_id}": Who.FAMILY,
+    "PUT /api/lookalikes/{photo_id}/favourite": Who.FAMILY,
+    "DELETE /api/lookalikes/{photo_id}/favourite": Who.FAMILY,
+    "PUT /api/lookalikes/{photo_id}/kept": Who.FAMILY,
+    "DELETE /api/lookalikes/{photo_id}/kept": Who.FAMILY,
+    "PUT /api/lookalikes/{photo_id}/all-kept": Who.FAMILY,
+    "DELETE /api/lookalikes/{photo_id}/all-kept": Who.FAMILY,
     # Naming and correcting people. Families do that together (U6).
     "GET /api/people": Who.VISITOR,
     "POST /api/people": Who.FAMILY,
