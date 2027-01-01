@@ -5,6 +5,7 @@ import io
 import json
 import os
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -301,6 +302,23 @@ def test_the_processes_share_the_memory_of_a_container_that_is_stopped_as_a_whol
     assert together + confined.LEAVE_FREE == pytest.approx(2 * 1024**3, abs=10)
     (tmp_path / "memory.max").write_text("max\n")
     assert confined.most_memory(confined.PART_FOR_PHOTO) == everything
+
+
+def test_the_scanner_and_a_movie_share_their_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(confined, "CONTAINER", tmp_path)
+    assert confined.for_movie() == confined.MOST_FOR_MOVIE
+    assert confined.beside_movie() == confined.MOST_MEMORY
+    # What the scanner has on the Pi
+    limits = Path(__file__).parents[2] / "deploy/k3s/base/scanner.yaml"
+    [limit] = re.findall(r'cpu: "3", memory: (\d+)Mi', limits.read_text())
+    (tmp_path / "memory.max").write_text(f"{int(limit) * 1024**2}\n")
+    (tmp_path / "memory.oom.group").write_text("1\n")
+    together = confined.for_movie() + confined.beside_movie()
+    assert together + confined.LEAVE_FREE_BESIDE_SCANNER == int(limit) * 1024**2
+    # A photo of an iPhone with 48 megapixels does not stop a movie.
+    assert confined.beside_movie() > 100 * 1024**2 + 11 * 48_000_000
 
 
 @linux_only

@@ -221,7 +221,7 @@ export const pl = {
   photos: "Zdjęcia",
   noPhotos: "Nie ma jeszcze żadnych zdjęć. Dodaj je poniżej.",
   noPhotosForVisitors: "Nie ma jeszcze żadnych zdjęć.",
-  scanning: "Skanowanie zdjęć",
+  scanning: "Skanowanie zdjęć i filmów",
   scanFinished: "Skanowanie zakończone",
   scanned: (done: number, total: number) =>
     `Zeskanowano ${numberOf(done)} z ${numberOf(total)}.`,
@@ -240,6 +240,10 @@ export const pl = {
           : `zostało około ${counted(Math.round(minutes / 60), ["godziny", "godzin", "godzin"])}`;
     return `${speed}, ${left}.`;
   },
+  moviesWaiting: (movies: number, afterPhotos: boolean) =>
+    afterPhotos
+      ? `Filmy w kolejce: ${numberOf(movies)}. Zostaną przeskanowane po zdjęciach.`
+      : `Filmy w kolejce: ${numberOf(movies)}. Długi film może zająć wiele minut.`,
   found: (photos: number, faces: number) =>
     `Zdjęcia: ${numberOf(photos)}. Znalezione twarze: ${numberOf(faces)}.`,
   skippedPhotos: (count: number) => `Pominięte pliki: ${numberOf(count)}.`,

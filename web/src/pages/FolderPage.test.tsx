@@ -14,6 +14,7 @@ const quiet: FolderState = {
   problem: null,
   files: 2,
   waiting: 0,
+  movies_waiting: 0,
   per_minute: null,
   gone_count: 0,
   gone: [],
@@ -171,6 +172,13 @@ test("says how fast the scan is and how long it takes", async () => {
   );
 });
 
+test("counts only photos in the time that is left", async () => {
+  open({ ...quiet, files: 30, waiting: 22, movies_waiting: 2, per_minute: 10 });
+  await screen.findByText(
+    `${text.folderFiles(30, 22)} ${text.scanSpeed(10, 20)} ${text.moviesWaiting(2, true)}`,
+  );
+});
+
 test("does not guess how long the scan takes without the folder", async () => {
   open({ ...quiet, waiting: 21, per_minute: 9.6, problem: "unavailable" });
   await screen.findByText(text.folderFiles(2, 21));
@@ -217,7 +225,7 @@ test("lists skipped files with the reason", async () => {
   open({ ...quiet, skipped, skipped_count: 1 });
   await screen.findByText("notes.txt");
   expect(
-    screen.getByText("Not a kind of photo that Face can read"),
+    screen.getByText("Not a kind of photo or movie that Face can read"),
   ).toBeInTheDocument();
 });
 

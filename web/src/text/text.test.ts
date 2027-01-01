@@ -79,6 +79,10 @@ const samples: Samples<Texts> = {
     [2, 7000],
     [90, 6000],
   ],
+  moviesWaiting: [
+    [1, true],
+    [2, false],
+  ],
   found: ofTotal,
   skippedPhotos: numbers,
   photoPage: ofTotal,

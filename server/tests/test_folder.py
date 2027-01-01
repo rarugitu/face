@@ -342,7 +342,7 @@ def test_a_changed_file_that_cannot_be_read_keeps_its_photo(
     scan(engine, root)
     before = photos(engine)
     (root / "one.jpg").write_bytes(b"half cop")
-    monkeypatch.setattr(folder, "hash_file", lambda path: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(folder, "hash_file", lambda path, go_on: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     check()
     assert photos(engine) == before
 

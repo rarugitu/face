@@ -27,6 +27,10 @@ LEAVE_FREE_BESIDE_SCANNER = 128 * 1024**2
 # megapixels, the largest that iPhones take, an example needs 650 MB, and the others 430 MB.
 PART_FOR_EXAMPLE = 0.4
 PART_FOR_PHOTO = 0.3
+# The scanner goes on with photos during a movie. This is for the process that reads the movie. A
+# photo that needs more than the rest stops it.
+PART_FOR_MOVIE = 0.45
+MOST_FOR_MOVIE = 1536 * 1024**2  # where nothing has to share
 
 may_use = MOST_MEMORY  # by this process, see `allow`
 
@@ -121,10 +125,29 @@ def limit_memory(part: float) -> None:
         allow(most_memory(part), for_good=True)
 
 
-def limit_scanner() -> None:
+def limit_scanner(during_movie: bool = False) -> None:
     """The scanner opens photos itself. A failed photo is better than a scanner that is killed."""
     if sys.platform == "linux" and (limit := limit_of_all()):
-        allow(limit - LEAVE_FREE_BESIDE_SCANNER, for_good=False)
+        allow(beside_movie() if during_movie else limit - LEAVE_FREE_BESIDE_SCANNER, for_good=False)
+
+
+def for_movie() -> int:
+    """What the process that reads a movie may use, see `movie_worker.py`."""
+    limit = limit_of_all()
+    if limit is None:
+        return MOST_FOR_MOVIE
+    return int((limit - LEAVE_FREE_BESIDE_SCANNER) * PART_FOR_MOVIE)
+
+
+def beside_movie() -> int:
+    """What is left for the scanner while a movie is read."""
+    limit = limit_of_all()
+    return limit - LEAVE_FREE_BESIDE_SCANNER - for_movie() if limit else MOST_MEMORY
+
+
+def limit_movie() -> None:
+    if sys.platform == "linux":
+        allow(for_movie(), for_good=True)
 
 
 def allow(most: int, *, for_good: bool) -> None:
@@ -139,13 +162,13 @@ def allow(most: int, *, for_good: bool) -> None:
     resource.setrlimit(resource.RLIMIT_DATA, (limit, limit if for_good else most_ever))
 
 
-def used_much_memory() -> bool:
+def used_much_memory(part: float = 0.5) -> bool:
     """Whether a photo that seems damaged probably needs more memory than there is.
 
     Not every decoder says so when it runs out of memory.
     """
     used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    return sys.platform == "linux" and used > may_use / 2
+    return sys.platform == "linux" and used > may_use * part
 
 
 def open_nothing_more() -> None:
