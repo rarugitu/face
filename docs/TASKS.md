@@ -268,3 +268,8 @@ Groups of photos that look alike. The owner approved the plan on 2027-01-01. "Si
   - Needs: T64
   - Build: install Face on an iPhone, log in through iam, go back without the buttons of a browser, and download an original and the report.
   - Done when: all of that works, or what does not is written down as a task.
+
+- [x] **T66 Time travel**: `P11`
+  - Needs: T15, T17
+  - Build: a Time travel button on the page of a person. It opens a gallery of that person's photos and movies, newest first, with a way to show the oldest first. Photos without a date stay at the end. The order is in the address.
+  - Done when: tests cover both orders and the pages, and the order can be changed with the keyboard.

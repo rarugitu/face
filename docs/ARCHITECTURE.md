@@ -734,7 +734,7 @@ Edited photos usually keep their time, so the first column counts for them. Not 
 
 `search.py` finds photos by people, dates and places. `search_routes.py` turns a web address into such a search, so every search can be reopened from its address. It explains each part of the address and each reason to refuse one.
 
-- `GET /api/search` gives a page of photos and the total. `GET /api/search/choices` gives the countries, towns and dates that occur in the library.
+- `GET /api/search` gives a page of photos and the total. `order=oldest` runs the dates the other way. Without it, the newest come first. Photos without a date are last either way. `GET /api/search/choices` gives the countries, towns and dates that occur in the library.
 - **People.** A photo has to show everyone in `with` and nobody in `without`. Only `face_people` counts, so an open question is not a match. Hidden people and unnamed groups can be searched too, but the number of a group can disappear when the scanner joins groups.
 - **Photos or movies** (`M8`). `kind=photo` or `kind=movie` limits a search. Without it, both are results. It works together with everything else.
 - **Dates.** They have no time zone. `from` and `to` are days on the camera's clock, and both count fully.
@@ -857,6 +857,8 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 - A field above the people with a name leaves only those whose name has the typed letters (`P10`). The page has all names anyway, so the browser does this alone. The typed text is kept with the page in the history, for coming back from a person, and never in the address.
 
 **The page of a person** (`PersonPage.tsx`, `/people/<id>`) shows all faces in pages. Confirmed ones say so in words. A group has the same page without renaming, merging and deleting.
+
+**Time travel** (`TimeTravelPage.tsx`, `/people/<id>/time`) is the same photos and movies, from the newest to the oldest. `?order=oldest` turns that around. Photos without a date stay at the end either way. The gallery uses the search, with `order`, and groups the page by year. Opening a photo keeps that order.
 
 - The main picture is at the top, with whether a person chose it, and has a star in the list of faces. "Use as main picture" needs exactly one chosen face. The button that goes back to the automatic picture never disappears, so the focus is not lost.
 - `SamePerson` asks before every merge, because it cannot be undone. It also shows the people from a "name taken" answer, and offers to use the name for someone else.

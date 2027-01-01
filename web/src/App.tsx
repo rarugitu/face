@@ -20,6 +20,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SetupPage } from "./pages/SetupPage";
 import { SimilarFacesPage } from "./pages/SimilarFacesPage";
 import { StoragePage } from "./pages/StoragePage";
+import { TimeTravelPage } from "./pages/TimeTravelPage";
 import { Layout } from "./parts/Layout";
 import { MayChange } from "./parts/mayChange";
 import { Messages } from "./parts/Messages";
@@ -181,6 +182,13 @@ export function App() {
                 path="people/:id"
                 element={<PersonPage isOwner={isOwner} onLoggedOut={logOut} />}
               />
+              <Route
+                path="people/:id/time"
+                element={<TimeTravelPage onLoggedOut={logOut} />}
+              >
+                <Route index element={null} />
+                <Route path="photos/:photoId" element={null} />
+              </Route>
               <Route
                 path="similar"
                 element={

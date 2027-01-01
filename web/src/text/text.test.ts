@@ -284,6 +284,7 @@ const samples: Samples<Texts> = {
   fromTime: name,
   allPhotosOf: KINDS.map((one) => [NAME, one]),
   allPhotosOfGroup: kinds,
+  timeTravelOf: name,
   chosenFaces: numbers,
   takeFacesAway: name,
   facesConfirmed: numbers,

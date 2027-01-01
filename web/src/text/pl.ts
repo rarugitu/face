@@ -894,6 +894,17 @@ export const pl = {
     `Wszystkie ${NAMES[kinds]}: ${name}`,
   allPhotosOfGroup: (kinds: Kinds = "photos") =>
     `Wszystkie ${NAMES[kinds]} tej grupy`,
+  timeTravel: "Podróż w czasie",
+  timeTravelOf: (name: string) => `Podróż w czasie: ${name}`,
+  timeOrder: "Kolejność w czasie",
+  newestFirst: "Od najnowszych",
+  oldestFirst: "Od najstarszych",
+  timeTravelNewest:
+    "Od najnowszego do najstarszego. Zdjęcia i filmy bez daty są na końcu.",
+  timeTravelOldest:
+    "Od najstarszego do najnowszego. Zdjęcia i filmy bez daty są na końcu.",
+  backToPerson: "Wróć do tej osoby",
+  noPhotosInTime: "Nie ma tu jeszcze zdjęć ani filmów.",
   confirmed: "✓ Potwierdzona",
   chosenFaces: (count: number) => `Zaznaczone: ${numberOf(count)}`,
   chooseAllFaces: "Zaznacz wszystkie na tej stronie",

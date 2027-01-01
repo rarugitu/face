@@ -36,6 +36,14 @@ function send(input: HTMLElement) {
   if (form) fireEvent.submit(form);
 }
 
+test("opens time travel for this person", async () => {
+  await open(1, "Anna");
+  expect(screen.getByRole("link", { name: text.timeTravel })).toHaveAttribute(
+    "href",
+    "/people/1/time",
+  );
+});
+
 test("shows all faces, and says which ones are confirmed", async () => {
   server.faces.set(101, { person: 1, confirmed: true });
   expect(await open(1, "Anna")).toHaveFocus();

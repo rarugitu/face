@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from face import search
 from face.ids import LARGEST_ID, Id
 from face.photo_routes import LONGEST_PAGE
-from face.search import Choices, LeftOut, NoDate, NoTown, Position, Search
+from face.search import Choices, LeftOut, NoDate, NoTown, Position, Search, TimeOrder
 from face.shown import ListedPhoto
 from face.tables import PhotoKind
 
@@ -35,7 +35,8 @@ class SearchQuery(BaseModel):
     town: Id | None = None
     no_town: NoTown | None = Field(default=None, alias="place")
     kind: PhotoKind | None = None  # without it, both
-    after: str | None = None  # `next` of the page before
+    order: TimeOrder = TimeOrder.NEWEST  # without it, the newest first
+    after: str | None = None  # `next` of the page before, for this order
     limit: Annotated[int, Field(ge=1, le=LONGEST_PAGE)] = 60
 
 
@@ -123,6 +124,7 @@ def search_routes(engine: Engine) -> APIRouter:
                 town=town,
                 no_town=query.no_town,
                 kind=query.kind,
+                order=query.order,
             )
             found = search.find(session, wanted, after, query.limit)
         return SearchPage(

@@ -302,6 +302,30 @@ progress {
   position: relative;
 }
 
+.time-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+.time-years {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.time-years h2 {
+  margin-block: 0 0.5rem;
+}
+
+.time-when {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
 /* On a picture, which can be light or dark: how long a movie is, or how many copies of a photo the
    grid leaves out. */
 .mark {

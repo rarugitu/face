@@ -1,8 +1,10 @@
 # Face: product requirements
 
-- **Status:** version 0.5, approved for building
+- **Status:** version 0.6, approved for building
 - **Date:** 2027-01-01
 - **Working title:** Face (the repo name; the product name is still open)
+
+**Changed since 0.5:** the page of a person has Time travel (`P11`). It shows that person's photos and movies from the newest to the oldest, or the other way round.
 
 **Changed since 0.4:** version 4 finds groups of photos that look alike, so that people can pick the best one. Its requirements are `G1` to `G8`, under "Similar photos" in section 5. Face can also be installed as an app (`D7`).
 
@@ -88,6 +90,8 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 
 **Finding someone by name.** The user picks Anna, adds Tom, and limits the dates to 2023. The app shows photos with both of them. The user opens one and sees both faces outlined, with the file name and folder.
 
+**Looking through the years.** The user opens a person and chooses Time travel. The photos and movies run from the newest to the oldest, one year at a time. They can turn the order around. Photos without a date stay at the end.
+
 **Finding someone from a photo.** The user drops in a photo of a cousin. If it shows several faces, the user picks one. The app shows the matching photos and offers to save the cousin as a named person.
 
 **Settling doubts.** The app shows a face and asks "Is this Anna?" The user answers yes, no or not sure. Later matches take the answer into account.
@@ -162,6 +166,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | P8 | Hide strangers, so they do not clutter the list. | 1 | Should |
 | P9 | Let the user choose the face that represents a person. Until then, or when that face is gone, the app picks one. | 1 | Should |
 | P10 | Find a named person in the list by typing a part of the name. Accents and capitals do not matter. | 4 | Should |
+| P11 | On the page of a person, Time travel shows that person's photos and movies from the newest to the oldest, and the other way round. Photos without a date stay at the end. The order is in the web address, so it can be opened again. | 4 | Should |
 
 With 20,000 photos there will be many strangers, so P8 becomes a Must in version 2.
 

@@ -326,11 +326,16 @@ function OnePerson(props: {
       )}
       <div className="buttons">
         {person.photos > 0 && (
-          <Link className="button" to={`/search?with=${String(id)}`}>
-            {isGroup
-              ? text.allPhotosOfGroup(kinds)
-              : text.allPhotosOf(name, kinds)}
-          </Link>
+          <>
+            <Link className="button" to={`/search?with=${String(id)}`}>
+              {isGroup
+                ? text.allPhotosOfGroup(kinds)
+                : text.allPhotosOf(name, kinds)}
+            </Link>
+            <Link className="button" to={`/people/${String(id)}/time`}>
+              {text.timeTravel}
+            </Link>
+          </>
         )}
         {!isGroup && mayChange && (
           <>
