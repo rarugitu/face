@@ -1,4 +1,4 @@
-import { copyFile, readdir, rename, rm } from "node:fs/promises";
+import { copyFile, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
@@ -74,10 +74,29 @@ export async function removeMovie(page: Page) {
  * Not every Chromium has the codecs of phones, and none for tests knows HEVC. So it gets the same
  * movie in another format, which the server itself never sends.
  */
-export const playSomethingElse = (page: Page) =>
-  page.route("**/api/photos/*/movie", (route) =>
-    route.fulfill({ path: PLAYABLE, contentType: "video/webm" }),
-  );
+export async function playSomethingElse(page: Page) {
+  const movie = await readFile(PLAYABLE);
+  await page.route("**/api/photos/*/movie", async (route) => {
+    // Without the part that it asked for, the browser cannot jump.
+    const range = await route.request().headerValue("range");
+    const [, start = "0", end = ""] =
+      /^bytes=(\d+)-(\d*)$/.exec(range ?? "") ?? [];
+    const part = movie.subarray(
+      Number(start),
+      end ? Number(end) + 1 : undefined,
+    );
+    const last = Number(start) + part.length - 1;
+    await route.fulfill({
+      status: 206,
+      contentType: "video/webm",
+      headers: {
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes ${start}-${String(last)}/${String(movie.length)}`,
+      },
+      body: part,
+    });
+  });
+}
 
 /** Makes the folder look like one whose disk is off. What it returns connects it again. */
 export async function disconnectFolder(): Promise<() => Promise<void>> {
