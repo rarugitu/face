@@ -155,7 +155,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | P1 | Group similar faces and let the user name a group. | 1 | Must |
 | P2 | Merge two groups that are the same person. | 1 | Must |
 | P3 | Remove a wrong face from a person, or move it to another person. | 1 | Must |
-| P4 | Add clear matches automatically, and queue doubtful ones for a yes / no / not sure answer. | 1 | Must |
+| P4 | Add clear matches automatically, and queue doubtful ones for a yes / no / not sure answer. The whole photo can be opened from there. | 1 | Must |
 | P5 | Never overrule the user: once someone confirms or rejects a face, later scans keep that answer. | 1 | Must |
 | P6 | Let one person hold faces that look different, such as the same child at 2 and at 12. | 1 | Must |
 | P7 | Rename or delete a person. Deleting a person never deletes photos. | 1 | Must |

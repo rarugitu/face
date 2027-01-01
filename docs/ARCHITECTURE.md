@@ -827,6 +827,7 @@ How the page stays quick without mixing up answers:
 - It accepts an answer only when the picture of the face has been on the screen for a third of a second. A double click or a second key press therefore never answers the next question.
 - If an answer cannot be saved, the page says so and asks that question again.
 - Undo goes back through the answers given since the page was opened.
+- "Show the whole photo" opens the viewer on top of the question, for a movie at the right moment. The face in question stands out there. The photo is not in the address, so the question and the answers to undo stay as they are.
 - The keys are in `text/en.ts` and `text/pl.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
 - The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
 

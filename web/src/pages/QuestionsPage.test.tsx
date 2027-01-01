@@ -71,6 +71,28 @@ async function reply(address: string, options?: RequestInit) {
       list(first, Number(url.searchParams.get("limit") ?? 10)),
     );
   }
+  const ofFace = /^\/api\/faces\/(\d+)$/.exec(url.pathname)?.[1];
+  if (ofFace) {
+    if (server.refuse) return new Response(null, { status: server.refuse });
+    return Response.json({
+      ...{ id: Number(ofFace), photo_id: 5, confirmed: false, person: null },
+      ...{ seen_from_ms: null, seen_at_ms: null, seen_to_ms: null },
+    });
+  }
+  if (url.pathname === "/api/photos/5/original/state")
+    return Response.json({ problem: null });
+  if (url.pathname === "/api/photos/5") {
+    const one = (id: number, left: number, person: object | null) => ({
+      ...{ id, left, top: 0.1, right: left + 0.2, bottom: 0.3, person },
+      ...{ seen_from_ms: null, seen_at_ms: null, seen_to_ms: null },
+    });
+    return Response.json({
+      ...{ id: 5, kind: "photo", length_ms: null, width: 400, height: 300 },
+      ...{ taken_at: null, spot: null, place: null, shown: true },
+      ...{ files: [], copies: [], different: [] },
+      faces: [one(10, 0.1, tom), one(11, 0.5, null)],
+    });
+  }
   const known = {
     ...{ ...tom, hidden: false, faces: 1, photos: 1, movies: 0 },
     ...{ face_id: 200, face_chosen: false },
@@ -605,4 +627,47 @@ test("keeps the question when someone else could not be saved", async () => {
   expect(shownFace()).toBe(face(1));
   fireEvent.click(someoneElse()); // opens again
   expect(await dialog().findByRole("combobox")).toHaveValue("");
+});
+
+const viewer = () =>
+  screen.findByRole("dialog", { name: text.photos }).then(() =>
+    // Its title is that of the photo once that is known.
+    screen.findByText(text.askedFace, { selector: "dialog small" }),
+  );
+
+test.each(["key", "button"])(
+  "the %s shows the whole photo, and the question waits",
+  async (way) => {
+    await open(about(11), about(12, tom));
+    lookAtFace();
+    if (way === "key") press(text.keys.wholePhoto);
+    else fireEvent.click(button(text.wholePhoto));
+    await viewer();
+    const outlines = [...document.querySelectorAll(".outline")];
+    expect(outlines.map((one) => [one.className, one.textContent])).toEqual([
+      ["outline beside", "Tom"],
+      ["outline asked", text.maybe("Anna")],
+    ]);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "y" }); // means nothing there
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(document.querySelector("dialog.viewer")).toBeNull();
+    expect(button(text.wholePhoto)).toHaveFocus();
+    await settle();
+    expect([given(), shownFace()]).toEqual([[], face(11)]);
+    press("y");
+    await settle();
+    expect(given()).toEqual([[11, "yes"]]);
+    expect(document.querySelector("dialog.viewer")).toBeNull();
+  },
+);
+
+test("a face that is gone has no photo to show", async () => {
+  await open(about(11), about(12, tom));
+  server.refuse = 404;
+  server.open = [about(12, tom)];
+  fireEvent.click(button(text.wholePhoto));
+  await screen.findByText(text.faceGone);
+  await settle();
+  expect(shownFace()).toBe(face(12));
 });

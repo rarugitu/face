@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
-import { type AnswerKind, faceAddress, type Question } from "../api";
+import {
+  type AnswerKind,
+  faceAddress,
+  getFace,
+  type Question,
+  RequestFailed,
+} from "../api";
 import { SomeoneElse } from "../parts/SomeoneElse";
 import { Page } from "../parts/Page";
+import { PhotoViewer } from "../parts/PhotoViewer";
 import { useKeys } from "../parts/useKeys";
 import { useKeysSetting } from "../parts/useKeysSetting";
 import { useLanguage } from "../parts/useLanguage";
+import { useMessage } from "../parts/useMessage";
 import { useQuestions } from "../parts/useQuestions";
+import { linkId } from "../parts/useViewer";
 import { text } from "../text";
 
 const ANSWERS: AnswerKind[] = ["yes", "no", "not sure"];
@@ -59,7 +68,25 @@ function ComparedFaces(props: { question: Question; onSeen: () => void }) {
   );
 }
 
+/** The photo or movie that the face in question is from. */
+interface WholePhoto {
+  /** As the question calls it. */
+  asked: number;
+  /** In the photo that lists show. Another one when the first is in a copy. */
+  face: number;
+  photo: number;
+  /** Only in a movie: the moment to show. */
+  moment: { at: number; face: number } | undefined;
+  isOpen: boolean;
+}
+
+const momentOf = (face: { id: number; seen_from_ms: number | null }) =>
+  face.seen_from_ms === null
+    ? undefined
+    : { at: face.seen_from_ms, face: face.id };
+
 function ActionButton(props: {
+  id?: string | undefined;
   label: string;
   letter: string;
   showLetter: boolean;
@@ -69,6 +96,7 @@ function ActionButton(props: {
   const { letter, showLetter } = props;
   return (
     <button
+      id={props.id}
       type="button"
       aria-disabled={props.disabled}
       aria-keyshortcuts={showLetter ? letter : undefined}
@@ -97,6 +125,32 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
     if (!about) return;
     setOther((last) => ({ question: about, number: (last?.number ?? 0) + 1 }));
   }, []);
+  const [whole, setWhole] = useState<WholePhoto>();
+  const showMessage = useMessage();
+  const { onLoggedOut } = props;
+  const showWhole = useCallback(
+    async (about: Question | undefined) => {
+      if (!about) return;
+      try {
+        const { id, photo_id, seen_from_ms } = await getFace(about.face_id);
+        setWhole({
+          asked: about.face_id,
+          face: id,
+          photo: photo_id,
+          moment: momentOf({ id, seen_from_ms }),
+          isOpen: true,
+        });
+      } catch (error) {
+        if (!(error instanceof RequestFailed)) throw error;
+        if (error.status === 401) onLoggedOut();
+        else if (error.status === 404) {
+          showMessage(text.faceGone);
+          look();
+        } else showMessage(text.serverProblem);
+      }
+    },
+    [look, onLoggedOut, showMessage],
+  );
   const [withKeys, setWithKeys] = useKeysSetting();
   const seen = useRef<{ turn: number; at: number }>(undefined);
   const lastUndo = useRef(-Infinity);
@@ -138,10 +192,13 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
             [letters.someoneElse]: () => {
               askWho(question);
             },
+            [letters.wholePhoto]: () => {
+              void showWhole(question);
+            },
             [letters.undo]: act.takeBack,
           }
         : {},
-    [act, askWho, letters, question, withKeys],
+    [act, askWho, letters, question, showWhole, withKeys],
   );
   useKeys(keys);
 
@@ -152,6 +209,9 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
     if (!hasButtons && document.activeElement === document.body)
       status.current?.focus({ preventScroll: true });
   }, [hasButtons]);
+
+  // An answer can arrive, or the question can close, while the server looks for the photo.
+  const shownWhole = whole?.asked === question?.face_id ? whole : undefined;
 
   let last = "";
   if (view.last === "undone") last = text.answerUndone;
@@ -221,6 +281,19 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
               }}
             />
           )}
+          {hasButtons && (
+            <ActionButton
+              // The viewer gives the focus back to this.
+              id={shownWhole && linkId(shownWhole.photo)}
+              label={text.wholePhoto}
+              letter={text.keys.wholePhoto}
+              showLetter={withKeys}
+              disabled={!question}
+              onPress={() => {
+                void showWhole(question);
+              }}
+            />
+          )}
           <ActionButton
             label={text.undo}
             letter={text.keys.undo}
@@ -244,6 +317,35 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
             {text.useKeys}
           </label>
         </>
+      )}
+      {question && shownWhole?.isOpen && (
+        <PhotoViewer
+          id={shownWhole.photo}
+          previous={null}
+          next={null}
+          asked={{
+            id: shownWhole.face,
+            label: text.maybe(question.person.name),
+          }}
+          moment={{
+            at: shownWhole.moment?.at,
+            face: shownWhole.moment?.face,
+            onChoose: (face) => {
+              const moment = face ? momentOf(face) : undefined;
+              setWhole({ ...shownWhole, moment });
+            },
+          }}
+          faceActions={(face) =>
+            face.id === shownWhole.face && <small>{text.askedFace}</small>
+          }
+          onMove={(photo) => {
+            setWhole({ ...shownWhole, photo });
+          }}
+          onClose={() => {
+            setWhole({ ...shownWhole, isOpen: false });
+          }}
+          onLoggedOut={onLoggedOut}
+        />
       )}
       {other && (
         <SomeoneElse

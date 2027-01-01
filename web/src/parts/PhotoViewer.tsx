@@ -24,7 +24,7 @@ import { MovieMoments, nameInMovie } from "./MovieMoments";
 import { MoviePicture } from "./MoviePicture";
 import { MoviePlayer, type PlayerProblem, type Start } from "./MoviePlayer";
 import { PhotoFacts } from "./PhotoFacts";
-import { PhotoPicture } from "./PhotoPicture";
+import { type AskedFace, PhotoPicture } from "./PhotoPicture";
 import { ToggleButton } from "./ToggleButton";
 import { type ChosenMoment, focusPhoto } from "./useViewer";
 import "./viewer.css";
@@ -140,6 +140,8 @@ export function PhotoViewer(props: {
   moment?: ChosenMoment;
   /** The people that someone searched for. Their moments in a movie come first. */
   wanted?: number[];
+  /** The face that someone is asked about. It stands out from the others. */
+  asked?: AskedFace | undefined;
   /** What people can do with a face, shown next to its name. `onChange` looks at it again. */
   faceActions?: (face: FaceDetails, onChange: () => void) => ReactNode;
   extra?: ViewerExtra | undefined;
@@ -461,6 +463,7 @@ export function PhotoViewer(props: {
         neighbours={{ previous, next }}
         detailsOf={(one) => answerFor(one)?.photo}
         outlines={outlines}
+        asked={props.asked}
         full={full && photo !== undefined}
         area={area}
         canZoom={photo !== undefined && !unavailable && !isMovie}

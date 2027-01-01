@@ -341,6 +341,21 @@ button.play:focus-visible {
   white-space: nowrap;
 }
 
+/* The face that a question is about, and the others next to it. */
+.outline.asked {
+  z-index: 1;
+  border-width: 4px;
+}
+
+.outline.asked span {
+  font-size: 1rem;
+  font-weight: bold;
+}
+
+.outline.beside {
+  border-width: 1px;
+}
+
 /* No room below. */
 .outline.low span {
   top: auto;

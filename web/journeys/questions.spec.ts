@@ -48,6 +48,19 @@ test("answering and undoing with single keys", async ({ page }) => {
   await lookAtFace(page);
   await expectAccessible(page);
 
+  // The whole photo helps when the face alone does not.
+  await page.keyboard.press(text.keys.wholePhoto);
+  const viewer = page.locator("dialog.viewer");
+  await expect(viewer.locator(".outline.asked")).toHaveText(text.maybe("Anna"));
+  await expect(viewer.locator(".outline.beside")).toHaveCount(1);
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: text.wholePhoto }),
+  ).toBeFocused();
+  await expect(question(page)).toBeVisible();
+
   // Keys mean nothing to the page while a dialog is open.
   await page.getByRole("button", { name: text.changePassword }).focus();
   await page.keyboard.press("Enter");
