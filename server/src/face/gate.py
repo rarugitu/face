@@ -27,8 +27,8 @@ TAKE_RESULTS = "/api/helper/photos/"  # as they are, too, with one more limit
 
 SAFE_HEADERS = {
     # Only the app itself. The pages show the preview of a photo from outside as a data: address.
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none';"
-    " base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; media-src 'self';"
+    " object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }

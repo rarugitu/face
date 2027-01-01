@@ -1,9 +1,10 @@
 """What the web interface shows about scanned photos: the progress, the list and the previews."""
 
 from collections import Counter
+from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Path, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import Engine, func, or_, select
@@ -11,13 +12,23 @@ from sqlalchemy.orm import Session
 
 from face.copies import are_left
 from face.folders import PhotoFolders, find_folders, name_of
-from face.ids import Id
+from face.ids import LARGEST_ID, Id
 from face.library import count_waiting_movies, photos_per_minute
 from face.photos import SkipReason
 from face.settings import Settings
 from face.shown import IS_MOVIE, IS_SHOWN, LISTED, ListedPhoto, listed_photos
 from face.storage import Storage
-from face.tables import Face, FolderProblem, JobState, Photo, PhotoFile, ScanJob, Source, SourceKind
+from face.tables import (
+    Face,
+    FolderProblem,
+    JobState,
+    Photo,
+    PhotoFile,
+    PhotoKind,
+    ScanJob,
+    Source,
+    SourceKind,
+)
 
 LONGEST_PAGE = 200
 
@@ -116,6 +127,16 @@ def picture_headers(tag: str) -> dict[str, str]:
     }
 
 
+def send_picture(file: FilePath, name: str, if_none_match: str) -> Response:
+    if not file.is_file():
+        raise HTTPException(404, "no such picture")
+    tag = f'"{name}"'
+    headers = picture_headers(tag)
+    if tag in if_none_match:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(file, media_type="image/jpeg", headers=headers)
+
+
 def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api")
     folders = find_folders(settings)
@@ -145,12 +166,28 @@ def photo_routes(engine: Engine, settings: Settings, storage: Storage | None) ->
     ) -> Response:
         with Session(engine) as session:
             content_hash = session.scalar(select(Photo.content_hash).where(Photo.id == photo_id))
-        if content_hash is None or storage is None or not storage.preview(content_hash).is_file():
+        if content_hash is None or storage is None:
             raise HTTPException(404, "no such photo")
-        tag = f'"{content_hash.hex()}"'
-        headers = picture_headers(tag)
-        if tag in if_none_match:
-            return Response(status_code=304, headers=headers)
-        return FileResponse(storage.preview(content_hash), media_type="image/jpeg", headers=headers)
+        return send_picture(storage.preview(content_hash), content_hash.hex(), if_none_match)
+
+    @router.get("/photos/{photo_id}/stills/{at_ms}")
+    def still(  # pyright: ignore[reportUnusedFunction]
+        photo_id: Id,
+        at_ms: Annotated[int, Path(ge=0, le=LARGEST_ID)],
+        if_none_match: Annotated[str, Header()] = "",
+    ) -> Response:
+        """The picture in which a face in a movie is best seen, at `seen_at_ms` of that face."""
+        with Session(engine) as session:
+            content_hash = session.scalar(
+                select(Photo.content_hash)
+                .join(Face, Face.photo_id == Photo.id)
+                .where(Photo.id == photo_id, Photo.kind == PhotoKind.MOVIE)
+                .where(Face.seen_at_ms == at_ms)
+                .limit(1)
+            )
+        if content_hash is None or storage is None:
+            raise HTTPException(404, "no such moment")
+        tag = f"{content_hash.hex()}-{at_ms}"
+        return send_picture(storage.still(content_hash, at_ms), tag, if_none_match)
 
     return router
