@@ -73,6 +73,9 @@ def run(settings: Settings, stop: threading.Event) -> None:
             *(engine, storage, settings.models_dir, folders, keep_going),
             stop_movie=movies.stop,
         )
+        # What cannot be read now is left alone by both. Otherwise, the check that one asks for
+        # because a folder is off would give the other one a new chance, and so on without a pause.
+        movies.later = photos.later
     else:
         log.warning("Cannot scan photos: FACE_STORAGE_DIR or FACE_MODELS_DIR is not set")
 
@@ -101,9 +104,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
                     if time.monotonic() >= check_at and not is_quiet():
                         folder.look_again(engine, now)
                         check_at = time.monotonic() + seconds_between_checks
-                    if folder.check_all_requested(engine, now, keep_going) and photos and movies:
+                    if folder.check_all_requested(engine, now, keep_going) and photos:
                         photos.folder_was_checked()
-                        movies.folder_was_checked()
                         if copies:
                             copies.look_again()
                 doing = "Scanning"

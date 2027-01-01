@@ -129,6 +129,8 @@ class Later:
 
     jobs: dict[int, float] = field(default_factory=dict[int, float])
     sources: dict[str, float] = field(default_factory=dict[str, float])
+    # Whether the next check of a folder happens because of this, and not because of a person.
+    asked_for_check: bool = False
 
     def forget_past(self) -> None:
         now = time.monotonic()
@@ -337,7 +339,6 @@ class WaitingList:
         self.storage = storage
         self.folders = folders
         self.later = Later()
-        self.asked_for_check = False
 
     def roots(self) -> dict[str, Path]:
         """Where the files of each source are now."""
@@ -431,7 +432,7 @@ class WaitingList:
         """
         with Session(self.engine) as session, session.begin():
             limit_waiting(session)
-            self.asked_for_check = folder.request_check(session, [job.source])
+            self.later.asked_for_check = folder.request_check(session, [job.source])
 
     def finish(self, job: Job, result: Scanned | SkipReason) -> None:
         if isinstance(result, SkipReason):
@@ -535,9 +536,9 @@ class Scanner(WaitingList):
 
     def folder_was_checked(self) -> None:
         """When a person asks for a check, everything that was put off gets a new chance."""
-        if not self.asked_for_check:
+        if not self.later.asked_for_check:
             self.later.clear()
-        self.asked_for_check = False
+        self.later.asked_for_check = False
 
     @contextlib.contextmanager
     def next_job(self) -> Generator[Job | None]:

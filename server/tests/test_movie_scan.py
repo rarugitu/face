@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -32,7 +33,7 @@ from test_scan import (
 from test_scan import program as program  # these are used by the tests below
 from test_scan import recognizer as recognizer
 
-from face import confined, folder, matching, movie_scan, reach
+from face import confined, folder, matching, movie_scan, reach, scanner
 from face.folders import PhotoFolders
 from face.helpers import Helpers, Refused
 from face.movie_scan import MOST_PIXELS, MOST_TOO_LONG, Found, Message, MovieScanner, understand
@@ -454,6 +455,34 @@ def test_a_folder_that_does_not_answer_is_noticed(library: Movies, monkeypatch: 
     monkeypatch.setattr(reach, "look", lambda folder, answer: answer.set_result(False))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType, reportUnknownMemberType]
     finish(movies)
     assert library.jobs() == {"one.mov": ("waiting", 0, None)}
+
+
+def test_a_photo_and_a_movie_in_a_folder_that_is_off_leave_it_alone(
+    library: Movies, monkeypatch: pytest.MonkeyPatch
+):
+    """Each asks for a check then. That must not give the other one a new chance, and so on."""
+    library.add("one.mov", movie(RED))
+    library.add("two.png", picture(RED))
+    library.check()
+    library.root.rename(library.root.with_name("elsewhere"))
+    checks: list[int] = []
+    real = folder.check
+
+    def check(*arguments: Any, **options: Any) -> None:
+        checks.append(1)
+        real(*arguments, **options)
+
+    monkeypatch.setattr(folder, "check", check)
+    stop = threading.Event()
+    thread = threading.Thread(target=scanner.run, args=(library.settings, stop))
+    thread.start()
+    try:
+        wait_until(lambda: len(checks) >= 1)
+        time.sleep(5)
+    finally:
+        stop.set()
+        thread.join(timeout=20)
+    assert len(checks) <= 3
 
 
 # M3: photos first, also during a movie
