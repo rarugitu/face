@@ -81,6 +81,15 @@ def test_a_face_cannot_belong_to_two_people(work: Path):
         WorkFolder(work).read_sorting()
 
 
+def test_two_sortings_share_the_numbers_of_people(work: Path):
+    sort(work, range(0, 2), "Zo\u0301sia+child")  # as Macs write an ó
+    sort(work, range(2, 3), "Anna")
+    numbers = {"zósia": 4}
+    sorting = WorkFolder(work).read_sorting(numbers)
+    assert sorting.people.tolist() == [1, 4, 4]
+    assert sorting.children.tolist() == [False, True, True]
+
+
 def test_measuring_needs_enough_sorted_faces(work: Path, tmp_path: Path):
     sort(work, range(0, 5), "Anna")
     with pytest.raises(ValueError, match="Sort more than 5"):
