@@ -53,6 +53,12 @@ class DecidedBy(StrEnum):
     USER = "user"
 
 
+class LookalikeChoiceKind(StrEnum):
+    FAVOURITE = "favourite"  # the best of its group
+    OTHER = "other"  # was there when somebody chose the favourite
+    KEPT = "kept"  # stays too, and is no longer part of its group
+
+
 class AnswerKind(StrEnum):
     YES = "yes"
     NO = "no"
@@ -315,6 +321,26 @@ class DifferentPicture(Table):
     said_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class Lookalike(Table):
+    """Which photos look alike, such as the shots of a burst (G1). Can be worked out again.
+
+    Not the same as `photo_looks`: copies are one picture, and lists hide all but one. Photos that
+    look alike are different pictures, and every list shows them.
+    """
+
+    __tablename__ = "lookalikes"
+
+    photo_id: Mapped[int] = mapped_column(
+        ForeignKey(Photo.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    # Made for every photo, also for small and plain ones. Empty until the preview was there.
+    look: Mapped[list[float] | None] = mapped_column(VECTOR(192))
+    # The version of the comparison. Empty until the photo has been compared with all others.
+    compared_with: Mapped[str | None]
+    # Only a number that the photos of a group share. Empty for a photo that stands alone.
+    group_id: Mapped[int | None] = mapped_column(index=True)
+
+
 class PhotoFile(Table):
     """Where a photo was found. The photo is unknown until the file has been read."""
 
@@ -330,6 +356,31 @@ class PhotoFile(Table):
     size: Mapped[int]
     modified_ns: Mapped[int]
     missing_since: Mapped[datetime | None]
+
+
+class LookalikeChoice(Table):
+    """What people decided about a photo that looks like others (G4). No scan changes it (P5).
+
+    It belongs to the photo and not to the group, because the software can change the groups.
+    """
+
+    __tablename__ = "lookalike_choices"
+    __table_args__ = (
+        CheckConstraint("choice = 'favourite' OR photo_file_id IS NULL", name="only_one_is_ticked"),
+    )
+
+    photo_id: Mapped[int] = mapped_column(
+        ForeignKey(Photo.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    choice: Mapped[LookalikeChoiceKind] = mapped_column(one_of(LookalikeChoiceKind, "choice"))
+    # Only for a favourite with several files of the same content: the one to keep. When it is
+    # empty, the software suggests one.
+    photo_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey(PhotoFile.id, ondelete="SET NULL"), index=True
+    )
+    # Empty once that user's account is removed. The choice stays.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
+    chosen_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class UploadedFile(Table):

@@ -119,6 +119,10 @@ erDiagram
     places |o--o{ places : "city of a district"
     photos |o--o{ photos : "shown instead of a copy"
     photos ||--o| photo_looks : "looks like"
+    photos ||--o| lookalikes : "is in a group"
+    photos ||--o| lookalike_choices : "was chosen or not"
+    photo_files |o--o{ lookalike_choices : "stays"
+    users |o--o{ lookalike_choices : "chose"
     photos ||--o{ different_pictures : "is not the same as"
     photos ||--o{ different_pictures : "was shown instead"
     photo_files ||--o| uploads : "came as"
@@ -156,6 +160,17 @@ erDiagram
     photo_looks {
         bigint photo_id PK, FK
         vector look "192 numbers"
+    }
+    lookalikes {
+        bigint photo_id PK, FK
+        vector look "192 numbers"
+        bigint group_id "shared by a group"
+    }
+    lookalike_choices {
+        bigint photo_id PK, FK
+        varchar choice "favourite, other or kept"
+        bigint photo_file_id FK "only of a favourite"
+        bigint user_id FK
     }
     different_pictures {
         bigint id PK
@@ -297,6 +312,8 @@ Five tables are connected to nothing: `visitor_access`, `failed_logins`, `unfini
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. The only folder of a computer is called `photos`, and one of several `photos/<its name>`. |
 | `photos` | One row per distinct picture or movie: content hash, kind, length of a movie, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_looks` | For finding copies: what a photo looks like in 192 numbers, and whether it was compared | Can be rebuilt from the previews. |
+| `lookalikes` | Which photos look alike, and what each looks like in 192 numbers | Can be worked out again. Not the same as `photo_looks`, see "Similar photos". |
+| `lookalike_choices` | What people decided about a photo in such a group: the favourite, another one that was there, or kept as well | No scan changes it. The user is empty once that account is removed. |
 | `different_pictures` | Two photos that a person said are not the same picture, user, time | An answer like those about faces: no scan changes it. Undoing it deletes the row. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
@@ -557,6 +574,53 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 **Speed,** with 24,000 photos, 4,000 of them copies, on a MacBook: finding similar photos takes 4 ms, comparing two previews 12 ms, and joining two photos 6 ms. If somebody has answered about a face in them, joining takes 0.2 seconds, because the faces like it are matched again. Searches and lists take as long as before, within 2 ms.
 
 **In the web interface,** a photo with copies has a small mark with their number in every grid. `PhotoCopies` in the viewer lists them with a small picture, size, format and file, and opens each to compare it.
+
+## Similar photos
+
+Version 4 groups photos that look alike, so that people can pick the best one and get a list of the other files (`G1` to `G8`). Face only lists them. It never deletes or changes a file because of a choice.
+
+| File | What it does |
+|---|---|
+| `alike.py` | Says whether two previews look alike |
+| `lookalikes.py` | For the scanner: puts photos into groups |
+| `favourites.py` | The groups as people see them, what they choose, and the report |
+| `favourite_routes.py` | The addresses |
+
+**Two different things.** "The same picture" hides copies everywhere, so it has to be certain. Here nothing is hidden and a person decides, so the limits are looser. Neither changes what the other does.
+
+**What a group is**
+
+- All photos with the same `group_id` in `lookalikes`. It is only a number, and a photo without one stands alone. Movies never have a group.
+- Copies of one picture (`photos.copy_of`) are always in the same group.
+- A group is listed when it has at least two files that are not missing. So one photo that is stored in two folders is a group too. A page shows the files, not only the photos, because the files are what fills the disk.
+- The web address of a group holds the number of any photo in it, such as `/similar/12`. So it still works when the groups change.
+
+**What people choose** is a row for each photo in `lookalike_choices`:
+
+- `favourite`: the best one. `photo_file_id` says which of its files stays. Without that, it is the file that was there first, in a connected folder rather than in the uploads.
+- `other`: somebody had it on the screen when they chose the favourite.
+- `kept`: it stays as well. It is no longer counted in its group, but the page of the group still shows it, for taking that back.
+
+**The state of a group** is never stored. Of its photos with files, those that are not kept decide it:
+
+| State | When |
+|---|---|
+| `kept` | At most one file is left that is not kept, and at least one photo is kept |
+| `decided` | Exactly one favourite, and every other photo is `other` |
+| `open` | Everything else, such as a new photo that nobody has seen, two groups that became one, or a favourite whose file is gone |
+
+Only decided groups are in the report. So no file is ever listed next to a favourite before somebody has seen both.
+
+| Address | Does |
+|---|---|
+| `GET /api/lookalikes?show=open&page=1` | A page of groups, those with the most files first, and how many there are of each state. `left` says how many photos still have to be compared. |
+| `GET /api/lookalikes/{photo_id}` | The group of this photo, with all files and choices, and the next open group |
+| `PUT /api/lookalikes/{photo_id}/favourite` | Makes this photo the favourite. The body has `seen`, the photos on the screen, and can have `file_id`. |
+| `DELETE /api/lookalikes/{photo_id}/favourite` | Nobody has chosen in this group any more. Kept photos stay kept. |
+| `PUT` and `DELETE /api/lookalikes/{photo_id}/kept` | Keeps this photo as well, and takes that back |
+| `PUT` and `DELETE /api/lookalikes/{photo_id}/all-kept` | The same for the whole group. The body of `PUT` has `seen`. |
+| `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
+| `GET /api/lookalikes/report.csv` | The whole report as a file |
 
 ## Matching
 
