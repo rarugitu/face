@@ -353,6 +353,11 @@ button.play:focus-visible {
     grid-template-areas: "tools" "stage" "side";
   }
 
+  /* The buttons stay in sight above everything else. */
+  dialog.viewer {
+    scroll-padding-block-start: 7rem;
+  }
+
   .viewer .side {
     overflow: visible;
   }
@@ -375,11 +380,6 @@ button.play:focus-visible {
     line-height: 1.2;
     text-align: center;
     overflow-wrap: break-word;
-  }
-
-  /* The buttons stay in sight above the details. */
-  dialog.viewer {
-    scroll-padding-block-start: 7rem;
   }
 
   /* In full size, the photo gets the whole screen. What is said about it is on top of the photo. */

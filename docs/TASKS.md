@@ -209,7 +209,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Build: the mark and the length in every grid, on the pages of people and on the map, and the choice between photos and movies in the search. All texts that count photos.
   - Done when: a movie appears once everywhere, and a search can be reopened from its web address.
 
-- [ ] **T55 Playing movies**: `M9` `M10` `M11` `M12`
+- [x] **T55 Playing movies**: `M9` `M10` `M11` `M12`
   - Needs: T52
   - Build: sending parts of the original, and the viewer for movies: playing, moments, still pictures, corrections and the download.
   - Done when: it works with only the keyboard and on phones, in Chromium and WebKit, also when the browser cannot play the movie or the folder is off.

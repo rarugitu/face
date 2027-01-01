@@ -638,6 +638,8 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 | `/neighbours` | The photos or movies next to it in the list of all, with their kind and length |
 | `/full` | The photo in full size, in a form that the browser shows upright |
 | `/original` | The original file, unchanged and with its own name, to be saved |
+| `/movie` | The original of a movie, in the parts that the browser asks for. See "Movies". |
+| `/stills/<at_ms>` | The picture of a moment in a movie. `photo_routes.py` answers it, like previews. |
 | `/original/state` | Why there is no original now, or nothing. An image or a download cannot say why it failed. |
 
 **Opening originals**
@@ -645,7 +647,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - A path comes from the database, and is opened folder by folder without following links, so it cannot lead out of the folder.
 - The size and time have to be those of the scan. If only the time is different, the content hash decides. A changed file is never sent.
 - If several files hold the photo, the first that can be opened is used. Otherwise the answer says why: `folder_off`, `no_access`, `changed` or `gone`. The preview still works (`D6`).
-- Files are sent in parts, and never held in memory as a whole. Downloads are never opened by the browser, and their name is encoded, because it can contain anything.
+- Files are sent in parts, and never held in memory as a whole (`sending.py`). Downloads are never opened by the browser, and their name is encoded, because it can contain anything.
 
 **Full size**
 
@@ -669,7 +671,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 
 ## Movies
 
-**This is the plan for version 3 (`M1` to `M12`). Nothing of it is built yet.** Each task in `docs/TASKS.md` replaces its part with how it really works.
+Version 3 finds people in movies (`M1` to `M12`). Built, but not yet measured with the owner's movies (`T56`).
 
 **A movie is a row in `photos`,** with its kind and length. So its files, date, place, people, answers, backup, and everything that lists or searches photos work as they are. Lists that must not mix the two say so themselves.
 
@@ -723,9 +725,19 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - **Every number of photos includes the movies,** and a number called `movies` beside it says how many of them are movies. The web interface makes "9 photos and 3 movies" from both. In the connected folder, files that wait are told apart by their names.
 - **A movie is listed once,** however many moments fit. Among similar faces, the most similar moment counts.
 - **In the web interface,** `PhotoGrid` shows the length on the picture, and screen readers hear it in words. The choice between photos and movies is hidden while the library has no movies, unless the address asks for them.
-- **A moment in an address** is `?at=` with thousandths of a second, such as `/photos/12?at=12400`, next to the search behind the movie if there is one. `movieTimes.ts` makes and reads it. Links lead to when the face comes into view. `useViewer` gives it to the viewer as `at`, keeps it out of the search, and drops it when someone goes on to another photo or closes the viewer.
+- **A moment in an address** is `?at=` with thousandths of a second, such as `/photos/12?at=12400`, next to the search behind the movie if there is one. `movieTimes.ts` makes and reads it. Links lead to when the face comes into view. `&face=` says which one is meant. `useViewer` gives it to the viewer as `at`, keeps it out of the search, and drops it when someone goes on to another photo or closes the viewer.
 
-**Playing.** The server sends the original in the parts that the browser asks for (`Range`). Safari plays nothing without that, and jumping to a moment needs it. The path, the size and the time are checked as for any original. The browser says whether it can play a movie, and the viewer then offers the still pictures and the download instead.
+**Playing** (built: `M9` to `M12`)
+
+- **`/api/photos/<id>/movie` sends the original** in the part that the browser asks for (`Range`). Safari plays nothing without that, and jumping to a moment needs it. `sending.py` reads the header: one part at a time, and everything else gets the whole file. `/original` is the download, as for photos, and `/full` refuses movies.
+- **The path, the size and the time are checked as for any original,** for every part. If only the time is different, the content hash decides, but a movie takes long to read. So `KnownContents` in `originals.py` remembers what a file holds for as long as its size, its times and its place on the disk stay the same. `/original/state` never reads a whole movie. It says that one is there until playing it has shown that it has changed.
+- **A thread is only borrowed while the disk is read.** A browser that has paused holds none, and there are few for reading and for opening originals. So a NAS that hangs leaves the rest of the website alone.
+- **MOV files are called `video/mp4` too,** because Chrome does not know their own name (`video/quicktime`).
+- **`/api/photos/<id>/stills/<at_ms>` sends the picture of a moment,** with the rules of previews. It only knows the times in `faces.seen_at_ms`.
+- **Nothing of a movie is loaded before someone presses Play.** Until then the viewer shows the preview or the picture of a moment, also for the movie beside the open one. `MoviePlayer` is only there while it plays, with the controls of the browser. It goes when someone moves on, and then the browser stops loading.
+- **The browser decides whether it can play a movie,** by failing. Some play only the sound when they do not know HEVC, so a movie without a width counts as a failure too. The viewer then asks `/original/state`, says what is wrong, and offers the pictures and the download. Play tries again.
+- **Who is in it, and when,** is in `MovieMoments`, and `moments.ts` sorts it: first those in the search, then others with a name, then the rest. The chosen moment stands in the address, as `?at=` and `&face=`, because two people can come at the same time. So it is still there after coming back from the page of a person. Below it are the same actions as for a face in a photo.
+- **The keys and fingers of the player** are its own: the arrow keys while it has the focus, and the lowest 96 pixels for fingers. Everywhere else they change photos.
 
 ## Phones
 

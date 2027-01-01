@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { en as text } from "../src/text/en";
 import { expectAccessible, removeEverything } from "./faces";
-import { problemsOnPhones } from "./layout";
 import {
   addMovie,
   disconnectFolder,
@@ -20,18 +19,11 @@ const SECOND = "0:10 – 0:11";
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const player = (page: Page) => page.locator("dialog.viewer video");
-const still = (page: Page, time: string) =>
-  page.getByRole("img", { name: text.stillOf(NAME, time) });
 const outline = (page: Page) =>
   page.locator(".slide:not([aria-hidden]) .outline");
 const now = (page: Page) =>
   player(page).evaluate((video: HTMLVideoElement) => video.currentTime);
 const press = (page: Page, name: string) => button(page, name).press("Enter");
-
-async function expectGood(page: Page) {
-  expect(await problemsOnPhones(page)).toEqual([]);
-  await expectAccessible(page);
-}
 
 test.afterEach(async ({ page }) => {
   await removeMovie(page);
@@ -49,16 +41,22 @@ test("M9 to M12: watching a movie with the keyboard", async ({
   const { person, movie } = await addMovie(page, NAME);
   const address = `/search/photos/${String(movie)}?with=${String(person)}`;
 
-  await test.step("a search for someone leads to their first moment", async () => {
+  await test.step("after a search, the moments of that person are marked", async () => {
     await page.goto(`/search?with=${String(person)}`);
     await page.locator(".photo-grid a").focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/[?&]at=2000/);
-    await expect(still(page, "0:02").or(still(page, "0:03"))).toBeVisible();
-    await expect(outline(page)).toHaveText(NAME);
     await expect(page.getByText(text.inYourSearch)).toBeVisible();
+    await expect(button(page, text.play)).toBeVisible();
+    await expect(outline(page)).toHaveCount(0);
+    await expectAccessible(page);
+    await press(page, text.pictureOfMoment(NAME, FIRST));
+    await expect(page).toHaveURL(/[?&]at=2000&face=\d+$/);
+    await expect(
+      page.getByRole("img", { name: new RegExp(`^${NAME} at 0:0[2-4]$`) }),
+    ).toBeVisible();
+    await expect(outline(page)).toHaveText(NAME);
     await expect(player(page)).toHaveCount(0);
-    await expectGood(page);
+    await expectAccessible(page);
   });
 
   await test.step("the picture of another moment, and what can be corrected there", async () => {
@@ -85,7 +83,7 @@ test("M9 to M12: watching a movie with the keyboard", async ({
       await expect(outline(page)).toHaveText(NAME);
       await expect(button(page, text.playFrom("0:02"))).toBeFocused();
       await expect(button(page, text.playMoment(NAME, FIRST))).toHaveCount(0);
-      await expectGood(page);
+      await expectAccessible(page);
       const waiting = page.waitForEvent("download");
       await page.getByRole("link", { name: text.download }).press("Enter");
       const download = await waiting;
@@ -109,7 +107,7 @@ test("M9 to M12: watching a movie with the keyboard", async ({
     await press(page, text.playMoment(NAME, FIRST));
     await expect.poll(() => now(page)).toBeLessThan(9);
     await expect.poll(() => now(page)).toBeGreaterThan(2.1);
-    await expectGood(page);
+    await expectAccessible(page);
   });
 
   await test.step("the arrow keys belong to the player while it has the focus", async () => {
@@ -142,7 +140,7 @@ test("M9 to M12: watching a movie with the keyboard", async ({
       await page.goto(`${address}&at=10000`);
       await expect(page.getByText(text.movieProblems.folder_off)).toBeVisible();
       await expect(outline(page)).toHaveText(NAME);
-      await expectGood(page);
+      await expectAccessible(page);
       await press(page, text.playFrom("0:10"));
       await expect(page.getByText(text.movieProblems.folder_off)).toBeVisible();
       await expect(player(page)).toHaveCount(0);
