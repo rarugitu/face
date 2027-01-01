@@ -1069,9 +1069,10 @@ Login, search and viewing are made for phones too (`D5`), from 320 pixels wide, 
 
 **As an app** (`D7`). `web/public/app.webmanifest` tells browsers the name, the icons and that Face gets a window of its own. Browsers offer that only over HTTPS, or on the computer itself.
 
-- There is no service worker. It would only be needed without a connection, and then photos and names would have to stay on each phone, also on a lost one or after an account was removed. Without it, nobody gets an old version after an update either.
+- **Without a connection,** `web/public/no-connection.js` shows a page that says so, and opens Face again once the connection is back. It is a service worker, which browsers keep after someone has opened Face once. The page is a part of that file, with its texts in both languages, because nothing else can be loaded then.
+- **It stores nothing.** Otherwise photos and names would stay on each phone, also on a lost one or after an account was removed. Nobody gets an old version after an update either. It only looks at opening a page. Pictures, downloads and the way to iam go past it.
 - An installed app on an iPhone has its own cookies, so people log in once more there.
-- After a change to `icon.svg`, `node icons.mjs` in `web/` draws the other icons again.
+- After a change to `icon.svg`, `node icons.mjs` in `web/` draws the other icons again. `no-connection.js` holds a copy of it.
 - In the viewer, the buttons stay at the top. Upright, the details follow below the photo, and sideways they are beside it. In full size, the photo gets all the room.
 - The full size starts with one pixel of the photo on each pixel of the screen, which is two or three times smaller than on a computer. Zooming in stops at two page pixels for each pixel of the photo, and zooming out leads back to the whole photo.
 

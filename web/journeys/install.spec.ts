@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { expectAccessible } from "./faces";
 import { test } from "./offline";
 
 interface Manifest {
@@ -60,3 +61,39 @@ test("D7: Chrome finds nothing wrong with it", async ({
       .filter((id) => id !== "in-incognito"),
   ).toEqual([]);
 });
+
+for (const { locale, title, again } of [
+  { locale: "en-US", title: "No connection to Face", again: "Try again" },
+  {
+    locale: "pl-PL",
+    title: "Brak połączenia z Face",
+    again: "Spróbuj ponownie",
+  },
+])
+  test.describe(`D7: without a connection, in ${locale}`, () => {
+    test.use({ locale });
+
+    test("Face says so, and opens by itself afterwards", async ({
+      page,
+      context,
+    }) => {
+      await page.goto("/");
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+      });
+      await page.reload(); // as when someone opens Face for the second time
+      await context.setOffline(true);
+      await page.goto("/people").catch(() => undefined);
+      const heading = page.getByRole("heading", { name: title });
+      await expect(heading).toBeVisible();
+      await expectAccessible(page);
+      await page.getByRole("button", { name: again }).click();
+      await expect(heading).toBeVisible();
+      expect(await page.evaluate(() => caches.keys())).toEqual([]);
+
+      await context.setOffline(false);
+      await expect(page.locator("#root")).toBeAttached();
+      await expect(heading).toBeHidden();
+      expect(new URL(page.url()).pathname).toBe("/people");
+    });
+  });

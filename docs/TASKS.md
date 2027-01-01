@@ -261,8 +261,8 @@ Groups of photos that look alike. The owner approved the plan on 2027-01-01. "Si
 
 - [x] **T64 Installing as an app**: `D7`
   - Needs: T61
-  - Build: the file that describes the app to browsers, and icons in the sizes they need. No service worker.
-  - Done when: Chromium finds nothing that prevents installing, and every icon can be loaded before logging in.
+  - Build: the file that describes the app to browsers, icons in the sizes they need, and a page for when there is no connection.
+  - Done when: Chromium finds nothing that prevents installing, every icon can be loaded before logging in, and the page without a connection works in both languages and stores nothing.
 
 - [ ] **T65 Trying the app on phones** (**Owner**)
   - Needs: T64

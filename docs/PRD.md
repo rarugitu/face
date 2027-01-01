@@ -187,7 +187,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | D4 | Move between results with the keyboard. | 1 | Should |
 | D5 | Login, search and viewing work well on a phone. Naming, corrections and setup are designed for computers. | 2 | Must |
 | D6 | When the NAS is off, searching and previews still work, and the app says that originals are unavailable. | 2 | Must |
-| D7 | Install Face as an app from the browser, with its own icon and window. It needs the connection as before, and keeps no photos on the device. | 4 | Should |
+| D7 | Install Face as an app from the browser, with its own icon and window. It needs the connection as before, says so when there is none, and keeps no photos on the device. | 4 | Should |
 
 ### Movies
 
