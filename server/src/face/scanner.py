@@ -25,6 +25,7 @@ from face import confined, database, folder, logs, matching, reach
 from face.backup import forget_interrupted
 from face.copies import Copies
 from face.folders import find_folders
+from face.lookalikes import Lookalikes
 from face.movie_scan import MovieScanner
 from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
 from face.settings import Settings
@@ -64,6 +65,7 @@ def run(settings: Settings, stop: threading.Event) -> None:
     storage = find_storage(settings)
     photos = movies = None
     copies = Copies(engine, storage) if storage else None
+    lookalikes = Lookalikes(engine, storage) if storage else None
     if storage and settings.models_dir:
         movies = MovieScanner(
             *(engine, storage, settings.models_dir, folders, keep_going),
@@ -108,6 +110,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
                         photos.folder_was_checked()
                         if copies:
                             copies.look_again()
+                        if lookalikes:
+                            lookalikes.look_again()
                 doing = "Scanning"
                 if reachable and photos and storage:
                     if time.monotonic() >= tidy_at:
@@ -120,6 +124,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
                         tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
                         if copies:
                             copies.look_again()
+                        if lookalikes:
+                            lookalikes.look_again()
                     busy = scan_photo(photos, movies) if movies else photos.scan_next()
                     if movies and not busy:
                         doing = "Scanning a movie"
@@ -134,6 +140,16 @@ def run(settings: Settings, stop: threading.Event) -> None:
                 doing = "Matching"
                 if reachable and photos:
                     busy = match_faces(engine, keep_going) or busy
+                # Only after everything else, and never beside a movie: on the Pi, there is no room.
+                doing = "Looking for similar photos"
+                if (
+                    reachable
+                    and photos
+                    and lookalikes
+                    and not busy
+                    and not (movies and movies.steps)
+                ):
+                    busy = find_lookalikes(lookalikes, keep_going)
             except Stopping:
                 break
             except (SQLAlchemyError, OSError) as error:
@@ -206,6 +222,17 @@ def find_copies(copies: Copies, keep_going: Callable[[], None]) -> bool:
     except Exception as error:
         # As above. Until it works, all copies are shown.
         log.error("Looking for copies failed: %s", type(error).__name__)
+        return False
+
+
+def find_lookalikes(lookalikes: Lookalikes, keep_going: Callable[[], None]) -> bool:
+    try:
+        return lookalikes.join_waiting(keep_going=keep_going)
+    except Stopping, SQLAlchemyError:
+        raise
+    except Exception as error:
+        # As above. Until it works, some groups are missing on the page "Similar".
+        log.error("Looking for similar photos failed: %s", type(error).__name__)
         return False
 
 
