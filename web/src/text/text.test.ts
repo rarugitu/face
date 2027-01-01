@@ -295,6 +295,21 @@ const samples: Samples<Texts> = {
   confirmedFace: nameAndNumber,
   yourAnswerWas: name,
   openQuestions: numbers,
+  lookalikes: {
+    show: { open: numbers, decided: numbers, kept: numbers },
+    left: numbers,
+    filesIn: ofTotal,
+    toReport: numbers,
+    photoNumber: numbers,
+    faces: numbers,
+    buttonFor: nameAndNumber,
+    chosenBy: [[NAME], [null]],
+    said: { favourite: numbers, kept: numbers, notKept: numbers },
+    totals: NUMBERS.map((count) => [count, count + 1, count, "5 MB"]),
+    uploadsAmongThem: numbers,
+    checked: name,
+    openFile: name,
+  },
 };
 
 /** Everything that the functions say, with their names. */
@@ -433,6 +448,15 @@ test("Polish counts other things", () => {
   );
   expect(pl.scanSpeed(1, 120)).toBe(
     "Około 1 zdjęcia na minutę, zostało około 2 godzin.",
+  );
+});
+
+test("the report counts groups and files", () => {
+  expect(en.lookalikes.totals(1, 2, 1, "5 MB")).toBe(
+    "1 group, 2 files. Without a tick: 1 file, 5 MB.",
+  );
+  expect(pl.lookalikes.totals(22, 112, 5, "5 MB")).toBe(
+    "22 grupy, 112 plików. Niezaznaczone: 5 plików, 5 MB.",
   );
 });
 

@@ -22,6 +22,8 @@ const counted = (count: number, forms: Forms) =>
 const listOf = (names: string[]) => new Intl.ListFormat("pl").format(names);
 
 const PHOTO: Forms = ["zdjęcie", "zdjęcia", "zdjęć"];
+const FILE: Forms = ["plik", "pliki", "plików"];
+const GROUP: Forms = ["grupa", "grupy", "grup"];
 const MOVIE: Forms = ["film", "filmy", "filmów"];
 const NAMES: Record<Kinds, string> = {
   photos: "zdjęcia",
@@ -952,6 +954,113 @@ export const pl = {
   answersNotSaved:
     "Nie udało się zapisać ostatniej odpowiedzi. Sprawdź, czy aplikacja działa, i odpowiedz jeszcze raz.",
   faceGone: "Tej twarzy lub osoby nie ma już w bibliotece.",
+
+  lookalikes: {
+    tab: "Podobne",
+    title: "Podobne zdjęcia",
+    explanation:
+      "W każdej grupie są podobne do siebie zdjęcia albo to samo zdjęcie zapisane kilka razy. Wybierz w każdej ulubione, a raport pokaże pozostałe pliki. Face niczego nie usuwa.",
+    whichGroups: "Które grupy",
+    show: {
+      open: (groups: number) => `Do wyboru (${numberOf(groups)})`,
+      decided: (groups: number) => `Wybrane (${numberOf(groups)})`,
+      kept: (groups: number) => `Zachowane w całości (${numberOf(groups)})`,
+    },
+    left: (photos: number) =>
+      `Face porównuje jeszcze ${counted(photos, PHOTO)}. Mogą pojawić się kolejne grupy.`,
+    nothingFound: "Nie znaleziono podobnych zdjęć.",
+    nothing: {
+      open: "Nie ma już nic do wyboru.",
+      decided: "W żadnej grupie nie wybrano jeszcze ulubionego zdjęcia.",
+      kept: "Żadna grupa nie jest zachowana w całości.",
+    },
+    filesIn: (files: number, photos: number) =>
+      `${counted(files, FILE)}, ${counted(photos, PHOTO)}`,
+    previousPage: "Poprzednia strona",
+    nextPage: "Następna strona",
+    toReport: (groups: number) => `Raport (${counted(groups, GROUP)})`,
+
+    groupTitle: "Grupa podobnych zdjęć",
+    gone: "Te zdjęcia nie tworzą już grupy. Grupa się zmieniła albo pliki zostały przeniesione lub usunięte.",
+    toGroups: "Wszystkie grupy",
+    nextGroup: "Następna grupa",
+    nothingNext: "Nie ma już innych grup do wyboru.",
+    states: {
+      open: "Wybierz ulubione zdjęcie. Możesz zachować też inne.",
+      newPhotos:
+        "Od wyboru ulubionego zdjęcia do tej grupy trafiły nowe. Obejrzyj je, a potem potwierdź wybór albo go zmień.",
+      severalFavourites:
+        "Dwie grupy połączyły się w jedną, więc jest kilka ulubionych zdjęć. Naciśnij „Ulubione” przy tym, które ma być jedyne.",
+      favouriteGone:
+        "Ulubionego zdjęcia nie ma już w tej grupie. Wybierz inne.",
+      decided:
+        "Wybrane. Raport zawiera pliki tej grupy, a ulubione jest w nim zaznaczone.",
+      kept: "Wszystkie zdjęcia z tej grupy zostają.",
+      oneLeft:
+        "Oprócz zachowanych zostało tylko jedno zdjęcie, więc nie ma z czego wybierać.",
+    },
+    openHint:
+      "Otwórz zdjęcie, żeby mu się lepiej przyjrzeć. Tam też możesz wybierać.",
+    photoNumber: (number: number) => `Zdjęcie ${String(number)}`,
+    isNew: "Nowe w tej grupie",
+    faces: (count: number) => counted(count, ["twarz", "twarze", "twarzy"]),
+    favourite: "Ulubione",
+    keepToo: "Zachowaj też",
+    buttonFor: (button: string, number: number) =>
+      `${button}: zdjęcie ${String(number)}`,
+    chosenBy: (by: string | null) =>
+      by ? `Wybrane przez: ${by}` : "Wybrane przez osobę z usuniętym kontem",
+    whichFile: "Który plik zostaje?",
+    keepAll: "Zachowaj wszystkie",
+    undoKeepAll: "Cofnij „Zachowaj wszystkie”",
+    lookedAtAll: "Wszystkie już obejrzane",
+    keptPhotos: "Też zachowane",
+    said: {
+      favourite: (number: number) =>
+        `Zdjęcie ${String(number)} jest teraz ulubione.`,
+      noFavourite: "Nie ma już ulubionego zdjęcia.",
+      kept: (number: number) => `Zdjęcie ${String(number)} też zostaje.`,
+      notKept: (number: number) =>
+        `Zdjęcie ${String(number)} nie jest już zachowane.`,
+      allKept: "Wszystkie zdjęcia zostają.",
+      noneKept: "Zdjęcia nie są już zachowane.",
+      file: "Ten plik zostaje.",
+    },
+    keysHint: "Klawisz F wybiera ulubione, a K zachowuje też inne zdjęcie.",
+    useKeys: "Wybieraj klawiszami F i K, gdy zdjęcie jest otwarte",
+
+    reportTitle: "Raport o podobnych zdjęciach",
+    nothingToReport:
+      "W żadnej grupie nie wybrano jeszcze ulubionego zdjęcia, więc raport jest pusty.",
+    totals: (groups: number, files: number, others: number, size: string) =>
+      `${counted(groups, GROUP)}, ${counted(files, FILE)}. Niezaznaczone: ${counted(others, FILE)}, ${size}.`,
+    uploadsAmongThem: (uploads: number) =>
+      `W tym dodane w Face: ${numberOf(uploads)}.`,
+    checked: (time: string) => `Ostatnie sprawdzenie folderów zdjęć: ${time}`,
+    neverChecked: "Foldery zdjęć nie były jeszcze sprawdzane.",
+    download: "Pobierz jako plik CSV",
+    notesTitle: "Zanim usuniesz pliki",
+    notes: {
+      nothing: "Face niczego nie usuwa i nie zmienia plików. To tylko lista.",
+      uploads:
+        "Zdjęcia dodane w Face usuwaj na stronie „Zdjęcia”. Jeśli usuniesz ich pliki z dysku, Face tego nie zauważy.",
+      live: "Obok zdjęcia Live Photo jest też plik filmu o tej samej nazwie. Nie ma go na tej liście.",
+      after:
+        "Gdy usuniesz pliki z folderu zdjęć, Face zauważy to przy następnym sprawdzeniu folderu. Zapyta wtedy właściciela o brakujące zdjęcia.",
+    },
+    table: "Pliki z grup, w których wybrano ulubione zdjęcie",
+    columns: {
+      stays: "Zostaje",
+      picture: "Podgląd",
+      file: "Plik",
+      pixels: "Wymiary",
+      size: "Rozmiar pliku",
+      date: "Data",
+    },
+    stays: "Tak",
+    openFile: (path: string) => `Zobacz: ${path}`,
+    deleteInFace: "Dodane w Face. Usuń je tutaj, a nie na dysku.",
+  },
 
   notFoundTitle: "Nie ma takiej strony",
   notFound: "Pod tym adresem nic nie ma.",
