@@ -26,6 +26,7 @@ Browser ──> Server ──────> Postgres + pgvector <─────�
 | API | FastAPI |
 | Database access | SQLAlchemy 2 with psycopg 3, and Alembic for database changes |
 | Images | Pillow with pillow-heif. The ready-made pillow-heif contains the GPL encoder x265, so `deploy/Dockerfile` builds it without that. Keep libheif and libde265 there on the newest version. `make check-updates` says when they have a known security problem. |
+| Movies | FFmpeg, through PyAV. The ready-made PyAV contains the GPL encoders x264 and x265, so `deploy/Dockerfile` builds both without them. Keep FFmpeg there on the newest version, too. Only the tests on developers' computers use the ready-made one, because they need its encoders to make movies. |
 | Face models | YuNet to find faces, and SFace to tell people apart. See `docs/prototype-results.md`. Both run in OpenCV (`opencv-python-headless`), without ONNX Runtime: the vectors are the same, and it is faster and one library less. |
 | Web interface | React with React Router, TypeScript 6 in strict mode, Vite, `pnpm` |
 | Python checks | Ruff for style, Pyright for types, pytest |
@@ -665,14 +666,17 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 
 **A moment is a row in `faces`,** with the time of its best picture, and when the face came and went. So names, questions and corrections work as for photos, too.
 
-**Reading a movie**
+**Reading a movie** (built, in `movies.py`)
 
-- **FFmpeg does it, used from Python through PyAV.** The Dockerfile builds both, as it builds libheif: without GPL parts, and with nothing but MOV and MP4, H.264 and HEVC. What is not in there cannot be attacked. `make check-updates` has to cover FFmpeg.
-- **A process of its own** opens each movie, with the rights that "Opening photos from users" describes. It gets an open file, no path and no password. The scanner checks what it says.
-- **Only key pictures are decoded.** Those are complete in themselves, and phones seem to store about one each second. Where they are further apart, the pictures between them are decoded as well. With two made-up movies of 20 seconds, this took a tenth of the processor time of decoding everything for H.264 in 1080p, and a third for HEVC in 4K. Check the distance with movies from real phones.
-- **Never in memory as a whole.** Photos are read at once and end at 300 MB. Movies are read in parts, also for the content hash.
-- **HDR** has to be turned into normal colours before anyone looks for faces. Otherwise the pictures are pale.
-- **The date** is what the clock showed, as for photos. iPhones store that. Most Android phones store only the time in UTC, so `FACE_TIME_ZONE` turns it into local time. Without that setting, the movie has no date.
+- **FFmpeg does it, used from Python through PyAV.** The Dockerfile builds both, as it builds libheif: without GPL parts, and with nothing but MOV and MP4, H.264 and HEVC. What is not in there cannot be attacked. `make check-updates` covers FFmpeg, and `smoke-test.sh` checks what is in the image. Its messages are switched off, because they can describe the movie.
+- **It works without any rights,** as "Opening photos from users" describes. It gets an open file and no path. A process that gives up its rights has to call `movies.warm_up` before it gives up opening files.
+- **Mostly key pictures are decoded.** Those are complete in themselves, and the file has a table of them. One is taken about every second. Where two are more than 1.5 seconds apart, the pictures between them are decoded as well, without those that no other picture needs, and one is taken about every second at even distances. Ten seconds of a made-up movie took 0.3 seconds for HEVC in 4K, in a sandbox on the MacBook with three threads, and 0.8 seconds with key pictures 5 seconds apart. Check the distance with movies from real phones.
+- **Times are those of a browser,** rounded up to a millisecond, so that jumping there shows the same picture. This includes movies that were cut on the phone, which still contain the part that is not shown.
+- **Never in memory as a whole.** Photos are read at once and end at 300 MB. Movies are read in parts, also for the content hash. Movies above 8K are skipped as too large. Reading one in 8K took 560 MB, and in 4K up to 330 MB.
+- **HDR** (HLG and PQ) is turned into the normal colours of a screen by FFmpeg. Otherwise the pictures are pale. The tests compare grey, white and skin with the right values. The first HDR picture takes about half a second longer, for a table of colours.
+- **The date** is what the clock showed, as for photos. iPhones store that. Most Android phones store only the time in UTC. Some Samsung phones add the distance to local time, and for the others `FACE_TIME_ZONE` gives it. Without that setting, the movie has no date.
+- **Damage.** A movie that was cut off, or has some bad parts, keeps its good pictures. After a bad part, everything up to the next key picture is left out. Without a single good picture, the movie is damaged. When the NAS is off, that is an error and not damage.
+- **To make lost previews again,** `pictures_at` gives exactly the same pictures for the same times.
 
 **From pictures to moments**
 
@@ -826,13 +830,13 @@ With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbo
 
 **Security updates** come in two ways:
 
-- **Packages** have fixed versions in the lock files, and libheif and libde265 a fixed commit in the Dockerfile. `check-updates.py` asks osv.dev about all of them, and sends only their names and versions. It needs no account. GitHub runs it every Monday (`updates.yaml`), and it fails when there is a known problem. It also asks about old versions with known problems, so a check that finds nothing there fails too.
+- **Packages** have fixed versions in the lock files, and libheif, libde265 and FFmpeg a fixed commit in the Dockerfile. `check-updates.py` asks osv.dev about all of them, and sends only their names and versions. It needs no account. GitHub runs it every Monday (`updates.yaml`), and it fails when there is a known problem. It also asks about old versions with known problems, so a check that finds nothing there fails too.
 - **Python, Debian and Postgres** come from the base images, which are not covered by that check. `make update` downloads the newest ones and builds the app again. `make up` never does, so it works without internet. For that, it downloads missing base images by name once. Docker would otherwise ask the internet about them for every build, even if nothing has changed.
 
 **Licences.** What we pass on has to come with its licences.
 
 - The build lists the packages that really end up in the web interface, with their licence texts, in `licences.txt`. The bottom of every page links to it.
-- The Python packages, the face models and the list of towns bring theirs. Those of libheif and libde265 are in `/usr/local/share/licenses`.
+- The Python packages, the face models and the list of towns bring theirs. Those of libheif, libde265 and FFmpeg are in `/usr/local/share/licenses`.
 - The build fails when a web or Python package has no licence text. `web/licences.ts` and the Dockerfile check that.
 
 ## Testing
