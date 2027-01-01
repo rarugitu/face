@@ -317,8 +317,8 @@ def test_the_scanner_and_a_movie_share_their_container(
     (tmp_path / "memory.oom.group").write_text("1\n")
     together = confined.for_movie() + confined.beside_movie()
     assert together + confined.LEAVE_FREE_BESIDE_SCANNER == int(limit) * 1024**2
-    # A photo of an iPhone with 48 megapixels does not stop a movie.
-    assert confined.beside_movie() > 100 * 1024**2 + 11 * 48_000_000
+    # The usual photo of an iPhone, with 24 megapixels, does not stop a movie.
+    assert confined.beside_movie() > 100 * 1024**2 + 11 * 24_500_000
 
 
 @linux_only

@@ -64,6 +64,8 @@ AHEAD = 4  # messages to read before somebody needs them. Each can hold a pictur
 MOST_WORDS = 1024**2  # bytes of JSON for the faces in one picture
 MOST_PIXELS = 3 * photos.PREVIEW_SIZE**2  # bytes, as red, green and blue
 MOST_MS = 2**31 - 1  # as in movies.py
+# Some movies say that they are shorter than they are. But damaged ones can seem to have no end.
+MOST_TOO_LONG = 10 * 60 * 1000
 
 type Steps[T] = Generator[bool, None, T]  # says whether there is nothing to do for a moment
 
@@ -268,6 +270,7 @@ class Found:
     preview: tuple[int, Path] | None = None
     best: Best = field(init=False)
     latest: int = -1
+    stills: int = 0  # since the last progress
 
     def __post_init__(self) -> None:
         self.best = Best(self.leave_out)
@@ -289,9 +292,11 @@ class Found:
             raise Refused
         elif message.what == "progress" and at_ms is not None:
             # So it cannot go on for ever.
-            if pixels or at_ms <= self.latest:
+            longest = 2 * self.movie.length_ms + MOST_TOO_LONG if self.movie else 0
+            if pixels or not self.latest < at_ms <= longest:
                 raise Refused
             self.latest = at_ms
+            self.stills = 0
         elif at_ms is None:  # the end, when only lost pictures were wanted
             return True
         elif message.what == "preview":
@@ -302,6 +307,9 @@ class Found:
                 raise Refused
             self.files[at_ms] = self.save(pixels)
         else:
+            self.stills += 1
+            if self.stills > MOST_AT_ONCE + MOST_OPEN:
+                raise Refused
             for one in message.moments or ():
                 self.best.add(
                     Moment(one.face(), one.quality, one.seen_from_ms, at_ms, one.seen_to_ms)

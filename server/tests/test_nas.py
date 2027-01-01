@@ -259,7 +259,7 @@ def test_quiet_hours_only_stop_what_nobody_asked_for(
 
 
 class NothingToScan:
-    def __init__(self, *_: object) -> None:
+    def __init__(self, *_: object, **__: object) -> None:
         pass
 
     def scan_next(self) -> bool:
