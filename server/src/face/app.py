@@ -106,6 +106,7 @@ def make_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
 
 def main() -> None:
     confined.hide_memory()  # from the processes that open photos, which run as the same user
+    confined.keep_little_memory()
     settings = Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
     logs.set_up()
     make_server(create_app(settings), settings.host, settings.port).run()

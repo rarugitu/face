@@ -1,5 +1,6 @@
 """What the web interface shows about people, and what users can do with them."""
 
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Annotated, Any, Self
@@ -29,6 +30,9 @@ MOST_ANSWERS = 200_000  # one action can also confirm all faces of a group
 Faces = Annotated[list[Id], Field(min_length=1, max_length=MOST_FACES)]
 People = Annotated[list[Id], Field(min_length=1, max_length=1000)]
 Limit = Annotated[int, Query(ge=1, le=LONGEST_PAGE)]
+
+
+PICTURES_AT_ONCE = 4  # as many as the Pi has processor cores
 
 
 class PersonSummary(BaseModel):
@@ -138,6 +142,8 @@ def changing(engine: Engine) -> Generator[Session]:
 
 def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     router = APIRouter(prefix="/api")
+    # A page asks for dozens at once, and each needs the memory for a whole preview.
+    few_pictures = threading.Semaphore(PICTURES_AT_ONCE)
 
     def describe(session: Session, person_id: int) -> PersonSummary:
         return PersonSummary.of(people.summary(session, person_id))
@@ -308,7 +314,8 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
             return Response(status_code=304, headers=headers)
         place = (face.left, face.top, face.right, face.bottom)
         try:
-            data = make_face_picture(shown_in, place)
+            with few_pictures:
+                data = make_face_picture(shown_in, place)
         except FileNotFoundError as error:  # deleted a moment ago
             raise HTTPException(404, "no such face") from error
         return Response(data, media_type="image/jpeg", headers=headers)

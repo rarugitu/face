@@ -359,6 +359,35 @@ def test_the_scanner_has_enough_memory_during_a_movie(tmp_path: Path):
 
 
 @linux_only
+def test_the_server_keeps_little_memory_after_many_pictures(tmp_path: Path):
+    preview = tmp_path / "preview.jpg"
+    Image.effect_noise((1600, 1200), 50).convert("RGB").save(preview)
+    code = (
+        "import re, sys\n"
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "from pathlib import Path\n"
+        "from threading import Barrier\n"
+        "from face import confined, photos\n"
+        "def used():\n"
+        "    status = Path('/proc/self/status').read_text()\n"
+        "    return int(re.search(r'RssAnon:\\s+(\\d+)', status)[1]) // 1024\n"
+        "confined.keep_little_memory()\n"
+        "together = Barrier(20)\n"
+        "def cut(number):\n"
+        "    together.wait()\n"
+        "    photos.make_face_picture(Path(sys.argv[1]), (0.1, 0.1, 0.4, 0.4))\n"
+        "before = used()\n"
+        "with ThreadPoolExecutor(20) as pool:\n"
+        "    list(pool.map(cut, range(200)))\n"
+        "    print(used() - before)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(preview)], capture_output=True, check=True
+    )
+    assert int(result.stdout) < 40, "MiB. Without it, more than 100"
+
+
+@linux_only
 def test_only_its_own_memory_counts():
     """Linux also tells a process what the one that started it has used."""
     code = (

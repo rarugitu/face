@@ -40,6 +40,8 @@ own_status: TextIO | None = None  # what Linux says about it, kept open for `ope
 PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
 
+M_MMAP_THRESHOLD, M_ARENA_MAX = -3, -8
+
 # Landlock, a part of Linux that lets a process give up rights. These are the same on every
 # processor. The Python library has no functions for it.
 CREATE_RULESET, RESTRICT_SELF = 444, 446
@@ -131,6 +133,17 @@ def limit_memory(part: float) -> None:
 def has_to_share() -> bool:
     """Whether there is no room for a photo and a movie at the same time."""
     return limit_of_all() is not None
+
+
+def keep_little_memory() -> None:
+    """For the server, before it has threads. Each of them would get memory of its own, and keep
+    what the pictures needed that it has opened. Now there are two such parts for all threads, and
+    anything as large as a picture goes back to Linux at once."""
+    if sys.platform == "linux":
+        system = ctypes.CDLL(None)
+        if hasattr(system, "mallopt"):  # only in the usual library, glibc
+            system.mallopt(M_ARENA_MAX, 2)
+            system.mallopt(M_MMAP_THRESHOLD, 512 * 1024)
 
 
 def give_back_memory() -> None:
