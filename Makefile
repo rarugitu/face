@@ -70,7 +70,7 @@ install-web:
 check-web: install-web ## Check the web interface
 	cd web && pnpm lint && pnpm build && pnpm test
 
-check-prototype: ## Check the model comparison tool
+check-prototype: face-models ## Check the tool that measures accuracy
 	cd prototype && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
 		&& uv run pyright && uv run pytest --quiet
 

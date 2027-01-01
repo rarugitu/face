@@ -121,11 +121,11 @@ def score(matches: Matches, limits: Limits) -> Score:
     is_known_child = matches.is_known & matches.is_child
     return Score(
         limits=limits,
-        correct=_share(matches.is_right, of=is_added),
-        added=_share(matches.is_right & is_added, of=matches.is_known),
-        found=_share(matches.is_right & is_offered, of=matches.is_known),
-        found_children=_share(matches.is_right & is_offered, of=is_known_child),
-        asked=_share(is_offered & ~is_added, of=np.ones_like(is_added)),
+        correct=share(matches.is_right, of=is_added),
+        added=share(matches.is_right & is_added, of=matches.is_known),
+        found=share(matches.is_right & is_offered, of=matches.is_known),
+        found_children=share(matches.is_right & is_offered, of=is_known_child),
+        asked=share(is_offered & ~is_added, of=np.ones_like(is_added)),
     )
 
 
@@ -142,6 +142,6 @@ def evaluate(
     return score(join(results[half:]), choose_limits(join(results[:half])))
 
 
-def _share(values: Bools, of: Bools) -> float | None:
+def share(values: Bools, of: Bools) -> float | None:
     total = int(of.sum())
     return float((values & of).sum() / total) if total else None

@@ -217,6 +217,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
 - [ ] **T56 Accuracy in movies** (**Owner**)
   - Needs: T53, and 20 to 40 movies of the owner
   - Build: let the prototype's tool sort and measure the moments of movies. The owner sorts the faces, and agents see only totals.
+  - Ready: the tool is built and tested with made-up movies. What is left is for the owner: the steps under "Movies" in `prototype/README.md`, and then the limits (`movies` in `RULES`).
   - Done when: `docs/prototype-results.md` has the results, and the owner has agreed on the limits for movies.
 
 - [ ] **T57 Version 3 trial** (**Owner**)

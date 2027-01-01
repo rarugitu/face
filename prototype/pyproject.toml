@@ -1,9 +1,11 @@
 [project]
 name = "face-prototype"
 version = "0.1.0"
-description = "Compares face models on sorted photos (tasks T01 to T03)"
+description = "Measures how well people are recognised in photos and movies (tasks T01 to T03, T56)"
 requires-python = "==3.14.*" # onnxruntime has no build for 3.15 yet
 dependencies = [
+    "av",
+    "face", # the app itself, so that movies go through the very same steps
     "numpy",
     "onnxruntime",
     "opencv-python-headless",
@@ -21,6 +23,9 @@ dev = ["pyright[nodejs]", "pytest", "ruff"]
 requires = ["uv_build"]
 build-backend = "uv_build"
 
+[tool.uv.sources]
+face = { path = "../server", editable = true }
+
 [tool.ruff]
 line-length = 100
 
@@ -29,6 +34,9 @@ select = ["B", "E", "F", "I", "N", "PTH", "RUF", "SIM", "UP"]
 
 [tool.pyright]
 include = ["src", "tests"]
+extraPaths = ["src", "../server/tests"]
+reportMissingModuleSource = false # PyAV is compiled, and comes with nothing but its types
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["../server/tests"] # made_movies.py
