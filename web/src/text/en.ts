@@ -967,7 +967,9 @@ export const en = {
     states: {
       open: "Choose the best photo as the favourite. You can also keep others.",
       newPhotos:
-        "New photos have joined this group since the favourite was chosen. Look at them, then confirm the favourite or choose another one.",
+        "Some photos joined this group or came back to it after the favourite was chosen. Look at them, then confirm the favourite or choose another one.",
+      fileGone:
+        "The file of the favourite that was chosen to stay is gone. Choose another file, or confirm the one that is ticked now.",
       severalFavourites:
         "Two groups have become one, so there are several favourites. Press “Favourite” at the one that should be the only one.",
       favouriteGone:
@@ -980,7 +982,7 @@ export const en = {
     },
     openHint: "Open a photo to look closer. You can choose there too.",
     photoNumber: (number: number) => `Photo ${String(number)}`,
-    isNew: "New in this group",
+    isNew: "Not looked at yet",
     faces: (count: number) => counted(count, "face"),
     favourite: "Favourite",
     keepToo: "Keep this too",

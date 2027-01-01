@@ -392,8 +392,8 @@ test("new photos have to be looked at again", async () => {
   expect(screen.getAllByText(words.isNew)).toHaveLength(1);
   press(button(words.lookedAtAll));
   await screen.findByText(words.states.decided);
-  // The same file stays.
-  expect(sent[0]?.body).toEqual({ seen: [12, 13, 14], file_id: 2 });
+  // The server knows which file was chosen to stay.
+  expect(sent[0]?.body).toEqual({ seen: [12, 13, 14] });
   expect(document.getElementById("next-group")).toHaveFocus();
 });
 
@@ -411,6 +411,21 @@ test("of two favourites, pressing one makes it the only one", async () => {
   expect(sent[0]).toMatchObject({
     ...{ method: "PUT", path: "/api/lookalikes/13/favourite" },
   });
+});
+
+test("says when the file that should stay is gone", async () => {
+  if (group)
+    group.photos = [
+      photo(12, {
+        choice: "favourite",
+        files: [file(1, { stays: true }), file(2)],
+      }),
+      photo(13, { choice: "other" }),
+    ];
+  await openGroup();
+  screen.getByText(words.states.fileGone);
+  press(button(words.lookedAtAll));
+  await screen.findByText(words.states.decided);
 });
 
 test("says when the favourite is gone", async () => {

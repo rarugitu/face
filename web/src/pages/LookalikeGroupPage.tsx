@@ -54,7 +54,10 @@ function describeState(group: Lookalikes): string {
     return undecided.length > 0 ? states.oneLeft : states.kept;
   const favourites = undecided.filter(isFavourite).length;
   if (favourites > 1) return states.severalFavourites;
-  if (favourites === 1) return states.newPhotos;
+  if (favourites === 1)
+    return undecided.some(({ choice }) => choice === null)
+      ? states.newPhotos
+      : states.fileGone;
   return undecided.some(({ choice }) => choice === "other")
     ? states.favouriteGone
     : states.open;
@@ -117,7 +120,7 @@ function FileFacts(props: { file: LookalikeFile }) {
 function PhotoChoice(props: {
   photo: LookalikePhoto;
   number: number;
-  /** Came after someone had chosen the favourite. */
+  /** Nobody has seen it next to the favourite. */
   isNew: boolean;
   busy: boolean;
   onFavourite: () => void;
@@ -376,12 +379,7 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 aria-disabled={busy}
                 onClick={() => {
                   press(
-                    () =>
-                      chooseFavourite(
-                        canConfirm.id,
-                        seen,
-                        canConfirm.files.find((file) => file.stays)?.id,
-                      ),
+                    () => chooseFavourite(canConfirm.id, seen),
                     text.lookalikes.said.favourite(numberOf(canConfirm)),
                     NEXT_GROUP,
                   );

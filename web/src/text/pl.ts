@@ -997,7 +997,9 @@ export const pl = {
     states: {
       open: "Wybierz ulubione zdjęcie. Możesz zachować też inne.",
       newPhotos:
-        "Od wyboru ulubionego zdjęcia do tej grupy trafiły nowe. Obejrzyj je, a potem potwierdź wybór albo go zmień.",
+        "Po wyborze ulubionego zdjęcia doszły do tej grupy inne albo do niej wróciły. Obejrzyj je, a potem potwierdź wybór albo go zmień.",
+      fileGone:
+        "Nie ma już pliku ulubionego zdjęcia, który miał zostać. Wybierz inny plik albo potwierdź ten, który jest teraz zaznaczony.",
       severalFavourites:
         "Dwie grupy połączyły się w jedną, więc jest kilka ulubionych zdjęć. Naciśnij „Ulubione” przy tym, które ma być jedyne.",
       favouriteGone:
@@ -1011,7 +1013,7 @@ export const pl = {
     openHint:
       "Otwórz zdjęcie, żeby mu się lepiej przyjrzeć. Tam też możesz wybierać.",
     photoNumber: (number: number) => `Zdjęcie ${String(number)}`,
-    isNew: "Nowe w tej grupie",
+    isNew: "Jeszcze nieobejrzane",
     faces: (count: number) => counted(count, ["twarz", "twarze", "twarzy"]),
     favourite: "Ulubione",
     keepToo: "Zachowaj też",
