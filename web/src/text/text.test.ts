@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { en } from "./en";
+import type { Kinds } from "./kinds";
 import { pl } from "./pl";
 import type { Texts } from "./texts";
 
@@ -17,6 +18,14 @@ type Samples<T> = {
 const NUMBERS = [0, 1, 2, 5, 12, 22, 25, 112, 1234];
 const numbers = NUMBERS.map((count): [number] => [count]);
 const ofTotal = NUMBERS.map((count): [number, number] => [count, count + 1]);
+const KINDS: Kinds[] = ["photos", "movies", "both"];
+const kinds = KINDS.map((one): [Kinds] => [one]);
+/** Each number as only photos, as only movies, and as both. */
+const withMovies = NUMBERS.flatMap((count): [number, number][] =>
+  [...new Set([0, Math.min(1, count), Math.floor(count / 2), count])].map(
+    (movies) => [count, movies],
+  ),
+);
 const NAME = "Łucja Nowak";
 const OTHER = "Tom";
 const TIME = "2023-07-01T13:05:00";
@@ -79,7 +88,12 @@ const samples: Samples<Texts> = {
     [2, 7000],
     [90, 6000],
   ],
-  found: ofTotal,
+  found: [
+    [1, 2],
+    [5, 0, 2],
+    [5, 3, 5],
+  ],
+  scannedPhotos: kinds,
   skippedPhotos: numbers,
   photoPage: ofTotal,
   uploading: ofTotal,
@@ -92,6 +106,11 @@ const samples: Samples<Texts> = {
   deleteExplanation: name,
   deleted: name,
   photoFrom: name,
+  movieFrom: name,
+  withLength: [1, 2, 5, 60, 65, 3600, 3930, 7325].map((seconds) => [
+    NAME,
+    seconds,
+  ]),
   photoAndFaces: [
     [NAME, [], 0],
     [NAME, [OTHER], 0],
@@ -116,7 +135,15 @@ const samples: Samples<Texts> = {
   faces: numbers,
   aboutPerson: name,
   unnamedFace: numbers,
-  searchedFor: names,
+  searchedFor: [
+    ...names,
+    ...KINDS.flatMap((one): [string[], Kinds][] => [
+      [[NAME], one],
+      [[], one],
+    ]),
+  ],
+  peopleInPhoto: kinds,
+  peopleNotInPhoto: kinds,
   chosenPeople: [
     [NAME, []],
     [NAME, [OTHER]],
@@ -125,15 +152,22 @@ const samples: Samples<Texts> = {
   peopleFound: numbers,
   personChosen: name,
   withPhotos: nameAndNumber,
-  photoDates: [[NAME, OTHER]],
+  photoDates: KINDS.map((one) => [NAME, OTHER, one]),
   noDate: numbers,
   noTown: { none: numbers, no_town: numbers },
-  photosFound: numbers,
+  photosFound: [...withMovies, [0, 0, "movies"], [0, 0, "both"]],
+  nothingFound: kinds,
   leftOut: lacks.flatMap((lack) =>
-    NUMBERS.map((count): [number, typeof lack] => [count, lack]),
+    withMovies.map(([count, movies]): [number, typeof lack, number] => [
+      count,
+      lack,
+      movies,
+    ]),
   ),
-  showLeftOut: lacks.map((lack): [typeof lack] => [lack]),
-  removeCondition: [[NAME], ...nameAndNumber],
+  showLeftOut: lacks.flatMap((lack) =>
+    KINDS.map((one): [typeof lack, Kinds] => [lack, one]),
+  ),
+  removeCondition: [[NAME], ...nameAndNumber, [NAME, 0, 0, "both"]],
   conditions: {
     with: name,
     without: name,
@@ -148,20 +182,24 @@ const samples: Samples<Texts> = {
   onlyWithout: names,
   notUnderstood: names,
   numberOnMap: numbers,
-  photosHere: numbers,
+  map: kinds,
+  noPhotosOnMap: kinds,
+  showNotOnMap: kinds,
+  photosHere: withMovies,
   photosNear: [
     [3, NAME],
-    [3, null],
+    [3, null, 2],
   ],
   photosIn: [
     [3, NAME],
-    [3, ""],
+    [3, "", 2],
   ],
-  notOnMap: numbers,
+  notOnMap: withMovies,
   townsIn: nameAndNumber,
-  similarFound: numbers,
+  similarFound: withMovies,
+  movieOfExample: name,
   similarFoundFor: [[NAME, OTHER]],
-  ruledOut: numbers,
+  ruledOut: withMovies,
   whoIsExample: [
     [null, false],
     [undefined, false],
@@ -181,19 +219,30 @@ const samples: Samples<Texts> = {
   size: [[0], [1], [1e6], [2e6], [999_500_000], [2.345e9], [1.2e12]],
   folderChecked: name,
   problemFolders: names,
-  oneFolderFiles: ofTotal,
-  onlyHere: numbers,
+  oneFolderFiles: [
+    [5, 0],
+    [5, 2, 3],
+    [5, 0, 5],
+  ],
+  onlyHere: withMovies,
   removeFolder: name,
   removeFolderTitle: name,
-  removeFolderExplanation: numbers,
-  folderFiles: ofTotal,
-  gonePhotos: numbers,
+  removeFolderExplanation: withMovies,
+  folderFiles: [
+    [0, 0],
+    [5, 0],
+    [5, 2, 3],
+    [5, 0, 5],
+  ],
+  gonePhotos: withMovies,
   removePhoto: name,
-  removeExplanation: numbers,
-  removed: numbers,
+  removeExplanation: withMovies,
+  removed: NUMBERS.flatMap((count) =>
+    KINDS.map((one): [number, Kinds] => [count, one]),
+  ),
   skippedFiles: numbers,
   onlyFirst: numbers,
-  photoCount: numbers,
+  photoCount: withMovies,
   groups: numbers,
   groupsForVisitors: numbers,
   whoIsGroup: numbers,
@@ -221,7 +270,11 @@ const samples: Samples<Texts> = {
   personDeleted: name,
   faceNumber: numbers,
   photoOfFace: numbers,
-  allPhotosOf: name,
+  movieAt: name,
+  movieOfFace: [[3, NAME]],
+  fromTime: name,
+  allPhotosOf: KINDS.map((one) => [NAME, one]),
+  allPhotosOfGroup: kinds,
   chosenFaces: numbers,
   takeFacesAway: name,
   facesConfirmed: numbers,
@@ -294,6 +347,44 @@ test.each([
 ])("Polish counts %i photos as %s", (count, photos) => {
   expect(pl.photosFound(count)).toBe(photos);
   expect(pl.removed(count)).toBe(`Usunięto ${photos}.`);
+});
+
+test.each([
+  [1, "1 film"],
+  [2, "2 filmy"],
+  [5, "5 filmów"],
+  [12, "12 filmów"],
+  [22, "22 filmy"],
+  [25, "25 filmów"],
+  [112, "112 filmów"],
+])("Polish counts %i movies as %s", (count, movies) => {
+  expect(pl.photosFound(count, count)).toBe(movies);
+  expect(pl.photosFound(count + 5, count)).toBe(`5 zdjęć i ${movies}`);
+  expect(pl.removed(count, "movies")).toBe(`Usunięto ${movies}.`);
+});
+
+test("photos and movies are counted apart", () => {
+  expect(en.photosFound(12, 3)).toBe("9 photos and 3 movies");
+  expect(en.photosFound(2, 1)).toBe("1 photo and 1 movie");
+  expect(en.photosFound(0, 0, "movies")).toBe("0 movies");
+  expect(pl.photosFound(0, 0, "both")).toBe("0 zdjęć i filmów");
+  // The verb fits what comes right after it, or both.
+  expect(pl.removeExplanation(7, 2)).toContain("zniknie 5 zdjęć i 2 filmy");
+  expect(pl.leftOut(4, lacks[0], 1)).toContain(
+    "Mogą pasować jeszcze 3 zdjęcia",
+  );
+  expect(pl.leftOut(5, lacks[0], 5)).toContain("Może pasować jeszcze 5 filmów");
+  expect(pl.notOnMap(6, 1)).toContain("5 zdjęć i 1 film nie mają lokalizacji");
+});
+
+test("the length of a movie is said in words", () => {
+  expect(en.withLength("Movie", 3661)).toBe(
+    "Movie, 1 hour, 1 minute, and 1 second long",
+  );
+  expect(pl.withLength("Film", 65)).toBe("Film, długość: 1 minuta i 5 sekund");
+  expect(pl.withLength("Film", 7322)).toBe(
+    "Film, długość: 2 godziny, 2 minuty i 2 sekundy",
+  );
 });
 
 test.each([

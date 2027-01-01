@@ -4,6 +4,7 @@ import { findSimilarToFace, type SimilarPhoto } from "../api";
 import { describePhoto } from "../parts/describePhoto";
 import { FacePicture } from "../parts/FacePicture";
 import { useMayChange } from "../parts/mayChange";
+import { clockTime } from "../parts/movieTimes";
 import { Page } from "../parts/Page";
 import { lastOf } from "../parts/searchAddress";
 import { SimilarPhotos } from "../parts/SimilarPhotos";
@@ -28,7 +29,7 @@ function SimilarFace(props: {
   chosen: boolean;
   onChoose: (chosen: boolean) => void;
 }) {
-  const { face_id, person, taken_at } = props.photo;
+  const { face_id, person, seen_from_ms } = props.photo;
   return (
     <label className="similar-face">
       <input
@@ -40,11 +41,14 @@ function SimilarFace(props: {
       />
       <FacePicture
         face={face_id}
-        alt={text.similarFace(person?.name, describePhoto(taken_at))}
+        alt={text.similarFace(person?.name, describePhoto(props.photo))}
       />
       <span>
         {text.sameAsExample}
         {person && <small>{person.name}</small>}
+        {seen_from_ms !== null && (
+          <small>{text.fromTime(clockTime(seen_from_ms))}</small>
+        )}
       </span>
     </label>
   );

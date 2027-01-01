@@ -1,5 +1,6 @@
-import type { NoTown, SearchChoices } from "../api";
+import type { NoTown, PhotoKind, SearchChoices } from "../api";
 import { language } from "../text";
+import { type Kinds, kindsOf } from "../text/kinds";
 
 /** What someone has chosen in the search form. */
 export interface Choice {
@@ -13,10 +14,15 @@ export interface Choice {
   place: string;
   /** The number of a town, or empty. */
   town: string;
+  /** Only photos, only movies, or empty for both. */
+  kind: PhotoKind | "";
 }
 
 export const isNoTown = (place: string | null): place is NoTown =>
   place === "none" || place === "no_town";
+
+export const isKind = (kind: string): kind is PhotoKind =>
+  kind === "photo" || kind === "movie";
 
 export const isCountry = (place: string | null) =>
   /^[A-Z]{2}$/.test(place ?? "");
@@ -34,6 +40,17 @@ export const peopleIn = (params: URLSearchParams) => idsOf(params, "with");
 export const peopleOutside = (params: URLSearchParams) =>
   idsOf(params, "without");
 
+/** What a search is about, in a library with these photos and movies. */
+export function kindsWanted(
+  params: URLSearchParams,
+  choices: SearchChoices | undefined,
+): Kinds {
+  const kind = lastOf(params, "kind");
+  if (kind === "photo") return "photos";
+  if (kind === "movie") return "movies";
+  return kindsOf(choices?.photos ?? 0, choices?.movies);
+}
+
 const dayOf = (day: string) => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "");
 
 /** Leaves out what cannot be chosen. The server is asked with the whole address, and complains. */
@@ -44,6 +61,7 @@ export function readChoice(
   const town = lastOf(params, "town");
   const country = lastOf(params, "country");
   const noTown = lastOf(params, "place");
+  const kind = lastOf(params, "kind");
   let place = "";
   if (isCountry(country)) place = country;
   else if (isNoTown(noTown) && !town) place = noTown;
@@ -59,6 +77,7 @@ export function readChoice(
     noDate: lastOf(params, "date") === "none",
     place,
     town,
+    kind: isKind(kind) ? kind : "",
   };
 }
 
@@ -76,6 +95,7 @@ export function writeChoice(choice: Choice): URLSearchParams {
     if (choice.place) params.set("country", choice.place);
     if (choice.town) params.set("town", choice.town);
   }
+  if (choice.kind) params.set("kind", choice.kind);
   return params;
 }
 

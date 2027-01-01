@@ -72,7 +72,7 @@ async function reply(address: string, options?: RequestInit) {
     );
   }
   const known = {
-    ...{ ...tom, hidden: false, faces: 1, photos: 1 },
+    ...{ ...tom, hidden: false, faces: 1, photos: 1, movies: 0 },
     ...{ face_id: 200, face_chosen: false },
   };
   if (url.pathname === "/api/people" && options?.method !== "POST")

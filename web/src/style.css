@@ -298,14 +298,14 @@ progress {
   background: var(--raised);
 }
 
-.photo-grid a:has(.copies-mark) {
+.photo-grid a:has(.mark) {
   position: relative;
 }
 
-/* How many copies of a picture the grid leaves out. */
-.copies-mark {
+/* On a picture, which can be light or dark: how long a movie is, or how many copies of a photo the
+   grid leaves out. */
+.mark {
   position: absolute;
-  right: 0.25rem;
   bottom: 0.25rem;
   display: flex;
   align-items: center;
@@ -317,9 +317,25 @@ progress {
   font-size: 0.875rem;
 }
 
-.copies-mark svg {
+/* Movies have no copies that are left out, but if they had, both would fit. */
+.copies-mark {
+  right: 0.25rem;
+}
+
+.movie-mark {
+  left: 0.25rem;
+}
+
+.mark svg {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+.movie-mark svg {
+  fill: currentcolor;
+}
+
+.copies-mark svg {
   fill: none;
   stroke: currentcolor;
   stroke-width: 1.5;

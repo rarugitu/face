@@ -1,13 +1,28 @@
-import type { PhotoDetails } from "../api";
+import type { ListedPhoto, PhotoDetails } from "../api";
 import { language, text } from "../text";
+import { lengthInSeconds } from "./movieTimes";
 
-/** Tells photos apart in words, such as "Photo from July 1, 2023". */
-export function describePhoto(takenAt: string | null): string {
-  if (!takenAt) return text.photoWithoutDate;
-  const date = new Date(takenAt);
-  return text.photoFrom(
-    date.toLocaleDateString(language, { dateStyle: "long" }),
-  );
+/** Tells photos and movies apart in words, such as "Photo from July 1, 2023". */
+export function describePhoto(
+  photo: Pick<ListedPhoto, "taken_at" | "kind">,
+): string {
+  const isMovie = photo.kind === "movie";
+  if (!photo.taken_at)
+    return isMovie ? text.movieWithoutDate : text.photoWithoutDate;
+  const date = new Date(photo.taken_at).toLocaleDateString(language, {
+    dateStyle: "long",
+  });
+  return isMovie ? text.movieFrom(date) : text.photoFrom(date);
+}
+
+/** The same with the length of a movie, for a picture that shows it in another way. */
+export function describeWithLength(
+  photo: Pick<ListedPhoto, "taken_at" | "kind" | "length_ms">,
+): string {
+  const what = describePhoto(photo);
+  return photo.length_ms === null
+    ? what
+    : text.withLength(what, lengthInSeconds(photo.length_ms));
 }
 
 export function describeFolder(folder: string | null): string {
@@ -25,7 +40,7 @@ export function formatOf(file: string | undefined): string {
 export function describeWithFaces(photo: PhotoDetails): string {
   const names = photo.faces.flatMap(({ person }) => person?.name ?? []);
   return text.photoAndFaces(
-    describePhoto(photo.taken_at),
+    describeWithLength(photo),
     names,
     photo.faces.length - names.length,
   );

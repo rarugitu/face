@@ -1,8 +1,9 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router";
-import { previewAddress, type SimilarPage, type SimilarPhoto } from "../api";
+import type { SimilarPage, SimilarPhoto, SimilarToFace } from "../api";
 import { text } from "../text";
 import { FaceLink } from "./FaceLink";
+import { addressOfFace, clockTime } from "./movieTimes";
 import { PhotoGrid } from "./PhotoGrid";
 import { PhotoViewer } from "./PhotoViewer";
 import { PHOTOS_ON_A_PAGE, ResultPages } from "./ResultPages";
@@ -19,10 +20,24 @@ export interface PagePlace {
   before: string[] | undefined;
 }
 
+/** Leads to where the face of the example is from. */
+function ExampleLink(props: { photo_id: number; seen_from_ms: number | null }) {
+  const { seen_from_ms } = props;
+  return (
+    <p>
+      <Link to={addressOfFace(props)}>
+        {seen_from_ms === null
+          ? text.photoOfExample
+          : text.movieOfExample(clockTime(seen_from_ms))}
+      </Link>
+    </p>
+  );
+}
+
 /** Photos with faces that look like an example, and the viewer on top of them. */
 export function SimilarPhotos(props: {
   /** Has to stay the same function for as long as the example does. */
-  find: (query: string) => Promise<SimilarPage>;
+  find: (query: string) => Promise<SimilarPage & Partial<SimilarToFace>>;
   place: PagePlace;
   onPlace: (place: PagePlace) => void;
   /** The address of the page that these photos are on. */
@@ -58,7 +73,7 @@ export function SimilarPhotos(props: {
 
   const outcome = answer?.outcome;
   const found = outcome?.kind === "found" ? outcome.page : undefined;
-  const headline = found && text.similarFound(found.total);
+  const headline = found && text.similarFound(found.total, found.movies);
   const problem =
     outcome?.kind === "refused" ? outcome.refusal.problem : undefined;
   const after = lastOf(new URLSearchParams(answer?.query), "after");
@@ -126,13 +141,14 @@ export function SimilarPhotos(props: {
           {props.below && found.photos.length > 0 && (
             <p>{text.chooseSimilar}</p>
           )}
-          {found.ruled_out > 0 && <p>{text.ruledOut(found.ruled_out)}</p>}
+          {found.ruled_out > 0 && (
+            <p>{text.ruledOut(found.ruled_out, found.ruled_out_movies)}</p>
+          )}
           {found.photo_id !== undefined && (
-            <p>
-              <Link to={`/photos/${String(found.photo_id)}`}>
-                {text.photoOfExample}
-              </Link>
-            </p>
+            <ExampleLink
+              photo_id={found.photo_id}
+              seen_from_ms={found.seen_from_ms ?? null}
+            />
           )}
           {found.photos.length > 0 && (
             <PhotoGrid
@@ -145,12 +161,7 @@ export function SimilarPhotos(props: {
                 })
               }
               state={props.inHistory ? { before: answer?.before } : {}}
-              photos={found.photos.map((photo) => ({
-                id: photo.id,
-                preview: previewAddress(photo.id),
-                takenAt: photo.taken_at,
-                copies: photo.copies,
-              }))}
+              photos={found.photos}
             />
           )}
           <ResultPages

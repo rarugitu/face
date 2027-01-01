@@ -15,7 +15,8 @@ interface Loaded {
 
 const nameless = (id: number): Person => ({
   ...{ id, name: text.personNotListed, hidden: false },
-  ...{ faces: 0, photos: 0, face_id: null, face_chosen: false },
+  ...{ faces: 0, photos: 0, movies: 0 },
+  ...{ face_id: null, face_chosen: false },
 });
 
 /**
