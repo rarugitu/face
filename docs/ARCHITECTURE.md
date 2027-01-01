@@ -618,7 +618,7 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 | Address | Does |
 |---|---|
 | `GET /api/lookalikes?show=open&page=1` | A page of groups, those with the most files first, and how many there are of each state. `left` says how many photos still have to be compared. |
-| `GET /api/lookalikes/{photo_id}` | The group of this photo, with all files and choices, and the next open group |
+| `GET /api/lookalikes/{photo_id}` | The group of this photo, with all files and choices, the next open group, and the one before it in the list, whatever its state |
 | `PUT /api/lookalikes/{photo_id}/favourite` | Makes this photo the favourite. The body has `seen`, the photos on the screen, and can have `file_id`. |
 | `DELETE /api/lookalikes/{photo_id}/favourite` | This photo is no favourite any more, and the photos next to it count as not seen. Kept photos stay kept. 409 if another one is the favourite now. |
 | `PUT` and `DELETE /api/lookalikes/{photo_id}/kept` | Keeps this photo as well, and takes that back |
@@ -629,7 +629,7 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 **In the web interface,** the pages are at `/similar`, `/similar/<photo>` and `/similar/report`. Visitors do not see them.
 
 - The page of a group sends the numbers of all photos it has loaded as `seen`, so a photo that came later is never taken for seen. It sends one change at a time, and then asks for the group again.
-- A photo opens in the usual viewer, which moves only within the group. The page passes two buttons to it in `extra`, with the keys F and K. The order stays until the viewer is closed, also when someone keeps a photo and it moves on the page.
+- A photo opens in the usual viewer, which moves only within the group. The page passes two buttons to it in `extra`. Each shows its key, which comes from `lookalikes.keys` in the texts: F and K in English, U and Z in Polish. The order stays until the viewer is closed, also when someone keeps a photo and it moves on the page.
 - The setting that turns single keys off is the same as for the questions.
 - On phones, the table of the report scrolls sideways, and the page does not.
 

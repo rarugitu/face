@@ -1014,6 +1014,8 @@ export interface Lookalikes {
   photo_id: number;
   state: LookalikeState;
   size: number;
+  /** A photo in the group before this one, whatever its state. */
+  previous: number | null;
   /** A photo in the next group that is open. */
   next: number | null;
   photos: LookalikePhoto[];

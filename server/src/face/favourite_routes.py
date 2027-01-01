@@ -81,6 +81,7 @@ class GroupDetails(BaseModel):
     photo_id: int
     state: State
     size: int
+    previous: int | None  # a photo of the group before this one, whatever its state
     next: int | None  # a photo of the next open group
     photos: list[GroupPhoto]
 
@@ -315,6 +316,7 @@ def favourite_routes(engine: Engine) -> APIRouter:
             photo_id=group.cover.id,
             state=group.state,
             size=group.size,
+            previous=favourites.one_before(groups, group),
             next=favourites.next_open(groups, group),
             photos=photos,
         )

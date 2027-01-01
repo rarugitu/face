@@ -26,6 +26,11 @@ export function ToggleButton(props: {
       }}
     >
       {props.label}
+      {props.letter && (
+        <kbd aria-hidden className="for-keys">
+          {props.letter}
+        </kbd>
+      )}
     </button>
   );
 }

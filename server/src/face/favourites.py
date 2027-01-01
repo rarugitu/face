@@ -209,6 +209,12 @@ def next_open(groups: Iterable[Group], group: Group) -> int | None:
     return others[after % len(others)].cover.id
 
 
+def one_before(groups: list[Group], group: Group) -> int | None:
+    """The cover of the group before this one, also if it is decided, for going back to it."""
+    place = groups.index(group)
+    return groups[place - 1].cover.id if place else None
+
+
 # Files
 
 

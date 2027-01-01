@@ -963,6 +963,7 @@ export const en = {
     groupTitle: "Group of similar photos",
     gone: "These photos are not a group any more. The group has changed, or files were moved or deleted.",
     toGroups: "All groups",
+    previousGroup: "Previous group",
     nextGroup: "Next group",
     nothingNext: "There is no other group to decide.",
     states: {
@@ -1010,8 +1011,11 @@ export const en = {
       noneKept: "The photos are not kept any more.",
       file: "This file stays.",
     },
+    /** Single letters, as for the questions. */
+    keys: { favourite: "F", keep: "K" },
     keysHint: "F chooses the favourite, and K keeps a photo too.",
-    useKeys: "Choose with the keys F and K while a photo is open",
+    useKeys:
+      "While a photo is open, choose with single keys: F for the favourite, K to keep it too",
 
     reportTitle: "Report on similar photos",
     nothingToReport:

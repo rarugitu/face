@@ -464,9 +464,12 @@ test("the report counts groups and files", () => {
 test.each([
   ["English", en],
   ["Polish", pl],
-])("no two keys for answering are the same in %s", (_, { keys }) => {
-  const letters = Object.values(keys);
-  // Letters such as Ł need Alt on a Polish keyboard, and useKeys ignores that.
-  for (const letter of letters) expect(letter).toMatch(/^[A-Z]$/);
-  expect(new Set(letters).size).toBe(letters.length);
+])("no two keys of a page are the same in %s", (_, { keys, lookalikes }) => {
+  for (const letters of [Object.values(keys), Object.values(lookalikes.keys)]) {
+    // Letters such as Ł need Alt on a Polish keyboard, and useKeys ignores that.
+    for (const letter of letters) expect(letter).toMatch(/^[A-Z]$/);
+    expect(new Set(letters).size).toBe(letters.length);
+  }
+  for (const letter of Object.values(lookalikes.keys))
+    expect(lookalikes.useKeys).toContain(`${letter} `);
 });

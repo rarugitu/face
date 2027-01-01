@@ -22,8 +22,6 @@ import { linkId, useViewer } from "../parts/useViewer";
 import { language, text } from "../text";
 import { NotFoundPage } from "./NotFoundPage";
 
-/** The same in every language. A text says what they do. */
-const LETTERS = { favourite: "F", keep: "K" };
 const NEXT_GROUP = "next-group";
 const OUTCOME = "outcome";
 
@@ -326,6 +324,15 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
         {text.lookalikes.nextGroup}
       </Link>
     );
+  const previousGroup = group?.previous != null && (
+    <Link
+      className="button"
+      to={`/similar/${String(group.previous)}`}
+      state={{ list }}
+    >
+      {text.lookalikes.previousGroup}
+    </Link>
+  );
   const allGroups = (
     <Link className="button" to={`/similar${list}`}>
       {text.lookalikes.toGroups}
@@ -418,6 +425,7 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 ? text.lookalikes.keepAll
                 : text.lookalikes.undoKeepAll}
             </button>
+            {previousGroup}
             {nextGroup(NEXT_GROUP)}
             {allGroups}
             {choosing.problem && viewer.id === undefined && (
@@ -457,7 +465,10 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
             </section>
           )}
           {/* Again, because a large group is long. */}
-          <div className="buttons">{nextGroup()}</div>
+          <div className="buttons">
+            {previousGroup}
+            {nextGroup()}
+          </div>
           <label className="choice for-keys">
             <input
               type="checkbox"
@@ -488,7 +499,7 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 {
                   label: text.lookalikes.favourite,
                   pressed: isFavourite(openPhoto),
-                  letter: withKeys ? LETTERS.favourite : undefined,
+                  letter: withKeys ? text.lookalikes.keys.favourite : undefined,
                   onPress: () => {
                     pressFavourite(openPhoto);
                   },
@@ -496,7 +507,7 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 {
                   label: text.lookalikes.keepToo,
                   pressed: isKept(openPhoto),
-                  letter: withKeys ? LETTERS.keep : undefined,
+                  letter: withKeys ? text.lookalikes.keys.keep : undefined,
                   onPress: () => {
                     pressKeep(openPhoto);
                   },

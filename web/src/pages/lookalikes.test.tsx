@@ -171,7 +171,8 @@ beforeEach(() => {
     "/api/questions?limit=0": { open: 0, questions: [] },
   };
   group = {
-    ...{ photo_id: 12, state: "open", size: 24_000_000, next: 20 },
+    ...{ photo_id: 12, state: "open", size: 24_000_000 },
+    ...{ previous: 7, next: 20 },
     photos: [
       photo(12, { files: [file(1), file(2, { uploaded: true })] }),
       photo(13, { width: 800, height: 600, faces: 1 }),
@@ -304,6 +305,8 @@ test("choosing a favourite, and taking it back", async () => {
   screen.getByText(words.said.favourite(2));
   for (const link of screen.getAllByRole("link", { name: words.nextGroup }))
     expect(link).toHaveAttribute("href", "/similar/20");
+  for (const link of screen.getAllByRole("link", { name: words.previousGroup }))
+    expect(link).toHaveAttribute("href", "/similar/7");
 
   press(favourite(2));
   await screen.findByText(words.states.open);
@@ -368,7 +371,7 @@ test("keeping all, and undoing that", async () => {
 test("says when only one photo is left, and when it was the last group", async () => {
   if (group)
     group = {
-      ...{ ...group, state: "kept", next: null },
+      ...{ ...group, state: "kept", previous: null, next: null },
       photos: [photo(12), photo(13, { choice: "kept" })],
     };
   await openGroup();
@@ -376,6 +379,7 @@ test("says when only one photo is left, and when it was the last group", async (
   expect(outcome).toHaveTextContent(words.states.oneLeft);
   expect(outcome).toHaveTextContent(words.nothingNext);
   expect(screen.queryByRole("link", { name: words.nextGroup })).toBeNull();
+  expect(screen.queryByRole("link", { name: words.previousGroup })).toBeNull();
   screen.getByText(words.chosenBy(null));
 });
 
@@ -525,6 +529,8 @@ test("choosing in the viewer, which keeps its order", async () => {
   await openGroup();
   fireEvent.click(document.getElementById("photo-13") ?? document.body);
   await viewer().findByText(words.keysHint);
+  expect(inViewer(words.favourite)).toHaveTextContent(words.keys.favourite);
+  expect(inViewer(words.keepToo)).toHaveTextContent(words.keys.keep);
   expect(window.location.pathname).toBe("/similar/12/photos/13");
 
   type("k");

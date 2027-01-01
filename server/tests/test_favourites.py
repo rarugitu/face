@@ -281,7 +281,13 @@ def test_everything_about_a_group(library: Library):
     library.keep(undated)
     group = library.group(undated)
     photos = group.pop("photos")
-    assert group == {"photo_id": early, "state": "decided", "size": 27, "next": None}
+    assert group == {
+        "photo_id": early,
+        "state": "decided",
+        "size": 27,
+        "previous": None,
+        "next": None,
+    }
     assert [one["id"] for one in photos] == [early, later, undated]
     assert photos[0] == {
         "id": early,
@@ -325,6 +331,13 @@ def test_the_next_open_group(library: Library):
     assert nexts == [third, third, first]
     library.choose(third, *range(third, third + 3))
     assert [library.group(one)["next"] for one in (first, second)] == [None, first]
+
+
+def test_the_group_before(library: Library):
+    first, second, third = (library.burst(size, group=size)[0] for size in (5, 4, 3))
+    library.choose(second, *range(second, second + 4))
+    before = [library.group(one)["previous"] for one in (first, second, third)]
+    assert before == [None, first, second], "also one that is decided"
 
 
 # G4: one favourite

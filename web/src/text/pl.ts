@@ -994,6 +994,7 @@ export const pl = {
     groupTitle: "Grupa podobnych zdjęć",
     gone: "Te zdjęcia nie tworzą już grupy. Grupa się zmieniła albo pliki zostały przeniesione lub usunięte.",
     toGroups: "Wszystkie grupy",
+    previousGroup: "Poprzednia grupa",
     nextGroup: "Następna grupa",
     nothingNext: "Nie ma już innych grup do wyboru.",
     states: {
@@ -1041,8 +1042,10 @@ export const pl = {
       noneKept: "Zdjęcia nie są już zachowane.",
       file: "Ten plik zostaje.",
     },
-    keysHint: "Klawisz F wybiera ulubione, a K zachowuje też inne zdjęcie.",
-    useKeys: "Wybieraj klawiszami F i K, gdy zdjęcie jest otwarte",
+    keys: { favourite: "U", keep: "Z" },
+    keysHint: "Klawisz U wybiera ulubione, a Z zachowuje też inne zdjęcie.",
+    useKeys:
+      "Gdy zdjęcie jest otwarte, wybieraj jednym klawiszem: U – ulubione, Z – zachowaj też",
 
     reportTitle: "Raport o podobnych zdjęciach",
     nothingToReport:
