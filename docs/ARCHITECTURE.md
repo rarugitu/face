@@ -591,13 +591,13 @@ Version 4 groups photos that look alike, so that people can pick the best one an
 **What a group is**
 
 - All photos with the same `group_id` in `lookalikes`. It is only a number, and a photo without one stands alone. Movies never have a group.
-- Copies of one picture (`photos.copy_of`) are always in the same group.
+- Copies of one picture (`photos.copy_of`) are always in the same group, even before the scanner has given them a number.
 - A group is listed when it has at least two files that are not missing. So one photo that is stored in two folders is a group too. A page shows the files, not only the photos, because the files are what fills the disk.
 - The web address of a group holds the number of any photo in it, such as `/similar/12`. So it still works when the groups change.
 
 **What people choose** is a row for each photo in `lookalike_choices`:
 
-- `favourite`: the best one. `photo_file_id` says which of its files stays. Without that, it is the file that was there first, in a connected folder rather than in the uploads.
+- `favourite`: the best one. `photo_file_id` says which of its files stays. Without that, it is the file that was there first, in a connected folder rather than in the uploads. When the chosen file gets another name or place, the check of the folder follows it if it is certain which one it is now. Otherwise people choose again.
 - `other`: somebody had it on the screen when they chose the favourite.
 - `kept`: it stays as well. It is no longer counted in its group, but the page of the group still shows it, for taking that back.
 
@@ -607,7 +607,7 @@ Version 4 groups photos that look alike, so that people can pick the best one an
 |---|---|
 | `kept` | At most one file is left that is not kept, and at least one photo is kept |
 | `decided` | Exactly one favourite, and every other photo is `other` |
-| `open` | Everything else, such as a new photo that nobody has seen, two groups that became one, or a favourite whose file is gone |
+| `open` | Everything else, such as a new photo that nobody has seen, two groups that became one, or a favourite whose file is gone. If only the chosen one of its files is gone, that counts as long as several others are left. |
 
 Only decided groups are in the report. So no file is ever listed next to a favourite before somebody has seen both.
 
