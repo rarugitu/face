@@ -11,3 +11,8 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 );
+
+// Shows a page of its own when there is no connection. Browsers allow that only over HTTPS and on
+// the computer itself, and Face works the same without it.
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  navigator.serviceWorker.register("/no-connection.js").catch(() => undefined);

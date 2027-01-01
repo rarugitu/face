@@ -258,3 +258,13 @@ Groups of photos that look alike. The owner approved the plan on 2027-01-01. "Si
   - Needs: T59 to T62
   - Build: look through the first 50 groups, count those with a photo that does not belong there, and say roughly how many bursts are missing. Only numbers, no pictures.
   - Done when: the owner accepts the limits in `alike.py`, and version 4.
+
+- [x] **T64 Installing as an app**: `D7`
+  - Needs: T61
+  - Build: the file that describes the app to browsers, icons in the sizes they need, and a page for when there is no connection.
+  - Done when: Chromium finds nothing that prevents installing, every icon can be loaded before logging in, and the page without a connection works in both languages and stores nothing.
+
+- [ ] **T65 Trying the app on phones** (**Owner**)
+  - Needs: T64
+  - Build: install Face on an iPhone, log in through iam, go back without the buttons of a browser, and download an original and the report.
+  - Done when: all of that works, or what does not is written down as a task.

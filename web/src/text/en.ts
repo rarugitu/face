@@ -918,6 +918,8 @@ export const en = {
   someoneElseHint:
     "Start typing to find someone you know. A name that is not there yet adds a new person.",
   someoneElseSimilar: "Find similar faces first",
+  noFaceToSee:
+    "Only the back of a head, or no face to see? Answer “No” if it is the wrong person, and “Not sure” if it is the right one. Confirming such a picture can lead to wrong suggestions.",
   useKeys: "Answer by pressing a single key",
   yourAnswer: {
     yes: "Your last answer: yes.",

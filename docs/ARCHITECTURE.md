@@ -697,6 +697,7 @@ Edited photos usually keep their time, so the first column counts for them. Not 
 - The most similar person counts, as in the prototype. The app asks only about people who have a name and are not hidden.
 - "Yes" fixes a face to a person. If several people have a "yes", the newest counts. "No" rules that person out for that face permanently (`P5`).
 - After "not sure", the software never adds that face to that person. It asks again only when a face confirmed later reaches the upper limit.
+- The back of a head attracts others like it once it is confirmed. So the page with the questions advises "not sure" for those, even when the person is right.
 - Two faces in one photo are almost never the same person. The software adds only the most similar one to a person, and asks about the others. A person may still say yes to both.
 
 **Movies** (`M6`)
@@ -1065,6 +1066,13 @@ Login, search and viewing are made for phones too (`D5`), from 320 pixels wide, 
 - There are no components of their own for phones. The end of `style.css` and of `viewer.css` changes the layout in two steps: for everything that is used with fingers, and for small screens. Neither applies to a computer with a mouse, unless its window is narrower than 480 pixels.
 - What fingers touch is at least 44 by 44 pixels, and text at least 14. Text fields have 16, because Safari on iPhone zooms in on smaller ones.
 - `index.html` does not ask for the whole screen (`viewport-fit=cover`), so phones keep the page clear of their notch by themselves.
+
+**As an app** (`D7`). `web/public/app.webmanifest` tells browsers the name, the icons and that Face gets a window of its own. Browsers offer that only over HTTPS, or on the computer itself.
+
+- **Without a connection,** `web/public/no-connection.js` shows a page that says so, and opens Face again once the connection is back. It is a service worker, which browsers keep after someone has opened Face once. The page is a part of that file, with its texts in both languages, because nothing else can be loaded then.
+- **It stores nothing.** Otherwise photos and names would stay on each phone, also on a lost one or after an account was removed. Nobody gets an old version after an update either. It only looks at opening a page. Pictures, downloads and the way to iam go past it.
+- An installed app on an iPhone has its own cookies, so people log in once more there.
+- After a change to `icon.svg`, `node icons.mjs` in `web/` draws the other icons again. `no-connection.js` holds a copy of it.
 - In the viewer, the buttons stay at the top. Upright, the details follow below the photo, and sideways they are beside it. In full size, the photo gets all the room.
 - The full size starts with one pixel of the photo on each pixel of the screen, which is two or three times smaller than on a computer. Zooming in stops at two page pixels for each pixel of the photo, and zooming out leads back to the whole photo.
 

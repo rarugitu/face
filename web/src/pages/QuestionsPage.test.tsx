@@ -217,6 +217,7 @@ test("shows the face next to confirmed faces, with the name in the question", as
   ]);
   expect(confirmed[0]).toHaveAccessibleName(text.confirmedFace("Anna", 1));
   screen.getByText(text.openQuestions(2));
+  screen.getByText(text.noFaceToSee);
 });
 
 test.each([
@@ -509,6 +510,7 @@ test("says when nothing is left to ask, and undo still works", async () => {
 test("without questions it explains when they appear", async () => {
   await open();
   await screen.findByText(text.noQuestions);
+  expect(screen.queryByText(text.noFaceToSee)).toBeNull();
   expect(screen.queryByRole("button", { name: text.undo })).toBeNull();
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 });

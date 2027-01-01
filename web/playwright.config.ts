@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 const ONLY_PHONES = "phone.spec.ts";
 const ON_PHONES = [
   ONLY_PHONES,
+  "install.spec.ts",
   "movies.spec.ts",
   "polish.spec.ts",
   "similar.spec.ts",

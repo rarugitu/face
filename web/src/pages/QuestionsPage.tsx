@@ -313,6 +313,7 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
       {question && (
         <>
           <p>{text.openQuestions(view.open)}</p>
+          <p className="hint">{text.noFaceToSee}</p>
           <label className="choice">
             <input
               type="checkbox"
