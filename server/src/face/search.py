@@ -133,12 +133,7 @@ def find(session: Session, search: Search, after: Position | None, limit: int) -
         people = and_(people, Photo.kind == search.kind)
     dates, places = when(search), where(search)
     fits = and_(people, dates[None], places[None])
-    page = (
-        select(*LISTED)
-        .where(fits)
-        .order_by(*time_order(search.order))
-        .limit(limit + 1)
-    )
+    page = select(*LISTED).where(fits).order_by(*time_order(search.order)).limit(limit + 1)
     if after is not None:
         page = page.where(follows(after, search.order))
     rows = session.execute(page).all()
