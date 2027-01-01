@@ -4,6 +4,7 @@ import { en as text } from "../src/text/en";
 import { addPictures, expectAccessible, removeEverything } from "./faces";
 import { drag, pull } from "./fingers";
 import { problemsOnPhones } from "./layout";
+import { addMovie, playSomethingElse, removeMovie } from "./movie";
 import { test } from "./offline";
 import { logIn } from "./owner";
 import { addPhotosWithPlaces } from "./places";
@@ -400,6 +401,56 @@ test("the map on a phone", async ({ page }) => {
     ]);
     await expect.poll(top).toBeGreaterThan(100);
   });
+});
+
+test("a movie on a phone", async ({ page, browserName }) => {
+  await logIn(page);
+  await expect(title(page)).toHaveText(text.photos);
+  const { movie } = await addMovie(page, "Anna");
+  // None for tests knows the kind of movie that iPhones make.
+  if (browserName === "chromium") await playSomethingElse(page);
+  const player = viewer(page).locator("video");
+  const now = () =>
+    player.evaluate((video: HTMLVideoElement) => video.currentTime);
+  try {
+    await page.goto("/");
+    await page.locator(`#photo-${String(movie)}`).tap();
+    await expect(button(page, text.play)).toBeInViewport();
+    await expectGoodOnPhones(page);
+
+    // The list of moments is below the movie, which comes back into sight.
+    const moment = button(page, text.playMoment("Anna", "0:10 – 0:11"));
+    await moment.scrollIntoViewIfNeeded();
+    await moment.tap();
+    await expect.poll(now).toBeGreaterThanOrEqual(10);
+    await expect(player).toBeInViewport({ ratio: 0.9 });
+    await expectGoodOnPhones(page);
+
+    const box = await player.boundingBox();
+    if (!box) throw new Error("The movie is hidden");
+    const swipe = (down: number) =>
+      drag(page, [
+        { x: box.x + box.width / 2 + 80, y: box.y + down },
+        { x: box.x + box.width / 2 - 80, y: box.y + down },
+      ]);
+    await expect(button(page, text.nextPhoto)).toHaveAttribute(
+      "aria-disabled",
+      "false",
+    );
+    await test.step("the bottom belongs to the player", async () => {
+      await swipe(box.height - 20);
+      expect(await openPhoto(page)).toBe(movie);
+      await expect(player).toHaveCount(1);
+    });
+    await test.step("a swipe leaves the movie, which stops", async () => {
+      await swipe(box.height * 0.3);
+      await expect.poll(() => openPhoto(page)).not.toBe(movie);
+      await expect(player).toHaveCount(0);
+      await expectGoodOnPhones(page);
+    });
+  } finally {
+    await removeMovie(page);
+  }
 });
 
 test("the other pages fit on a phone", async ({ page }) => {
