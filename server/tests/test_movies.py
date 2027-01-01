@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import struct
 import subprocess
 import sys
 from datetime import datetime
@@ -410,6 +411,18 @@ def test_a_movie_that_claims_too_much_does_no_harm():
     for count in (10**7, 2**31 - 1, 2**32 - 1):
         claim = (100).to_bytes(4) + count.to_bytes(4)
         assert why_skipped(good[:place] + claim + good[place + 8 :]) is SkipReason.DAMAGED
+    # A table with ten million pictures of one byte, which all lie in the same place.
+    many = 10**7
+    endless = bytearray(good)
+    for name, offset, numbers in (
+        (b"stsz", 8, (1, many)),
+        (b"stts", 12, (many,)),
+        (b"stsc", 8, (1, 1, many, 1)),
+    ):
+        place = good.index(name) + offset
+        endless[place : place + 4 * len(numbers)] = struct.pack(f">{len(numbers)}I", *numbers)
+    assert why_skipped(bytes(endless)) is SkipReason.DAMAGED
+
     place = good.index(b"stts") + 12
     movie, pictures = read(good[:place] + (2**31 - 1).to_bytes(4) + good[place + 4 :])
     assert movie.length_ms < 2**31

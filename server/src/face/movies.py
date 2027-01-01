@@ -187,7 +187,7 @@ class Reader:
             self.source.check()
             if isinstance(error, SkippedPhoto):
                 raise
-            raise why_failed(error, start) from error
+            raise why_failed(start) from error
         self.source.check()
 
     def set_up(self) -> None:
@@ -421,8 +421,9 @@ def raise_if_no_memory(error: FFmpegError) -> None:
         raise error
 
 
-def why_failed(error: FFmpegError, start: bytes) -> SkippedPhoto:
-    raise_if_no_memory(error)
+def why_failed(start: bytes) -> SkippedPhoto:
+    """Also when it took too much memory. That mostly comes from a made-up table, because no
+    picture is needed yet. `confined.used_much_memory` tells when it does not."""
     is_other = any(start[place:].startswith(mark) for place, mark in OTHER_MOVIES)
     return SkippedPhoto(SkipReason.UNSUPPORTED if is_other else SkipReason.DAMAGED)
 
