@@ -35,7 +35,7 @@ export function SamePerson(props: {
           <FacePicture face={face} alt={text.askedFace} />
         </div>
         {people.map((person) => {
-          const photos = text.photoCount(person.photos);
+          const photos = text.photoCount(person.photos, person.movies);
           return (
             <div key={person.id}>
               <FacePicture

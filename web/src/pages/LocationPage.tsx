@@ -25,6 +25,7 @@ import { PlacesList } from "../parts/PlacesList";
 import { countryName, isCountry, lastOf } from "../parts/searchAddress";
 import { useViewer } from "../parts/useViewer";
 import { text } from "../text";
+import { kindsOf } from "../text/kinds";
 
 const QUIET = 400; // milliseconds. Safari refuses to write the history much more often.
 
@@ -172,6 +173,10 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
 
   const known = places === "problem" ? undefined : places;
   const described = known && describe(place, known);
+  const elsewhere = kindsOf(
+    known?.without_location ?? 0,
+    known?.movies_without_location,
+  );
   const query = new URLSearchParams(
     circle
       ? Object.entries(circle).map(([name, value]) => [name, String(value)])
@@ -180,14 +185,15 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
   if (after) query.set("after", after);
   // The photos stay until the next ones arrive, so their title is not always about `place`.
   function titleOf(page: CirclePage | SearchPage, query: string) {
-    const { total } = page;
-    if ("town" in page) return text.photosNear(total, page.town);
+    const { total, movies } = page;
+    if ("town" in page) return text.photosNear(total, page.town, movies);
     const place = readPlace(query);
     if (place === "place=none") return text.noTown.none(total);
     if (place === "place=no_town") return text.noTown.no_town(total);
     const name = (known && describe(place, known)?.name) ?? "";
-    if (place.startsWith("town") && name) return text.photosNear(total, name);
-    return text.photosIn(total, name);
+    if (place.startsWith("town") && name)
+      return text.photosNear(total, name, movies);
+    return text.photosIn(total, name, movies);
   }
 
   return (
@@ -203,7 +209,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
         </>
       )}
       {!places && <p>{text.loading}</p>}
-      {known?.photos === 0 && <p>{text.noPhotosOnMap}</p>}
+      {known?.photos === 0 && <p>{text.noPhotosOnMap(elsewhere)}</p>}
       {known && (
         <>
           <a
@@ -224,6 +230,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
                 area={described?.area ?? known.area}
                 all={known.area}
                 most={known.countries[0]?.area}
+                kinds={kindsOf(known.photos, known.movies)}
                 chosen={chosen}
                 onView={(next) => {
                   setMap({ key, view: next });
@@ -233,14 +240,17 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
               />
               {known.photos > 0 && known.without_location > 0 && (
                 <p>
-                  {text.notOnMap(known.without_location)}{" "}
+                  {text.notOnMap(
+                    known.without_location,
+                    known.movies_without_location,
+                  )}{" "}
                   <Link
                     to="/location?place=none"
                     onClick={() => {
                       choosePlace("place=none");
                     }}
                   >
-                    {text.showNotOnMap}
+                    {text.showNotOnMap(elsewhere)}
                   </Link>
                 </p>
               )}
@@ -289,6 +299,7 @@ export function LocationPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && !(known && hasPhotos) && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={null}
           next={null}
           onMove={viewer.move}

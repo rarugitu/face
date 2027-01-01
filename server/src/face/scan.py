@@ -12,11 +12,13 @@ import os
 import stat
 import time
 import uuid
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Callable, Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, auto
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import (
@@ -40,7 +42,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 from face import confined, copies, folder, look, photos, places, reach, recognition
 from face.database import limit_waiting, wait_for_other_changes
 from face.folders import UPLOADS, PhotoFolders
-from face.library import delete_needless_previews
+from face.library import IS_MOVIE_FILE, delete_needless_previews, delete_needless_stills
 from face.look import Look
 from face.photos import SkippedPhoto, SkipReason
 from face.recognition import FoundFace, Recognizer
@@ -127,6 +129,8 @@ class Later:
 
     jobs: dict[int, float] = field(default_factory=dict[int, float])
     sources: dict[str, float] = field(default_factory=dict[str, float])
+    # Whether the next check of a folder happens because of this, and not because of a person.
+    asked_for_check: bool = False
 
     def forget_past(self) -> None:
         now = time.monotonic()
@@ -203,17 +207,31 @@ def is_off(root: Path) -> bool:
 
 def look_through_previews(engine: Engine, storage: Storage) -> None:
     """Deletes previews without a photo, asks for those that are missing, and adds up their sizes.
+    The stills of movies are treated in the same way.
 
     A scanner that is killed can leave one behind. All can be missing after the SSD was replaced,
     because nightly backups do not hold them.
     """
     with Session(engine) as session:
-        known = set(session.scalars(select(Photo.content_hash)))
+        needed: dict[bytes, set[int]] = {
+            one: set() for one in session.scalars(select(Photo.content_hash))
+        }
+        moments = select(Photo.content_hash, Face.seen_at_ms).join(Face, Face.photo_id == Photo.id)
+        for row in session.execute(moments.where(Face.seen_at_ms.is_not(None)).distinct()):
+            needed[row.content_hash].add(row.seen_at_ms)
     # After the question above, so that a photo that was just added is not taken for one without.
-    sizes = list_previews(storage)
-    delete_needless_previews(engine, storage, list(sizes.keys() - known))
-    ask_for_previews(engine, storage, list(known - sizes.keys()))
-    note = {"size": sum(sizes[one] for one in sizes.keys() & known), "counted_at": func.now()}
+    there = list_previews(storage)
+    delete_needless_previews(engine, storage, list(there.keys() - needed.keys()))
+    known = {one: there.get(one, Kept()) for one in needed}
+    delete_needless_stills(
+        *(engine, storage),
+        {one: more for one, kept in known.items() if (more := kept.stills - needed[one])},
+    )
+    ask_for_previews(
+        *(engine, storage),
+        [one for one, kept in known.items() if not (kept.preview and kept.stills >= needed[one])],
+    )
+    note = {"size": sum(kept.size for kept in known.values()), "counted_at": func.now()}
     with Session(engine) as session, session.begin():
         session.execute(
             upsert(PreviewSpace)
@@ -222,11 +240,20 @@ def look_through_previews(engine: Engine, storage: Storage) -> None:
         )
 
 
-def list_previews(storage: Storage) -> dict[bytes, int]:
-    """The size of each. Raises OSError rather than leaving some out."""
-    sizes: dict[bytes, int] = {}
+@dataclass
+class Kept:
+    """What the storage holds of a photo or movie."""
+
+    preview: bool = False
+    stills: set[int] = field(default_factory=set[int])
+    size: int = 0
+
+
+def list_previews(storage: Storage) -> dict[bytes, Kept]:
+    """By content hash. Raises OSError rather than leaving some out."""
+    found: defaultdict[bytes, Kept] = defaultdict(Kept)
     if not storage.previews.exists():
-        return sizes
+        return found
     for part in storage.previews.iterdir():
         if not part.is_dir():
             continue
@@ -234,9 +261,23 @@ def list_previews(storage: Storage) -> dict[bytes, int]:
             for file in files:
                 name = Path(file.name)
                 with contextlib.suppress(ValueError, FileNotFoundError):
+                    content_hash = bytes.fromhex(name.stem)
                     if name.suffix == ".jpg":
-                        sizes[bytes.fromhex(name.stem)] = file.stat().st_size
-    return sizes
+                        found[content_hash].size += file.stat().st_size
+                        found[content_hash].preview = True
+                    elif not name.suffix and file.is_dir(follow_symlinks=False):
+                        list_stills(Path(file.path), found[content_hash])
+    return found
+
+
+def list_stills(folder: Path, kept: Kept) -> None:
+    with os.scandir(folder) as files:
+        for file in files:
+            name = Path(file.name)
+            if name.suffix == ".jpg" and name.stem.isdecimal():
+                with contextlib.suppress(FileNotFoundError):
+                    kept.size += file.stat().st_size
+                    kept.stills.add(int(name.stem))
 
 
 def ask_for_previews(engine: Engine, storage: Storage, content_hashes: list[bytes]) -> None:
@@ -298,7 +339,6 @@ class WaitingList:
         self.storage = storage
         self.folders = folders
         self.later = Later()
-        self.asked_for_check = False
 
     def roots(self) -> dict[str, Path]:
         """Where the files of each source are now."""
@@ -314,8 +354,9 @@ class WaitingList:
     def can_be_off(self, job: Job) -> bool:
         return job.kind is SourceKind.FOLDER or self.storage.apart
 
-    def waiting(self, busy: list[int]):
-        """The next job. Uploads come first, and photos that failed before come last."""
+    def waiting(self, busy: list[int], movies: bool = False):
+        """The next photo, or the next movie. Uploads come first, and what failed before comes
+        last."""
         sources = [name for name in self.roots() if name not in self.later.sources]
         leave = literal([*self.later.jobs, *busy], ARRAY(BigInteger))
         return (
@@ -335,6 +376,7 @@ class WaitingList:
             .where(
                 ScanJob.state == JobState.WAITING,
                 PhotoFile.missing_since.is_(None),
+                IS_MOVIE_FILE if movies else ~IS_MOVIE_FILE,
                 Source.name.in_(sources),
                 ScanJob.id != all_(leave),
                 ~is_lent(ScanJob.id).exists(),
@@ -357,9 +399,11 @@ class WaitingList:
         return self.has_photo(content_hash) and self.storage.preview(content_hash).exists()
 
     def has_photo(self, content_hash: bytes) -> bool:
+        return self.find_photo(content_hash) is not None
+
+    def find_photo(self, content_hash: bytes) -> Photo | None:
         with Session(self.engine) as session:
-            photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == content_hash))
-        return photo_id is not None
+            return session.scalar(select(Photo).where(Photo.content_hash == content_hash))
 
     def why_not_now(
         self, job: Job, error: OSError | SkippedPhoto, folder_is_off: Callable[[], bool]
@@ -376,7 +420,7 @@ class WaitingList:
             return NotNow(Scope.SOURCE)
         if isinstance(error, SkippedPhoto):
             return None
-        log.warning("A photo cannot be read now: %s", type(error).__name__)
+        log.warning("A file cannot be read now: %s", type(error).__name__)
         if job.kind is SourceKind.FOLDER and isinstance(error, FileNotFoundError):
             self.ask_for_check(job)
         return NotNow(Scope.FILE)
@@ -388,61 +432,76 @@ class WaitingList:
         """
         with Session(self.engine) as session, session.begin():
             limit_waiting(session)
-            self.asked_for_check = folder.request_check(session, [job.source])
+            self.later.asked_for_check = folder.request_check(session, [job.source])
 
     def finish(self, job: Job, result: Scanned | SkipReason) -> None:
-        picture = result.picture if isinstance(result, Scanned) else None
-        data = picture.preview if picture else None
-        if isinstance(result, Scanned) and result.preview:
-            data = result.preview
+        if isinstance(result, SkipReason):
+            self.save(job, result)
+            return
+        content_hash, picture = result.content_hash, result.picture
+        data = result.preview or (picture.preview if picture else None)
+        files: dict[Path, Path] = {}
         try:
-            preview = self.write_preview(data) if data else None
-        except OSError as error:
-            raise self.storage_problem(error) from error
-        try:
-            with Session(self.engine) as session, session.begin():
-                limit_waiting(session)
-                # Always the first lock, as everywhere else, so that nobody waits in a circle.
-                wait_for_other_changes(session)
-                if not is_unchanged(session, job):
-                    return  # deleted, changed or done by someone else. Its job says what is next.
-                if isinstance(result, SkipReason):
-                    state = {"state": JobState.SKIPPED, "reason": result.value}
-                else:
-                    photo_id = session.scalar(
-                        select(Photo.id).where(Photo.content_hash == result.content_hash)
-                    )
-                    if photo_id is None:
-                        if picture is None:
-                            return  # removed a moment ago, so it has to be scanned after all
-                        photo_id = store_photo(session, result.content_hash, picture)
-                    session.execute(
-                        update(PhotoFile)
-                        .where(PhotoFile.id == job.file_id)
-                        .values(photo_id=photo_id)
-                    )
-                    state = {"state": JobState.DONE, "reason": None}
-                session.execute(
-                    update(ScanJob)
-                    .where(ScanJob.id == job.id)
-                    .values(**state, updated_at=func.now())
-                )
-                if preview and isinstance(result, Scanned):
-                    # Last, so that a photo in the database always has its preview.
-                    target = self.storage.preview(result.content_hash)
-                    try:
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        preview.replace(target)
-                    except OSError as error:
-                        raise self.storage_problem(error) from error
+            try:
+                if data:
+                    files[self.write_preview(data)] = self.storage.preview(content_hash)
+            except OSError as error:
+                raise self.storage_problem(error) from error
+            store = None
+            if picture:
+                store = partial(store_photo, content_hash=content_hash, picture=picture)
+            self.save(job, content_hash, store, files)
         finally:
-            if preview:
-                preview.unlink(missing_ok=True)
+            for file in files:
+                file.unlink(missing_ok=True)
 
-    def write_preview(self, data: bytes) -> Path:
+    def save(
+        self,
+        job: Job,
+        result: bytes | SkipReason,
+        store: Callable[[Session], int] | None = None,
+        files: Mapping[Path, Path] | None = None,
+    ) -> None:
+        """Stores that a file holds the photo with this content hash, or why it was skipped.
+
+        `store` is for a photo that nobody knows yet. `files` have their temporary names, and get
+        those they lead to.
+        """
+        with Session(self.engine) as session, session.begin():
+            limit_waiting(session)
+            # Always the first lock, as everywhere else, so that nobody waits in a circle.
+            wait_for_other_changes(session)
+            if not is_unchanged(session, job):
+                return  # deleted, changed or done by someone else. Its job says what is next.
+            if isinstance(result, SkipReason):
+                state = {"state": JobState.SKIPPED, "reason": result.value}
+            else:
+                photo_id = session.scalar(select(Photo.id).where(Photo.content_hash == result))
+                if photo_id is None:
+                    if store is None:
+                        return  # removed a moment ago, so it has to be scanned after all
+                    photo_id = store(session)
+                session.execute(
+                    update(PhotoFile).where(PhotoFile.id == job.file_id).values(photo_id=photo_id)
+                )
+                state = {"state": JobState.DONE, "reason": None}
+            session.execute(
+                update(ScanJob).where(ScanJob.id == job.id).values(**state, updated_at=func.now())
+            )
+            # Last, so that a photo in the database always has its preview. If this stops in
+            # between, the database knows nothing of the photo, and the files are tidied up.
+            try:
+                for file, target in (files or {}).items():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    file.replace(target)
+            except OSError as error:
+                raise self.storage_problem(error) from error
+
+    def write_preview(self, data: bytes, folder: Path | None = None) -> Path:
         """Saves it under a temporary name, so that no lock is held while the disk is busy."""
-        self.storage.new_previews.mkdir(parents=True, exist_ok=True)
-        path = self.storage.new_previews / uuid.uuid4().hex
+        folder = folder or self.storage.new_previews
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / uuid.uuid4().hex
         try:
             with path.open("xb") as file:
                 file.write(data)
@@ -458,7 +517,11 @@ class WaitingList:
         return NotNow(Scope.EVERYTHING)
 
 
-class PhotoScanner(WaitingList):
+class Scanner(WaitingList):
+    """What scanning photos and scanning movies have in common."""
+
+    movies = False  # what this one takes from the waiting list
+
     def __init__(
         self,
         engine: Engine,
@@ -470,48 +533,27 @@ class PhotoScanner(WaitingList):
         super().__init__(engine, storage, folders)
         self.models = models
         self.keep_going = keep_going
-        self.aside = Aside(keep_going)
-        self.recognizer: Recognizer | None = None
 
     def folder_was_checked(self) -> None:
         """When a person asks for a check, everything that was put off gets a new chance."""
-        if not self.asked_for_check:
+        if not self.later.asked_for_check:
             self.later.clear()
-        self.asked_for_check = False
+        self.later.asked_for_check = False
 
-    def scan_next(self) -> bool:
-        """Handles one waiting file. False when there is nothing to do for now."""
-        self.later.forget_past()
-        if self.recognizer is None:
-            with Session(self.engine) as session:
-                if session.execute(self.waiting([])).first() is None:
-                    return False
-            try:
-                self.recognizer = self.aside.do(lambda: recognition.load(self.models))
-                confined.limit_scanner()
-            except Stopping, Stuck:
-                raise
-            except Exception as error:
-                log.error("The face models cannot be opened: %s", type(error).__name__)
-                self.put_off(Scope.EVERYTHING)
-                return False
+    @contextlib.contextmanager
+    def next_job(self) -> Generator[Job | None]:
+        """Takes a job and keeps other scanners away from it."""
         with self.engine.connect() as connection:
             # Only this connection holds the lock on the job. Not going back to the pool, it is
             # closed in the end, and that releases the lock. So does a crash.
             connection.detach()
             try:
-                job = self.take(connection)
-                if job is None:
-                    return False
-                self.handle(job, self.recognizer)
+                yield self.take(connection)
             finally:
                 # Postgres notices a closed connection only a moment later. Until then, the job
                 # would look as if another scanner had it.
                 with contextlib.suppress(SQLAlchemyError):
                     connection.execute(select(func.pg_advisory_unlock_all()))
-        return True
-
-    # The waiting list
 
     def take(self, connection: Connection) -> Job | None:
         """Takes a job and counts the attempt before the work starts, in case that kills us.
@@ -524,7 +566,7 @@ class PhotoScanner(WaitingList):
         while True:
             with connection.begin():
                 row = connection.execute(
-                    self.waiting(busy).with_for_update(skip_locked=True, of=ScanJob)
+                    self.waiting(busy, self.movies).with_for_update(skip_locked=True, of=ScanJob)
                 ).one_or_none()
                 if row is None:
                     return None
@@ -560,18 +602,14 @@ class PhotoScanner(WaitingList):
                 .values(attempts=job.attempts - 1)
             )
 
-    # One photo
-
-    def handle(self, job: Job, recognizer: Recognizer) -> None:
+    @contextlib.contextmanager
+    def problems(self, job: Job) -> Generator[None]:
+        """Decides what a problem means for the job, and whether the attempt counts."""
         try:
-            try:
-                result = self.scan(job, recognizer)
-            except SkippedPhoto as skipped:
-                result = skipped.reason
-            self.finish(job, result)
+            yield
         except Stuck:
             raise
-        except Stopping:
+        except Stopping, GeneratorExit:  # the second one ends the scan of a movie
             self.give_back(job)
             raise
         except NotNow as reason:
@@ -586,11 +624,78 @@ class PhotoScanner(WaitingList):
             raise
         except Exception as error:
             # Only the kind of error, because the full text can contain file names.
-            log.warning("Scanning a photo failed: %s", type(error).__name__)
+            what = "movie" if self.movies else "photo"
+            log.warning("Scanning a %s failed: %s", what, type(error).__name__)
             if job.attempts >= MAX_ATTEMPTS:
                 self.finish(job, SkipReason.FAILED)
             else:
                 self.later.jobs[job.id] = time.monotonic() + RETRY_AFTER
+
+    def is_off(self, root: Path) -> bool:
+        if not reach.answers(root, keep_going=self.keep_going):
+            return True
+        try:
+            return reach.work_on(root, lambda _: is_off(root), self.keep_going)
+        except reach.NoAnswer:
+            return True
+
+
+class PhotoScanner(Scanner):
+    def __init__(
+        self,
+        engine: Engine,
+        storage: Storage,
+        models: Path,
+        folders: PhotoFolders,
+        keep_going: Callable[[], None],
+        stop_movie: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """`stop_movie` makes room for a photo that failed, and says whether there was a movie."""
+        super().__init__(engine, storage, models, folders, keep_going)
+        self.stop_movie = stop_movie
+        self.aside = Aside(keep_going)
+        self.recognizer: Recognizer | None = None
+
+    def has_work(self) -> bool:
+        self.later.forget_past()
+        with Session(self.engine) as session:
+            return session.execute(self.waiting([])).first() is not None
+
+    def make_room(self) -> None:
+        """Closes the face models, which take a few hundred megabytes with all that belongs to them.
+        Opening them again takes less than a second."""
+        if self.recognizer:
+            self.recognizer = None
+            confined.give_back_memory()
+
+    def scan_next(self) -> bool:
+        """Handles one waiting file. False when there is nothing to do for now."""
+        self.later.forget_past()
+        if self.recognizer is None:
+            if not self.has_work():
+                return False
+            try:
+                self.recognizer = self.aside.do(lambda: recognition.load(self.models))
+                confined.limit_scanner()
+            except Stopping, Stuck:
+                raise
+            except Exception as error:
+                log.error("The face models cannot be opened: %s", type(error).__name__)
+                self.put_off(Scope.EVERYTHING)
+                return False
+        with self.next_job() as job:
+            if job is None:
+                return False
+            self.handle(job, self.recognizer)
+        return True
+
+    def handle(self, job: Job, recognizer: Recognizer) -> None:
+        with self.problems(job):
+            try:
+                result = self.scan(job, recognizer)
+            except SkippedPhoto as skipped:
+                result = skipped.reason
+            self.finish(job, result)
 
     def scan(self, job: Job, recognizer: Recognizer) -> Scanned | SkipReason:
         if job.attempts > MAX_ATTEMPTS:
@@ -609,23 +714,27 @@ class PhotoScanner(WaitingList):
             return Scanned(
                 content_hash,
                 None,
-                self.aside.do(lambda: photos.make_preview(photos.read(data).image)),
+                self.open(data, lambda: photos.make_preview(photos.read(data).image)),
             )
-        return Scanned(content_hash, self.aside.do(lambda: look_at(data, recognizer)))
+        return Scanned(content_hash, self.open(data, lambda: look_at(data, recognizer)))
+
+    def open[T](self, data: bytes, work: Callable[[], T]) -> T:
+        """A movie that is scanned at the same time makes room for a photo that fails. Its scan
+        starts again later. So no photo fails only because of a movie (M3)."""
+        try:
+            return self.aside.do(work)
+        except SkippedPhoto, Stopping, Stuck:
+            raise
+        except Exception:
+            if not self.stop_movie():
+                raise
+            return self.aside.do(work)
 
     def read(self, root: Path, job: Job) -> tuple[bytes, bytes]:
         """Not aside, because a folder that hangs must not keep the other photos waiting."""
         if self.can_be_off(job) and not reach.answers(root, reach.LONG_PATIENCE, self.keep_going):
             raise reach.NoAnswer
         return reach.work_on(root, lambda _: read_file(root, job.path), self.keep_going)
-
-    def is_off(self, root: Path) -> bool:
-        if not reach.answers(root, keep_going=self.keep_going):
-            return True
-        try:
-            return reach.work_on(root, lambda _: is_off(root), self.keep_going)
-        except reach.NoAnswer:
-            return True
 
 
 def is_busy(error: OperationalError | InterfaceError) -> bool:
@@ -652,42 +761,71 @@ def is_unchanged(session: Session, job: Job) -> bool:
 
 
 def store_photo(session: Session, content_hash: bytes, picture: Picture) -> int:
-    latitude, longitude = picture.coordinates or (None, None)
-    place_id = None
-    if latitude is not None and longitude is not None:
-        place_id = places.find_place(session.connection(), latitude, longitude)
-    photo_id = session.execute(
-        insert(Photo)
-        .values(
-            content_hash=content_hash,
-            width=picture.width,
-            height=picture.height,
-            taken_at=picture.taken_at,
-            latitude=latitude,
-            longitude=longitude,
-            place_id=place_id,
-        )
-        .returning(Photo.id)
-    ).scalar_one()
-    for found in picture.faces:
-        face_id = session.execute(
-            insert(Face)
-            .values(
-                photo_id=photo_id,
-                left=found.left,
-                top=found.top,
-                right=found.right,
-                bottom=found.bottom,
-                landmarks=list(found.landmarks),
-                confidence=found.confidence,
-            )
-            .returning(Face.id)
-        ).scalar_one()
-        session.execute(
-            insert(FaceVector).values(
-                face_id=face_id, model=picture.model, vector=list(found.vector)
-            )
-        )
+    photo_id = store_row(
+        *(session, content_hash, picture.taken_at, picture.coordinates),
+        width=picture.width,
+        height=picture.height,
+    )
+    store_faces(session, photo_id, picture.model, [(face, {}) for face in picture.faces])
     if picture.look:
         copies.store_look(session, photo_id, picture.look)
     return photo_id
+
+
+def store_row(
+    session: Session,
+    content_hash: bytes,
+    taken_at: datetime | None,
+    coordinates: tuple[float, float] | None,
+    **details: object,
+) -> int:
+    latitude, longitude = coordinates or (None, None)
+    place_id = None
+    if latitude is not None and longitude is not None:
+        place_id = places.find_place(session.connection(), latitude, longitude)
+    return session.execute(
+        insert(Photo)
+        .values(
+            content_hash=content_hash,
+            taken_at=taken_at,
+            latitude=latitude,
+            longitude=longitude,
+            place_id=place_id,
+            **details,
+        )
+        .returning(Photo.id)
+    ).scalar_one()
+
+
+def store_faces(
+    session: Session,
+    photo_id: int,
+    model: str,
+    faces: Sequence[tuple[FoundFace, Mapping[str, int]]],
+) -> None:
+    """Each with its times, if it is from a movie."""
+    if not faces:
+        return
+    ids = session.scalars(
+        insert(Face).returning(Face.id, sort_by_parameter_order=True),
+        [
+            {
+                "photo_id": photo_id,
+                "left": found.left,
+                "top": found.top,
+                "right": found.right,
+                "bottom": found.bottom,
+                "landmarks": list(found.landmarks),
+                "confidence": found.confidence,
+                **times,
+            }
+            for found, times in faces
+        ],
+    ).all()
+    session.execute(
+        insert(FaceVector),
+        [
+            {"face_id": face_id, "model": model, "vector": list(found.vector)}
+            for face_id, (found, _) in zip(ids, faces, strict=True)
+        ],
+    )

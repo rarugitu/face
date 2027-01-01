@@ -1,5 +1,7 @@
 """Where the photos were taken, for the map: photos near each other in circles, and town names.
 
+Movies count as photos here. `movies` says how many of the photos are movies.
+
 The map is the usual square picture of the world (Web Mercator). Places on it are fractions of its
 width and height, from 0 to 1, so only this file has to know how it is drawn. The outlines of the
 countries in web/src/map are prepared in the same way.
@@ -14,8 +16,8 @@ from sqlalchemy import BigInteger, ColumnElement, cast, func, or_, select, text,
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from face.search import FoundPhoto, Position, follows, found_photos
-from face.shown import IS_SHOWN
+from face.search import Position, follows
+from face.shown import IS_MOVIE, IS_SHOWN, LISTED, ListedPhoto, listed_photos
 from face.tables import Photo, Place
 
 LARGEST_ZOOM = 13  # one step more makes the map twice as wide
@@ -55,6 +57,7 @@ class Square:
     column: int
     row: int
     photos: int
+    movies: int
     x: float  # the middle of its photos
     y: float
     newest: int
@@ -78,6 +81,7 @@ class Circle:
     x: float
     y: float
     photos: int
+    movies: int
     photo_id: int  # the first in the list of its photos
     town: str | None
 
@@ -92,9 +96,10 @@ class TownName:
 
 @dataclass(frozen=True)
 class CirclePhotos:
-    photos: list[FoundPhoto]
+    photos: list[ListedPhoto]
     has_more: bool
     total: int
+    movies: int
     town: str | None
     # Of the fullest square, as in the circles of the map. None when no photo is left.
     column: int | None
@@ -106,6 +111,7 @@ class TownOnMap:
     id: int
     name: str
     photos: int
+    movies: int
     area: Area
 
 
@@ -113,6 +119,7 @@ class TownOnMap:
 class CountryOnMap:
     code: str
     photos: int
+    movies: int
     area: Area
     towns: list[TownOnMap]
 
@@ -120,8 +127,10 @@ class CountryOnMap:
 @dataclass(frozen=True)
 class PlacesOnMap:
     photos: int  # with a location
+    movies: int
     area: Area | None  # of all of them
     without_location: int
+    movies_without_location: int
     without_town: int  # they are on the map, but in no country
     without_town_area: Area | None
     countries: list[CountryOnMap]  # those with the most photos first, and their towns too
@@ -169,6 +178,7 @@ def squares(session: Session, zoom: int) -> list[Square]:
             column.label("column"),
             row.label("row"),
             func.count().label("photos"),
+            func.count().filter(IS_MOVIE).label("movies"),
             func.avg(across()).label("x"),
             func.avg(down()).label("y"),
             func.array_agg(newest_first, type_=ARRAY(BigInteger))[1].label("newest"),
@@ -244,6 +254,7 @@ def circles(session: Session, zoom: int, area: Area) -> list[Circle]:
             x=group.main.x,
             y=group.main.y,
             photos=sizes[id(group)],
+            movies=sum(square.movies for square in group.squares),
             photo_id=newest_in(group),
             town=names.get(place) if place is not None else None,
         )
@@ -268,10 +279,12 @@ def circle_photos(
         None,
     )
     if group is None:
-        return CirclePhotos(photos=[], has_more=False, total=0, town=None, column=None, row=None)
+        return CirclePhotos(
+            photos=[], has_more=False, total=0, movies=0, town=None, column=None, row=None
+        )
     there = [(square.column, square.row) for square in group.squares]
     page = (
-        select(Photo.id, Photo.taken_at)
+        select(*LISTED)
         .where(Photo.latitude.is_not(None), IS_SHOWN, tuple_(*square_of(zoom)).in_(there))
         .order_by(Photo.taken_at.desc().nulls_last(), Photo.id.desc())
         .limit(limit + 1)
@@ -281,9 +294,10 @@ def circle_photos(
     rows = session.execute(page).all()
     place = place_in(group)
     return CirclePhotos(
-        photos=found_photos(session, rows[:limit]),
+        photos=listed_photos(session, rows[:limit]),
         has_more=len(rows) > limit,
         total=sum(square.photos for square in group.squares),
+        movies=sum(square.movies for square in group.squares),
         town=session.scalar(select(Place.name).where(Place.id == place)),
         column=group.main.column,
         row=group.main.row,
@@ -318,6 +332,7 @@ class Extent:
     """How far some photos are spread, also counted from the other side of the world."""
 
     photos: int
+    movies: int
     left: float
     right: float
     other_left: float
@@ -337,6 +352,7 @@ class Extent:
 def together(extents: Sequence[Extent]) -> Extent:
     return Extent(
         photos=sum(one.photos for one in extents),
+        movies=sum(one.movies for one in extents),
         left=min(one.left for one in extents),
         right=max(one.right for one in extents),
         other_left=min(one.other_left for one in extents),
@@ -354,6 +370,7 @@ def places_on_map(session: Session) -> PlacesOnMap:
         select(
             Photo.place_id,
             func.count().label("photos"),
+            func.count().filter(IS_MOVIE).label("movies"),
             func.min(x).label("left"),
             func.max(x).label("right"),
             func.min(other).label("other_left"),
@@ -385,19 +402,27 @@ def places_on_map(session: Session) -> PlacesOnMap:
         CountryOnMap(
             code=code,
             photos=whole.photos,
+            movies=whole.movies,
             area=whole.area(),
-            towns=[TownOnMap(id, name, extent.photos, extent.area()) for id, name, extent in some],
+            towns=[
+                TownOnMap(id, name, extent.photos, extent.movies, extent.area())
+                for id, name, extent in some
+            ],
         )
         for code, some in towns.items()
         for whole in [together([extent for _, _, extent in some])]
     ]
+    without_location, movies_without_location = session.execute(
+        select(func.count(), func.count().filter(IS_MOVIE))
+        .select_from(Photo)
+        .where(Photo.latitude.is_(None), IS_SHOWN)
+    ).one()
     return PlacesOnMap(
         photos=sum(extent.photos for extent in all_extents),
+        movies=sum(extent.movies for extent in all_extents),
         area=together(all_extents).area() if all_extents else None,
-        without_location=session.scalar(
-            select(func.count()).select_from(Photo).where(Photo.latitude.is_(None), IS_SHOWN)
-        )
-        or 0,
+        without_location=without_location,
+        movies_without_location=movies_without_location,
         without_town=nowhere.photos if nowhere else 0,
         without_town_area=nowhere.area() if nowhere else None,
         countries=sorted(countries, key=lambda country: (-country.photos, country.code)),

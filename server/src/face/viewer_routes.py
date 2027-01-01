@@ -4,15 +4,15 @@ other copies of the same picture."""
 import asyncio
 from collections.abc import Collection
 from datetime import datetime
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Path, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import Engine, func, or_, select
+from sqlalchemy import Engine, Row, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from face import copies, originals, photo_worker
@@ -26,6 +26,7 @@ from face.matching import Gone
 from face.originals import Original, OriginalProblem, StoredFile, Unavailable
 from face.photos import SkippedPhoto, SkipReason
 from face.search_routes import LARGEST_ID
+from face.sending import FileAnswer, OutsideFile, find_part, open_apart
 from face.settings import Settings
 from face.shown import IS_SHOWN
 from face.storage import Storage
@@ -36,6 +37,7 @@ from face.tables import (
     Person,
     Photo,
     PhotoFile,
+    PhotoKind,
     Place,
     Source,
     SourceKind,
@@ -53,6 +55,8 @@ STATUS = {
     OriginalProblem.GONE: 410,
 }
 CANNOT_BE_SHOWN = "cannot_be_shown"
+IS_A_MOVIE = "is_a_movie"  # there is no full size of it
+NOT_A_MOVIE = "not_a_movie"
 
 City = aliased(Place)
 
@@ -77,6 +81,8 @@ class CopyDetails(BaseModel):
     """The same picture in another size or format."""
 
     id: int
+    kind: PhotoKind
+    length_ms: int | None
     width: int
     height: int
     shown: bool  # in the lists. Of all copies of a picture, one is.
@@ -104,6 +110,10 @@ class FaceDetails(BaseModel):
     top: float
     right: float
     bottom: float
+    # Only in a movie: when the face came, when its best picture was, and when it went.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
     person: FacePersonDetails | None
 
 
@@ -116,6 +126,8 @@ class SpotOnMap(BaseModel):
 
 class PhotoDetails(BaseModel):
     id: int
+    kind: PhotoKind
+    length_ms: int | None  # only of a movie
     width: int  # of the upright photo
     height: int
     taken_at: datetime | None  # what the camera's clock showed
@@ -128,11 +140,17 @@ class PhotoDetails(BaseModel):
     different: list[DifferentDetails]  # empty for visitors
 
 
-class Neighbours(BaseModel):
-    """The photos next to this one in the list of all photos."""
+class Neighbour(BaseModel):
+    id: int
+    kind: PhotoKind
+    length_ms: int | None
 
-    newer: int | None
-    older: int | None
+
+class Neighbours(BaseModel):
+    """The photos and movies next to this one in the list of all of them."""
+
+    newer: Neighbour | None
+    older: Neighbour | None
 
 
 class OriginalState(BaseModel):
@@ -219,6 +237,8 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
     )
     return PhotoDetails(
         id=photo.id,
+        kind=photo.kind,
+        length_ms=photo.length_ms,
         width=photo.width,
         height=photo.height,
         taken_at=photo.taken_at,
@@ -234,6 +254,9 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
                 top=face.top,
                 right=face.right,
                 bottom=face.bottom,
+                seen_from_ms=face.seen_from_ms,
+                seen_at_ms=face.seen_at_ms,
+                seen_to_ms=face.seen_to_ms,
                 person=FacePersonDetails(id=person_id, name=name) if person_id else None,
             )
             for face, person_id, name in faces
@@ -242,6 +265,8 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
         copies=[
             CopyDetails(
                 id=other.id,
+                kind=other.kind,
+                length_ms=other.length_ms,
                 width=other.width,
                 height=other.height,
                 shown=other.copy_of is None,
@@ -253,6 +278,13 @@ def photo_details(session: Session, photo_id: int, login: Login | None) -> Photo
     )
 
 
+def describe_neighbour(row: Row[int, PhotoKind, int | None] | None) -> Neighbour | None:
+    if row is None:
+        return None
+    number, kind, length_ms = row
+    return Neighbour(id=number, kind=kind, length_ms=length_ms)
+
+
 def folder_of(path: str) -> str:
     folder = str(PurePosixPath(path).parent)
     return "" if folder == "." else folder
@@ -260,6 +292,11 @@ def folder_of(path: str) -> str:
 
 def problem(status: int, name: str) -> HTTPException:
     return HTTPException(status, {"problem": name})
+
+
+def encoded(name: str) -> str:
+    """A name can contain anything. In this form no character has a special meaning."""
+    return f"filename*=UTF-8''{quote(name, safe='')}"
 
 
 def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -> APIRouter:
@@ -276,16 +313,20 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         SourceKind.UPLOADS: storage is not None and storage.apart,
     }
 
-    def find_hash(photo_id: int) -> bytes:
+    def find_photo(photo_id: int) -> tuple[bytes, PhotoKind]:
+        """Its content hash, and whether it is a movie."""
         with Session(engine) as session:
-            content_hash = session.scalar(select(Photo.content_hash).where(Photo.id == photo_id))
-        if content_hash is None:
+            found = session.execute(
+                select(Photo.content_hash, Photo.kind).where(Photo.id == photo_id)
+            ).one_or_none()
+        if found is None:
             raise HTTPException(404, "no such photo")
-        return content_hash
+        content_hash, kind = found
+        return content_hash, kind
 
-    def open_original(photo_id: int) -> Original:
+    def open_original(photo_id: int, quick_for_movies: bool = False) -> Original:
         """Raises Unavailable, and never holds the database while a slow disk answers."""
-        content_hash = find_hash(photo_id)
+        content_hash, kind = find_photo(photo_id)
         with Session(engine) as session:
             rows = session.execute(
                 select(
@@ -305,7 +346,8 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             )
             for path, name, size, modified_ns, kind, source in rows
         ]
-        return originals.open_original(files, content_hash)
+        quick = quick_for_movies and kind is PhotoKind.MOVIE
+        return originals.open_original(files, content_hash, quick)
 
     def open_or_refuse(photo_id: int) -> Original:
         try:
@@ -344,40 +386,74 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
 
     @router.get("/neighbours")
     def neighbours(photo_id: PhotoId) -> Neighbours:  # pyright: ignore[reportUnusedFunction]
+        beside = select(Photo.id, Photo.kind, Photo.length_ms).where(IS_SHOWN).limit(1)
         with Session(engine) as session:
+            newer = session.execute(beside.where(Photo.id > photo_id).order_by(Photo.id))
+            older = session.execute(beside.where(Photo.id < photo_id).order_by(Photo.id.desc()))
             return Neighbours(
-                newer=session.scalar(
-                    select(func.min(Photo.id)).where(Photo.id > photo_id, IS_SHOWN)
-                ),
-                older=session.scalar(
-                    select(func.max(Photo.id)).where(Photo.id < photo_id, IS_SHOWN)
-                ),
+                newer=describe_neighbour(newer.one_or_none()),
+                older=describe_neighbour(older.one_or_none()),
             )
 
-    @router.get("/original/state")
-    def original_state(photo_id: PhotoId) -> OriginalState:  # pyright: ignore[reportUnusedFunction]
-        """Says whether the original can be opened now, for messages next to the picture."""
+    def state_of(photo_id: int) -> OriginalState:
         try:
-            open_original(photo_id).file.close()
+            open_original(photo_id, quick_for_movies=True).file.close()
         except Unavailable as unavailable:
             return OriginalState(problem=unavailable.problem)
         return OriginalState(problem=None)
 
+    @router.get("/original/state")
+    async def original_state(photo_id: PhotoId) -> OriginalState:  # pyright: ignore[reportUnusedFunction]
+        """Says whether the original can be opened now, for messages next to the picture."""
+        return await open_apart(partial(state_of, photo_id))
+
     @router.get("/original")
-    def original(photo_id: PhotoId) -> Response:  # pyright: ignore[reportUnusedFunction]
+    async def original(photo_id: PhotoId) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The file itself, unchanged, to be saved and never opened by the browser."""
-        found = open_or_refuse(photo_id)
-        return StreamingResponse(
-            originals.read_parts(found),
+        _, kind = await run_in_threadpool(find_photo, photo_id)
+        is_movie = kind is PhotoKind.MOVIE
+        found = await open_apart(partial(open_or_refuse, photo_id), is_movie)
+        return FileAnswer(
+            found,
             media_type="application/octet-stream",
             headers={
-                "Content-Length": str(found.size),
-                # A name can contain anything. In this form no character has a special meaning.
-                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(found.name, safe='')}",
+                "Content-Disposition": f"attachment; {encoded(found.name)}",
                 "Cache-Control": "private, no-store",
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    @router.get("/movie")
+    async def movie(  # pyright: ignore[reportUnusedFunction]
+        photo_id: PhotoId,
+        wanted: Annotated[str, Header(alias="Range")] = "",
+        if_range: Annotated[str, Header()] = "",
+    ) -> Response:
+        """The original of a movie, for playing it. Browsers ask for it part by part."""
+        content_hash, kind = await run_in_threadpool(find_photo, photo_id)
+        if kind is not PhotoKind.MOVIE:
+            raise problem(422, NOT_A_MOVIE)
+        found = await open_apart(partial(open_or_refuse, photo_id), is_movie=True)
+        tag = f'"{content_hash.hex()}"'
+        headers = {
+            "Accept-Ranges": "bytes",
+            "ETag": tag,  # so that a browser knows that all parts belong together
+            # Movies are large, and nobody may see them after logging out.
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            # For saving it from the player.
+            "Content-Disposition": f"inline; {encoded(found.name)}",
+        }
+        try:
+            # A browser that has parts of something else needs all of this.
+            part = find_part(wanted, found.size) if if_range in {"", tag} else None
+        except OutsideFile:
+            await open_apart(found.file.close)
+            headers["Content-Range"] = f"bytes */{found.size}"
+            return Response(status_code=416, headers=headers)
+        # Chrome does not know video/quicktime. Both kinds are so alike that Safari and Chrome play
+        # MOV files under this name too.
+        return FileAnswer(found, media_type="video/mp4", headers=headers, part=part)
 
     @router.get("/full")
     async def full(  # pyright: ignore[reportUnusedFunction]
@@ -387,7 +463,9 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         if_none_match: Annotated[str, Header()] = "",
     ) -> Response:
         """The photo in full size, in a form that this browser shows upright."""
-        content_hash = await run_in_threadpool(find_hash, photo_id)
+        content_hash, kind = await run_in_threadpool(find_photo, photo_id)
+        if kind is PhotoKind.MOVIE:
+            raise problem(422, IS_A_MOVIE)
         shows_heic = "image/heic" in accept  # Safari says so, Chromium browsers do not
         tag = f'"{content_hash.hex()}{"-heic" if shows_heic else ""}"'
         headers = {
@@ -400,7 +478,7 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         }
         if tag in if_none_match:
             return Response(status_code=304, headers=headers)
-        found = await run_in_threadpool(open_or_refuse, photo_id)
+        found = await open_apart(partial(open_or_refuse, photo_id))
         try:
             converted = b""
             shown = await run_in_threadpool(originals.quick_kind, found.file, shows_heic)
@@ -423,7 +501,6 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
             found.file.close()
             return Response(converted, media_type="image/jpeg", headers=headers)
         found.file.seek(0)
-        headers["Content-Length"] = str(found.size)
-        return StreamingResponse(originals.read_parts(found), media_type=shown, headers=headers)
+        return FileAnswer(found, media_type=shown, headers=headers)
 
     return router

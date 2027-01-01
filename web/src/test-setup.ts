@@ -30,6 +30,14 @@ if ("HTMLDialogElement" in globalThis) {
   });
 }
 
+// It plays nothing either.
+if ("HTMLMediaElement" in globalThis)
+  Object.assign(HTMLMediaElement.prototype, {
+    play: () => Promise.resolve(),
+    pause: () => undefined,
+    load: () => undefined,
+  });
+
 // The test environment has no screen. This is a computer with a mouse.
 if ("window" in globalThis)
   Object.assign(window, {

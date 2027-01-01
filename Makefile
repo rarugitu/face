@@ -4,7 +4,7 @@ COMPOSE = docker compose --file deploy/compose.yaml
 BASE_IMAGES = $(shell awk '$$1 == "FROM" && $$2 ~ /:/ { print $$2 }' deploy/Dockerfile | sort -u)
 
 .PHONY: help up update stop logs backup restore help-scan check check-server check-web check-prototype \
-	check-app check-backup check-k3s check-updates deploy cleanup restore-pi face-models install-web format
+	check-app check-app-chrome check-app-safari check-backup check-k3s check-updates deploy cleanup restore-pi face-models install-web format
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^##@ / { printf "\n%s\n", substr($$0, 5) } \
@@ -70,13 +70,20 @@ install-web:
 check-web: install-web ## Check the web interface
 	cd web && pnpm lint && pnpm build && pnpm test
 
-check-prototype: ## Check the model comparison tool
+check-prototype: face-models ## Check the tool that measures accuracy
 	cd prototype && uv sync --locked --quiet && uv run ruff check . && uv run ruff format --check . \
 		&& uv run pyright && uv run pytest --quiet
 
 check-app: install-web ## Start a separate copy of the whole app and use it in two browsers (needs Docker)
 	cd web && pnpm exec playwright install chromium-headless-shell webkit
-	./deploy/smoke-test.sh
+	./deploy/smoke-test.sh $(if $(ONLY),$(addprefix --project=,$(ONLY)))
+
+# The two halves of "check-app", for GitHub, which has a machine for each.
+check-app-chrome:
+	$(MAKE) check-app ONLY="chromium android"
+
+check-app-safari:
+	$(MAKE) check-app ONLY="safari iphone"
 
 check-backup: ## Back up and restore separate copies of the app (needs Docker)
 	./deploy/backup-test.sh

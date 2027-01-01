@@ -23,6 +23,12 @@ register_heif_opener()
 assert MpoImagePlugin and WebPImagePlugin  # noqa: S101
 
 PHOTO_ENDINGS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+# The same as in movies.py, which the server cannot ask, because that would load FFmpeg into it.
+MOVIE_ENDINGS = {".mov", ".mp4", ".m4v"}
+# The movie half of a Live Photo takes about 3 seconds and a few megabytes. Anything beyond these is
+# a movie that only has the name of a photo, because cameras start counting again.
+LONGEST_HALF = 5000  # thousandths of a second
+LARGEST_HALF = 20 * 1024**2  # bytes, for movies that nobody has opened yet
 # Files that come with photos but were never meant to be looked at.
 HELPER_FILES = {"thumbs.db", "desktop.ini"}
 HELPER_ENDINGS = {".aae", ".xmp"}
@@ -76,22 +82,31 @@ class Photo:
 
 
 def sort_names(names: Iterable[str]) -> tuple[list[str], list[str]]:
-    """Splits the file names of one folder into photos and unsupported files.
+    """Splits the file names of one folder into photos and movies, and unsupported files.
 
-    Leaves out what nobody would call a skipped photo: hidden files, helper files, and the video
-    half of an Apple Live Photo, which has the same name as its photo.
+    Leaves out what nobody would call a skipped photo: hidden files, helper files, and the movie
+    halves of Live Photos.
     """
     visible = sorted(name for name in names if not name.startswith("."))
-    photos = [name for name in visible if PurePath(name).suffix.lower() in PHOTO_ENDINGS]
-    photo_stems = {PurePath(name).stem.lower() for name in photos}
+    halves = live_halves(visible)
+    supported: list[str] = []
     unsupported: list[str] = []
     for name in visible:
         path = PurePath(name.lower())
-        is_helper = path.name in HELPER_FILES or path.suffix in HELPER_ENDINGS
-        is_live_photo_video = path.suffix == ".mov" and path.stem in photo_stems
-        if path.suffix not in PHOTO_ENDINGS and not is_helper and not is_live_photo_video:
+        if path.suffix in PHOTO_ENDINGS | MOVIE_ENDINGS:
+            if name not in halves:
+                supported.append(name)
+        elif path.name not in HELPER_FILES and path.suffix not in HELPER_ENDINGS:
             unsupported.append(name)
-    return photos, unsupported
+    return supported, unsupported
+
+
+def live_halves(names: Iterable[str]) -> set[str]:
+    """What can be the movie halves of Apple's Live Photos in one folder. Each is called like its
+    photo. Whoever calls this has to leave out those that are too large."""
+    paths = {name: PurePath(name.lower()) for name in names if not name.startswith(".")}
+    photos = {path.stem for path in paths.values() if path.suffix in PHOTO_ENDINGS}
+    return {name for name, path in paths.items() if path.suffix == ".mov" and path.stem in photos}
 
 
 def load(path: Path) -> bytes:

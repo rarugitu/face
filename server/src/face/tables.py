@@ -36,6 +36,11 @@ class SourceKind(StrEnum):
     UPLOADS = "uploads"
 
 
+class PhotoKind(StrEnum):
+    PHOTO = "photo"
+    MOVIE = "movie"
+
+
 class FolderProblem(StrEnum):
     """Why the last check of a folder changed nothing."""
 
@@ -226,7 +231,7 @@ class Place(Table):
 
 
 class Photo(Table):
-    """One distinct picture, however many files hold it."""
+    """One distinct picture or movie, however many files hold it."""
 
     __tablename__ = "photos"
     __table_args__ = (
@@ -238,11 +243,24 @@ class Photo(Table):
             name="coordinates_are_valid",
         ),
         CheckConstraint("copy_of <> id", name="is_no_copy_of_itself"),
+        CheckConstraint(
+            "(kind = 'movie') = (length_ms IS NOT NULL)"
+            " AND (kind = 'movie') = (preview_at_ms IS NOT NULL)"
+            " AND length_ms >= 0 AND preview_at_ms >= 0",
+            name="only_movies_have_a_length",
+        ),
         Index(None, "copy_of", postgresql_where=text("copy_of IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     content_hash: Mapped[bytes] = mapped_column(unique=True)
+    kind: Mapped[PhotoKind] = mapped_column(
+        one_of(PhotoKind, "kind"), server_default=PhotoKind.PHOTO.value
+    )
+    # Only for movies: how long it is, and which moment its preview shows. In thousandths of a
+    # second, like all times in a movie.
+    length_ms: Mapped[int | None]
+    preview_at_ms: Mapped[int | None]
     # Of the upright photo.
     width: Mapped[int]
     height: Mapped[int]
@@ -368,7 +386,11 @@ class UnfinishedDeletion(Table):
 
 
 class Face(Table):
-    """Positions are fractions of the upright photo, from 0 to 1."""
+    """Positions are fractions of the upright photo, from 0 to 1.
+
+    In a movie, this is one moment: a face that stays in view for a while. The position, landmarks
+    and vector are those of its best picture, which `Storage.still` keeps.
+    """
 
     __tablename__ = "faces"
     __table_args__ = (
@@ -378,6 +400,11 @@ class Face(Table):
             name="position_is_inside_photo",
         ),
         CheckConstraint("cardinality(landmarks) = 10", name="landmarks_are_five_points"),
+        CheckConstraint(
+            "num_nulls(seen_from_ms, seen_at_ms, seen_to_ms) IN (0, 3)"
+            " AND 0 <= seen_from_ms AND seen_from_ms <= seen_at_ms AND seen_at_ms <= seen_to_ms",
+            name="moment_is_valid",
+        ),
         Index(None, "copy_of", postgresql_where=text("copy_of IS NOT NULL")),
     )
 
@@ -391,6 +418,10 @@ class Face(Table):
     # line up the face without finding it again. They can lie just outside the photo.
     landmarks: Mapped[list[float]] = mapped_column(ARRAY(Double))
     confidence: Mapped[float]
+    # Only in movies: when the face came, when its best picture was, and when it went.
+    seen_from_ms: Mapped[int | None]
+    seen_at_ms: Mapped[int | None]
+    seen_to_ms: Mapped[int | None]
     # The same face in the photo that is shown instead of this one. Answers count for that face.
     copy_of: Mapped[int | None] = mapped_column(ForeignKey("faces.id", ondelete="SET NULL"))
 

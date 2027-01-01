@@ -287,3 +287,10 @@ def test_searching_changes_nothing(library: Library):
     assert len(ids(library.by_face(example))) == 1
     assert len(ids(library.by_vector())) == 2
     assert library.people_and_questions() == before
+
+
+def test_a_movie_is_one_result_with_its_most_similar_moment(library: Library):
+    example = library.photo(EXAMPLE)[0]
+    faces = library.movie(like(0.6), like(0.9), like(0.8))
+    found = library.by_face(example).json()
+    assert (found["total"], [photo["face_id"] for photo in found["photos"]]) == (1, [faces[1]])

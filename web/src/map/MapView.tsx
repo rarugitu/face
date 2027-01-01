@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Area, type Circle, previewAddress } from "../api";
 import type { Size } from "../parts/gestures";
 import { text } from "../text";
+import type { Kinds } from "../text/kinds";
 import { MapCanvas } from "./MapCanvas";
 import "./map.css";
 import { useMapMoves } from "./useMapMoves";
@@ -41,6 +42,8 @@ export function MapView(props: {
   all: Area | null;
   /** Where most of them are. */
   most: Area | undefined;
+  /** What there is on it. */
+  kinds: Kinds;
   chosen: CircleId | undefined;
   onView: (view: View) => void;
   onChoose: (circle: CircleId) => void;
@@ -141,7 +144,8 @@ export function MapView(props: {
 
   const isClosest = !!view && view.zoom >= LARGEST_ZOOM;
   const isFarthest = !!view && view.zoom <= smallestZoom(size) + 1e-6;
-  const nameOf = ({ photos, town }: Circle) => text.photosNear(photos, town);
+  const nameOf = ({ photos, movies, town }: Circle) =>
+    text.photosNear(photos, town, movies);
   return (
     <div className="map-with-tools">
       {/* The keys only work in here. */}
@@ -150,7 +154,7 @@ export function MapView(props: {
         ref={box}
         className="map"
         role="group"
-        aria-label={text.map}
+        aria-label={text.map(props.kinds)}
         aria-describedby="map-keys"
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
@@ -213,6 +217,7 @@ export function MapView(props: {
           {map.part &&
             text.photosHere(
               shown.reduce((sum, { circle }) => sum + circle.photos, 0),
+              shown.reduce((sum, { circle }) => sum + circle.movies, 0),
             )}
         </span>
       </div>

@@ -46,16 +46,23 @@ class Library:
         )
 
     def photo(
-        self, *people: int, taken: datetime | None = NOON, place: int | str | None = None
+        self,
+        *people: int,
+        taken: datetime | None = NOON,
+        place: int | str | None = None,
+        movie: bool = False,
     ) -> int:
         """Each person gets a face of their own."""
         photo_id = self.run(
             "INSERT INTO photos (content_hash, width, height, taken_at, latitude, longitude,"
-            " place_id) VALUES (sha256(gen_random_uuid()::text::bytea), 1, 1, :taken,"
-            " :degrees, :degrees, :place) RETURNING id",
+            " place_id, kind, length_ms, preview_at_ms)"
+            " VALUES (sha256(gen_random_uuid()::text::bytea), 1, 1, :taken, :degrees,"
+            " :degrees, :place, :kind, :time, :time) RETURNING id",
             taken=taken,
             degrees=None if place is None else 10.0,
             place=place if isinstance(place, int) else None,
+            kind="movie" if movie else "photo",
+            time=0 if movie else None,
         )
         for person in people:
             face = self.face(photo_id)
@@ -254,11 +261,18 @@ class MadeUp:
     taken: datetime | None
     place: int | str | None
     people: set[int] = field(default_factory=set[int])
+    movie: bool = False
+
+    @property
+    def kind(self) -> str:
+        return "movie" if self.movie else "photo"
 
 
 def kinds_of(photo: MadeUp, search: dict[str, Any]) -> tuple[str | None, str | None] | None:
     """Which of the counts has this photo: (None, None) is the result, and None is not at all."""
     if not set(search["with"]) <= photo.people or set(search["without"]) & photo.people:
+        return None
+    if search.get("kind", photo.kind) != photo.kind:
         return None
     day = place = None
     first, last = search.get("from"), search.get("to")
@@ -303,6 +317,9 @@ def random_search(chance: random.Random, people: list[int]) -> dict[str, Any]:
         search["country"] = chance.choice(["PL", "FR"])
     if kind in ("town", "both"):
         search["town"] = chance.choice(list(COUNTRIES))
+    kind = chance.choice([None, None, None, "photo", "movie"])
+    if kind:
+        search["kind"] = kind
     return search
 
 
@@ -316,7 +333,9 @@ def test_combinations_give_the_same_as_a_simple_search(library: Library):
             taken = datetime(2023, 1, 1) + timedelta(hours=6 * chance.randrange(48))
         place = chance.choice([KRAKOW, GDANSK, PARIS, AT_SEA, None])
         shown = {person for person in people if chance.random() < 0.5}
-        album.append(MadeUp(library.photo(*shown, taken=taken, place=place), taken, place, shown))
+        movie = chance.random() < 0.3
+        number = library.photo(*shown, taken=taken, place=place, movie=movie)
+        album.append(MadeUp(number, taken, place, shown, movie))
     album.sort(key=lambda photo: (photo.taken or datetime.min, photo.id), reverse=True)
 
     found_something = 0
@@ -324,6 +343,7 @@ def test_combinations_give_the_same_as_a_simple_search(library: Library):
         search = random_search(chance, people)
         kinds = [(photo.id, kinds_of(photo, search)) for photo in album]
         expected = [number for number, kind in kinds if kind == (None, None)]
+        movies = sum(photo.movie for photo in album if photo.id in expected)
         counts: dict[Any, int] = {}
         for _, kind in kinds:
             if kind not in (None, (None, None)):
@@ -334,7 +354,7 @@ def test_combinations_give_the_same_as_a_simple_search(library: Library):
         while True:
             answer = library.search(**search, **after, limit=chance.choice([7, 60, 200]))
             found += [photo["id"] for photo in answer["photos"]]
-            assert answer["total"] == len(expected), search
+            assert (answer["total"], answer["movies"]) == (len(expected), movies), search
             assert left_out(answer) == counts, search
             if answer["next"] is None:
                 break
@@ -447,6 +467,7 @@ def test_wrong_values_and_unknown_names_are_refused(library: Library, query: str
 def test_choices_of_an_empty_library(library: Library):
     assert library.client.get("/api/search/choices").json() == {
         "photos": 0,
+        "movies": 0,
         "first_day": None,
         "last_day": None,
         "without_date": 0,
@@ -462,6 +483,7 @@ def test_choices_are_what_occurs_in_the_library(library: Library):
     library.photo(taken=None)
     assert library.client.get("/api/search/choices").json() == {
         "photos": 7,
+        "movies": 0,
         "first_day": "2023-07-02",
         "last_day": "2023-07-09",
         "without_date": 1,
@@ -508,3 +530,16 @@ def test_a_search_in_1000_photos_takes_less_than_half_a_second(library: Library)
     start = time.perf_counter()
     assert library.search(query)["total"] > 0
     assert time.perf_counter() - start < 0.5
+
+
+def test_a_movie_with_many_moments_of_a_person_is_one_result(library: Library):
+    """M7. The same for everyone who is in it."""
+    anna, tom = library.person("Anna"), library.person("Tom")
+    movie = library.photo(anna, anna, tom, anna, tom)
+    library.run(
+        "UPDATE photos SET kind = 'movie', length_ms = 9000, preview_at_ms = 0 WHERE id = :id",
+        id=movie,
+    )
+    for people in ([anna], [anna, tom]):
+        found = library.client.get("/api/search", params={"with": people}).json()
+        assert ([photo["id"] for photo in found["photos"]], found["total"]) == ([movie], 1)

@@ -63,8 +63,10 @@ RIGHTS = {
     "GET /api/photos": Who.VISITOR,
     "GET /api/photos/{photo_id}": Who.VISITOR,
     "GET /api/photos/{photo_id}/preview": Who.VISITOR,
+    "GET /api/photos/{photo_id}/stills/{at_ms}": Who.VISITOR,
     "GET /api/photos/{photo_id}/neighbours": Who.VISITOR,
     "GET /api/photos/{photo_id}/full": Who.VISITOR,
+    "GET /api/photos/{photo_id}/movie": Who.VISITOR,
     "GET /api/photos/{photo_id}/original": Who.VISITOR,
     "GET /api/photos/{photo_id}/original/state": Who.VISITOR,
     # Searching

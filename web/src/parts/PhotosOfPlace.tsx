@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
-import { previewAddress, type ResultPage } from "../api";
+import type { ResultPage } from "../api";
 import { text } from "../text";
 import { FaceLink } from "./FaceLink";
 import { PhotoGrid } from "./PhotoGrid";
@@ -87,12 +87,7 @@ export function PhotosOfPlace<Found extends ResultPage>(props: {
           <PhotoGrid
             addressOf={viewer.addressOf}
             state={{ ...state, before: answer?.before }}
-            photos={found.photos.map((photo) => ({
-              id: photo.id,
-              preview: previewAddress(photo.id),
-              takenAt: photo.taken_at,
-              copies: photo.copies,
-            }))}
+            photos={found.photos}
           />
           <ResultPages
             isFirst={!after}
@@ -112,6 +107,7 @@ export function PhotosOfPlace<Found extends ResultPage>(props: {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={neighbours.previous}
           next={neighbours.next}
           onMove={viewer.move}

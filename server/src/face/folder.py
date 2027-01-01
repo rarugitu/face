@@ -2,7 +2,7 @@
 
 A check only looks at names, sizes and times. It reads a file only when that can show that it is a
 photo we already know. When in doubt it changes nothing: a photo is never removed here, except by
-`forget`, when the owner asks for it.
+`forget`, when the owner asks for it. The one exception is `forget_halves`.
 
 `folders.py` says which folders there are. Each is checked for itself.
 """
@@ -10,9 +10,10 @@ photo we already know. When in doubt it changes nothing: a photo is never remove
 import hashlib
 import logging
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 from sqlalchemy import Engine, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -29,9 +30,18 @@ from face.library import (
     remove_gone_photos,
     save_files,
 )
-from face.photos import sort_names
+from face.photos import LARGEST_HALF, LONGEST_HALF, live_halves, sort_names
 from face.storage import Storage
-from face.tables import FolderProblem, Photo, PhotoFile, Source, SourceKind
+from face.tables import (
+    Answer,
+    Face,
+    FolderProblem,
+    Photo,
+    PhotoFile,
+    PhotoKind,
+    Source,
+    SourceKind,
+)
 from face.times import same_time
 
 log = logging.getLogger("face.folder")
@@ -39,6 +49,7 @@ log = logging.getLogger("face.folder")
 # What a Synology NAS keeps for itself: small copies of the photos, deleted files, and old versions.
 FOLDERS_OF_THE_NAS = {"@eaDir", "#recycle", "#snapshot", "@tmp", "@sharebin"}
 CHECK_LOCK = 7_301  # any fixed number: only one check runs at a time
+PART = 1024**2  # bytes to read at once
 AT_ONCE = 1000  # rows. More would be too many for one question to the database.
 
 
@@ -61,6 +72,8 @@ class Listing:
     files: dict[str, Found] = field(default_factory=dict[str, Found])
     # Folders and files that exist but cannot be looked at now. Nothing in them counts as missing.
     unreadable: set[str] = field(default_factory=set[str])
+    # The movie halves of Live Photos, which are not among the files.
+    halves: dict[str, Found] = field(default_factory=dict[str, Found])
 
     def may_hold(self, path: str) -> bool:
         parents = {str(parent) for parent in PurePosixPath(path).parents}
@@ -116,8 +129,12 @@ def list_folder(
             waiting.append((Path(entry.path), place / storable(entry.name)))
         elif entry.is_file(follow_symlinks=False):
             files[entry.name] = entry
-    photos, unsupported = sort_names(files)
-    for names, supported in ((photos, True), (unsupported, False)):
+    known, unsupported = sort_names(files)
+    for names, supported, found in (
+        (known, True, listing.files),
+        (unsupported, False, listing.files),
+        (sorted(live_halves(files)), True, listing.halves),
+    ):
         for name in names:
             path = str(place / storable(name))
             try:
@@ -131,20 +148,34 @@ def list_folder(
                 continue
             # A name that is not proper text cannot be stored, so its file cannot be found again.
             readable = supported and storable(name) == name and storable(str(place)) == str(place)
-            listing.files[path] = Found(details.st_size, details.st_mtime_ns, readable)
+            if found is listing.halves and details.st_size > LARGEST_HALF:
+                listing.files[path] = Found(details.st_size, details.st_mtime_ns, readable)
+            else:
+                found[path] = Found(details.st_size, details.st_mtime_ns, readable)
 
 
 def storable(name: str) -> str:
     return os.fsencode(name).decode("utf-8", "replace")
 
 
-def hash_file(path: Path) -> bytes | None:
+def hash_file(path: Path, go_on: Callable[[], None]) -> bytes | None:
     """The same hash as in face.photos, without holding the whole file in memory."""
     try:
         with path.open("rb") as file:
-            return hashlib.file_digest(file, "sha256").digest()
+            return hash_parts(file, go_on)
+    except reach.NoAnswer:  # from `go_on`, when nobody waits any more
+        raise
     except OSError:
         return None
+
+
+def hash_parts(file: BinaryIO, go_on: Callable[[], None]) -> bytes:
+    """`go_on` is called often, because a long movie on a NAS takes minutes."""
+    content_hash = hashlib.sha256()
+    while part := file.read(PART):
+        content_hash.update(part)
+        go_on()
+    return content_hash.digest()
 
 
 def connect(engine: Engine, name: str = FOLDER) -> None:
@@ -261,6 +292,7 @@ def check(
                 select(PhotoFile.size).where(PhotoFile.photo_id.is_not(None)).distinct()
             )
         )
+        keep_movies(session, source_id, listing)
     if not listing.files and not (may_be_empty and all(file.missing for file in known.values())):
         # What a folder looks like when its disk is not connected.
         raise Unavailable(FolderProblem.EMPTY)
@@ -319,10 +351,62 @@ def check(
                     update(PhotoFile).where(PhotoFile.id.in_(some)).values(missing_since=since)
                 )
         forget_needless_files(session)
+    forget_halves(engine, source_id, listing.halves.keys())
     log.info(
         "Photo folder checked: %d files, %d new, %d changed, %d missing",
         *(len(listing.files), len(new), len(changed), len(missing)),
     )
+
+
+def scanned_halves(session: Session, source_id: int, paths: Iterable[str]) -> dict[str, int]:
+    """The movies among these files that were scanned already, because their photo came later."""
+    found: dict[str, int] = {}
+    for some in in_parts(list(paths)):
+        rows = session.execute(
+            select(PhotoFile.path, Photo.id)
+            .join(Photo, Photo.id == PhotoFile.photo_id)
+            .where(PhotoFile.source_id == source_id, PhotoFile.path.in_(some))
+            .where(Photo.kind == PhotoKind.MOVIE)
+        )
+        found |= {row.path: row.id for row in rows}
+    return found
+
+
+def movies_to_keep(session: Session, movie_ids: Iterable[int]) -> set[int]:
+    """Those that are too long for the half of a Live Photo, so they only have the name of a photo,
+    and those that somebody has said something about (P5)."""
+    answered = select(Answer.id).join(Face, Face.id == Answer.face_id)
+    return set(
+        session.scalars(
+            select(Photo.id).where(
+                Photo.id.in_(list(movie_ids)),
+                (Photo.length_ms > LONGEST_HALF)
+                | answered.where(Face.photo_id == Photo.id).exists(),
+            )
+        )
+    )
+
+
+def keep_movies(session: Session, source_id: int, listing: Listing) -> None:
+    """Not everything that is called like the movie half of a Live Photo goes."""
+    halves = scanned_halves(session, source_id, listing.halves)
+    stays = movies_to_keep(session, halves.values())
+    for path, movie_id in halves.items():
+        if movie_id in stays:
+            listing.files[path] = listing.halves.pop(path)
+
+
+def forget_halves(engine: Engine, source_id: int, paths: Collection[str]) -> None:
+    """Removes the others from the library, where the software alone had put them. That loses
+    nothing, and otherwise the owner would hear that a movie is missing. The scanner deletes their
+    previews when it tidies up."""
+    if not paths:
+        return
+    with Session(engine) as session, session.begin():
+        wait_for_other_changes(session)
+        halves = set(scanned_halves(session, source_id, paths).values())
+        # Asked again, because an answer can have come since the check began.
+        remove_gone_photos(session, list(halves - movies_to_keep(session, halves)))
 
 
 def in_parts[T](everything: list[T]) -> Iterable[list[T]]:
@@ -345,7 +429,7 @@ def read_all(
         hashes: dict[str, bytes | None] = {}
         for path in paths:
             go_on()
-            hashes[path] = hash_file(root / path)
+            hashes[path] = hash_file(root / path, go_on)
         return hashes
 
     try:

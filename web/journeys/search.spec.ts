@@ -69,7 +69,7 @@ test.afterEach(async ({ page }) => {
 
 test("a search is opened again from its address", async ({ page }) => {
   await page.getByRole("link", { name: text.search, exact: true }).click();
-  const people = page.getByRole("group", { name: text.peopleInPhoto });
+  const people = page.getByRole("group", { name: text.peopleInPhoto() });
   const find = people.getByLabel(text.findPerson);
   await find.fill("example");
   await find.press("Enter");
@@ -94,7 +94,7 @@ test("a search is opened again from its address", async ({ page }) => {
     other.getByRole("img", { name: text.photoFrom("July 1, 2023") }),
   ).toBeVisible();
   await expect(
-    other.getByText(text.chosenPeople(text.peopleInPhoto, [NAME])),
+    other.getByText(text.chosenPeople(text.peopleInPhoto(), [NAME])),
   ).toBeVisible();
   await expect(other.getByLabel(text.firstDay, { exact: true })).toHaveValue(
     "2023-07-01",
@@ -151,7 +151,7 @@ test("an empty result explains what to change", async ({ page }) => {
   await page.goto(
     `/search?with=${String(person)}&from=1990-01-01&to=1990-12-31`,
   );
-  await expect(headline(page)).toHaveText(text.nothingFound);
+  await expect(headline(page)).toHaveText(text.nothingFound());
   const days = text.conditions.days("January 1, 1990", "December 31, 1990");
   await page
     .getByRole("link", { name: text.removeCondition(days, 2) })
@@ -172,9 +172,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/search");
     await expect(headline(page)).toBeVisible();
-    await page.getByText(text.chosenPeople(text.peopleNotInPhoto, [])).click();
+    await page
+      .getByText(text.chosenPeople(text.peopleNotInPhoto(), []))
+      .click();
     await expect(
-      page.getByRole("group", { name: text.peopleNotInPhoto }),
+      page.getByRole("group", { name: text.peopleNotInPhoto() }),
     ).toBeVisible();
     await expectNoProblems();
 
@@ -183,7 +185,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectNoProblems();
 
     await page.goto(`/search?without=${String(person)}&country=PL`);
-    await expect(headline(page)).toHaveText(text.nothingFound);
+    await expect(headline(page)).toHaveText(text.nothingFound());
     await expectNoProblems();
 
     await page.goto("/search?from=2023-07-02&to=2023-07-01");

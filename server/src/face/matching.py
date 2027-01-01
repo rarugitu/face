@@ -8,6 +8,10 @@ Two parts that work differently:
 - **Groups.** What is left over is put into groups of similar faces, one face at a time. Groups
   depend a little on that order, because they stay as they are while the library grows.
 
+A movie is a photo here, and each moment of it a face (M6). Two things differ, because someone can
+come and go in a movie: only moments that overlap are like two faces in one photo, and the app asks
+about one moment of a movie at a time for each person.
+
 Photos that are copies of another one (`copies.py`) are left out, as if they were not there. What
 people said about a face in a copy counts for the same face in the photo that is shown.
 
@@ -44,6 +48,7 @@ from face.tables import (
     OpenQuestion,
     Person,
     Photo,
+    PhotoKind,
     UndoneAnswer,
 )
 from face.twins import bring_along, copies_of_faces, shown_face_of, shown_faces
@@ -58,11 +63,30 @@ class Rules:
     lower: float  # from here on, the app asks
     group: float  # from here on, two unnamed faces count as similar
     size: int = 128  # how many numbers the model gives for each face
+    movies: tuple[float, float] | None = None  # upper and lower, if movies need their own
+
+    def limits(self, in_movie: bool) -> tuple[float, float]:
+        """The upper and the lower one."""
+        return self.movies if in_movie and self.movies else (self.upper, self.lower)
+
+    @property
+    def lowest(self) -> float:
+        """Below this, no face says anything about another one."""
+        return min(self.lower, self.limits(in_movie=True)[1])
 
     @property
     def key(self) -> str:
         """Stored with each photo. When it changes, the software's guesses are made again."""
-        return f"{self.model} {self.upper} {self.lower} {self.group}"
+        return self._key(in_movie=False)
+
+    @property
+    def movie_key(self) -> str:
+        """The same for movies. So other limits for movies leave the photos alone."""
+        return self._key(in_movie=True)
+
+    def _key(self, in_movie: bool) -> str:
+        upper, lower = self.limits(in_movie)
+        return f"{self.model} {upper} {lower} {self.group}"
 
 
 # The first two limits were measured by the prototype, and may change after the trial with 1,000
@@ -91,6 +115,28 @@ Ints = NDArray[np.int64]
 
 class Gone(Exception):  # noqa: N818  # not an error
     """The face or person no longer exists. The software may have joined two groups, for example."""
+
+
+class Place(NamedTuple):
+    """Where a face is: in a photo, or in a movie for some time."""
+
+    photo_id: int
+    time: tuple[int, int] | None = None  # only in movies: when the face came, and when it went
+
+    def meets(self, other: Place) -> bool:
+        """Whether both faces are in one picture, so that they are almost never the same person.
+
+        Moments that only touch count too: both faces were found in the picture at that time.
+        """
+        if self.photo_id != other.photo_id:
+            return False
+        if self.time is None or other.time is None:
+            return True
+        return self.time[0] <= other.time[1] and other.time[0] <= self.time[1]
+
+
+# The same in SQL, for the faces `f` and `other` of one photo. Photos have no times.
+MEETS = "(f.seen_from_ms <= other.seen_to_ms AND f.seen_to_ms >= other.seen_from_ms) IS NOT FALSE"
 
 
 class NewAnswer(NamedTuple):
@@ -279,15 +325,24 @@ def similar_faces(session: Session, vector: Sequence[float]) -> list[SimilarFace
     """
     rows = session.execute(
         text("""
-            SELECT * FROM (
-                SELECT v.face_id, f.photo_id, -(v.vector <#> CAST(:vector AS vector)) AS similarity
+            SELECT face_id, photo_id, similarity FROM (
+                SELECT v.face_id, f.photo_id, f.seen_from_ms IS NOT NULL AS in_movie,
+                -(v.vector <#> CAST(:vector AS vector)) AS similarity
                 FROM face_vectors v JOIN faces f ON f.id = v.face_id
                 WHERE v.model = :model
                 AND f.photo_id NOT IN (SELECT id FROM photos WHERE copy_of IS NOT NULL)
             ) AS compared
-            WHERE similarity >= :lower ORDER BY similarity DESC, face_id
+            WHERE similarity >= :lowest  -- twice as fast, because it needs no join
+            AND similarity >= CASE WHEN in_movie THEN :movie_lower ELSE :lower END
+            ORDER BY similarity DESC, face_id
         """),
-        {"vector": Vector(list(vector)).to_text(), "model": RULES.model, "lower": RULES.lower},
+        {
+            "vector": Vector(list(vector)).to_text(),
+            "model": RULES.model,
+            "lowest": RULES.lowest,
+            "lower": RULES.lower,
+            "movie_lower": RULES.limits(in_movie=True)[1],
+        },
     )
     return [SimilarFace(*row) for row in rows]
 
@@ -303,9 +358,9 @@ def recognise(session: Session, vectors: Sequence[Sequence[float]]) -> list[int 
         return [None] * len(vectors)
     # As exact as they would be in the database.
     stored = np.array(vectors, dtype=np.float32).astype(np.float64)
-    faces = [(number, 0) for number in range(len(vectors))]
-    decisions = compare_with_people(faces, stored, {}, set(), confirmed, set(), RULES)
-    return [decisions[number].person_id for number, _ in faces]
+    faces = {number: Place(0) for number in range(len(vectors))}
+    decisions = compare_with_people(faces, stored, {}, [], confirmed, set(), RULES)
+    return [decisions[number].person_id for number in faces]
 
 
 def rebuild(session: Session) -> None:
@@ -359,7 +414,8 @@ def next_photo(session: Session, rules: Rules) -> int | None:
     return session.scalar(
         text("""
             SELECT p.id FROM photos p
-            WHERE (p.matched_with IS DISTINCT FROM :key OR p.match_again)
+            WHERE (p.match_again OR p.matched_with IS DISTINCT FROM
+                CASE p.kind WHEN 'movie' THEN :movie_key ELSE :key END)
             AND p.copy_of IS NULL
             AND EXISTS (SELECT FROM faces f WHERE f.photo_id = p.id)
             AND NOT EXISTS (
@@ -369,21 +425,22 @@ def next_photo(session: Session, rules: Rules) -> int | None:
             )
             ORDER BY p.id DESC LIMIT 1
         """),
-        {"key": rules.key, "model": rules.model},
+        {"key": rules.key, "movie_key": rules.movie_key, "model": rules.model},
     )
 
 
 def match_photo(session: Session, photo_id: int, rules: Rules) -> None:
     before = session.execute(
-        select(Photo.matched_with).where(Photo.id == photo_id, Photo.copy_of.is_(None))
+        select(Photo.matched_with, Photo.kind).where(Photo.id == photo_id, Photo.copy_of.is_(None))
     ).one_or_none()
     if before is None:
         return  # deleted a moment ago, or another copy is shown now
-    is_new = before.matched_with != rules.key
+    key = rules.movie_key if before.kind is PhotoKind.MOVIE else rules.key
+    is_new = before.matched_with != key
     update_matches(session, {photo_id}, rules)
     left = session.execute(
         text("""
-            SELECT f.id, fp.person_id FROM faces f
+            SELECT f.id, fp.person_id, f.seen_from_ms, f.seen_to_ms FROM faces f
             LEFT JOIN face_people fp ON fp.face_id = f.id
             WHERE f.photo_id = :photo
             AND NOT EXISTS (SELECT FROM questions q WHERE q.face_id = f.id)
@@ -397,11 +454,15 @@ def match_photo(session: Session, photo_id: int, rules: Rules) -> None:
         """),
         {"photo": photo_id},
     ).all()
-    for face_id, group_id in left:
-        put_in_group(session, face_id, photo_id, group_id, is_new, rules)
+    for face_id, group_id, *seen in left:
+        put_in_group(session, face_id, place_of(photo_id, *seen), group_id, is_new, rules)
     session.execute(
-        update(Photo).where(Photo.id == photo_id).values(matched_with=rules.key, match_again=False)
+        update(Photo).where(Photo.id == photo_id).values(matched_with=key, match_again=False)
     )
+
+
+def place_of(photo_id: int, came: int | None, went: int | None) -> Place:
+    return Place(photo_id, None if came is None or went is None else (came, went))
 
 
 def before_faces_go(session: Session, face_ids: Sequence[int]) -> set[int]:
@@ -483,7 +544,7 @@ def photos_of_guesses(session: Session, people: set[int]) -> set[int]:
 def photos_near(session: Session, face_ids: set[int], rules: Rules) -> set[int]:
     """Photos with a face that can change when these faces are confirmed, or no longer are.
 
-    A confirmed face below the lower limit never decides anything. So these are all of them.
+    A confirmed face below the lowest limit never decides anything. So these are all of them.
     """
     if not face_ids:
         return set()
@@ -503,7 +564,7 @@ def photos_near(session: Session, face_ids: set[int], rules: Rules) -> set[int]:
                 {
                     "faces": list(face_ids),
                     "model": rules.model,
-                    "lower": rules.lower - SLACK,
+                    "lower": rules.lowest - SLACK,
                 },
             )
         )
@@ -526,7 +587,7 @@ def photos_near(session: Session, face_ids: set[int], rules: Rules) -> set[int]:
     step = max(1, CHUNK // len(others))
     for start in range(0, len(faces), step):
         some = vectors[start : start + step].astype(np.float32)
-        near |= (small @ some.T).max(axis=1) >= rules.lower - SLACK
+        near |= (small @ some.T).max(axis=1) >= rules.lowest - SLACK
     return photos_of(session, [int(face) for face in others[near]])
 
 
@@ -624,7 +685,11 @@ def decide(
     """Who each face in these photos is. None when the model has not seen a face."""
     faces = session.execute(
         text("""
-            SELECT f.id, f.photo_id, vector_send(v.vector) AS vector
+            SELECT f.id, f.photo_id, f.seen_from_ms, f.seen_to_ms,
+            vector_send(v.vector) AS vector,
+            CASE WHEN v.vector IS NULL AND f.seen_from_ms IS NOT NULL THEN (
+                SELECT q.person_id FROM questions q WHERE q.face_id = f.id
+            ) END AS asked_about
             FROM faces f LEFT JOIN face_vectors v ON v.face_id = f.id AND v.model = :model
             WHERE f.photo_id = ANY(:photos)
             AND f.photo_id NOT IN (SELECT id FROM photos WHERE copy_of IS NOT NULL)
@@ -638,20 +703,26 @@ def decide(
     )
 
     decisions: dict[int, Decision | None] = {}
-    taken: set[tuple[int, int]] = set()  # photo and person
+    places = {
+        face.id: place_of(face.photo_id, face.seen_from_ms, face.seen_to_ms) for face in faces
+    }
+    taken: list[tuple[int, Place]] = []  # by a person
+    asked: set[tuple[int, int]] = set()  # movie and person, in a question that stays open
     unknown: list[Row[Any]] = []
     for face in faces:
         if person_id := confirmed.person_of.get(face.id):
             decisions[face.id] = Decision(person_id, DecidedBy.USER)
-            taken.add((face.photo_id, person_id))
+            taken.append((person_id, places[face.id]))
         elif face.vector is None:
             decisions[face.id] = None
+            if face.asked_about and face.asked_about not in answers.get(face.id, {}):
+                asked.add((face.photo_id, face.asked_about))
         else:
             decisions[face.id] = NOBODY
             unknown.append(face)
     if unknown and len(confirmed.people):
         decisions |= compare_with_people(
-            [(face.id, face.photo_id) for face in unknown],
+            {face.id: places[face.id] for face in unknown},
             as_matrix([face.vector for face in unknown]),
             answers,
             taken,
@@ -659,36 +730,60 @@ def decide(
             can_ask_about,
             rules,
         )
+        ask_once_in_each_movie(places, decisions, asked)
     return decisions
 
 
+def ask_once_in_each_movie(
+    places: dict[int, Place], decisions: dict[int, Decision | None], asked: set[tuple[int, int]]
+) -> None:
+    """Leaves only the most similar doubtful moment of each person and movie (M6).
+
+    The answer often settles the other ones, which have the same light and clothes. Until it is
+    their turn, they are faces like any that belong to nobody, so the scanner groups them.
+    """
+    doubtful = [
+        (-(decision.similarity or 0), face_id, decision.ask_about)
+        for face_id, decision in decisions.items()
+        if decision and decision.ask_about is not None and places[face_id].time
+    ]
+    for _, face_id, person_id in sorted(doubtful):
+        question = (places[face_id].photo_id, person_id)
+        if question in asked:
+            decisions[face_id] = NOBODY
+        asked.add(question)
+
+
 def compare_with_people(
-    faces: Sequence[tuple[int, int]],
+    faces: dict[int, Place],
     vectors: Floats,
     answers: dict[int, dict[int, tuple[AnswerKind, int]]],
-    taken: set[tuple[int, int]],
+    taken: Iterable[tuple[int, Place]],
     confirmed: Confirmed,
     can_ask_about: set[int],
     rules: Rules,
 ) -> dict[int, Decision]:
     """Who these faces are, which nobody has confirmed. There has to be a confirmed one to compare.
 
-    `faces` has the numbers of each face and its photo, and `vectors` a row for each. `taken` has
-    each photo and person for which someone has confirmed another face.
+    `faces` has the number and place of each face, and `vectors` a row for each. `taken` has each
+    person and place where someone has confirmed another face.
 
     Two faces in one photo are almost never the same person. So only the most similar one is added
     to a person, and not even that when someone has confirmed another face there. The app asks
-    about the others instead of dropping them, because of mirrors and collages.
+    about the others instead of dropping them, because of mirrors and collages. In a movie, this
+    counts for moments that overlap.
     """
-    decisions = dict.fromkeys((face_id for face_id, _ in faces), NOBODY)
-    taken = set(taken)
+    decisions = dict.fromkeys(faces, NOBODY)
+    used: dict[tuple[int, int], list[Place]] = {}  # of each person in each photo
+    for person_id, place in taken:
+        used.setdefault((person_id, place.photo_id), []).append(place)
 
     def ask(person_id: int, similarity: float) -> Decision:
         if person_id in can_ask_about:
             return Decision(ask_about=person_id, similarity=similarity)
         return NOBODY
 
-    photo_of = dict(faces)
+    numbers = list(faces)
     clear: list[tuple[float, int, int]] = []  # similarity, face and person
     people, starts = np.unique(confirmed.people, return_index=True)
     column = {int(person_id): number for number, person_id in enumerate(people)}
@@ -697,14 +792,15 @@ def compare_with_people(
         similarity = compare(vectors[start : start + step], confirmed.vectors)
         # The most similar confirmed face of each person, and not an average (P6).
         per_person = np.maximum.reduceat(similarity, starts, axis=1)
-        for row, (face_id, _) in enumerate(faces[start : start + step]):
+        for row, face_id in enumerate(numbers[start : start + step]):
+            upper, lower = rules.limits(in_movie=faces[face_id].time is not None)
             given = answers.get(face_id, {})
             for person_id, (answer, _) in given.items():
                 if answer is AnswerKind.NO and person_id in column:
                     per_person[row, column[person_id]] = -np.inf
             number = int(per_person[row].argmax())
             person_id, best = int(people[number]), float(per_person[row, number])
-            if best < rules.lower:
+            if best < lower:
                 continue
             if person_id in given:
                 # "Not sure". The software does not decide what a person left open. It asks again
@@ -712,19 +808,20 @@ def compare_with_people(
                 is_later = (confirmed.people == person_id) & (
                     confirmed.answers > given[person_id][1]
                 )
-                if similarity[row, is_later].max(initial=-np.inf) >= rules.upper:
+                if similarity[row, is_later].max(initial=-np.inf) >= upper:
                     decisions[face_id] = ask(person_id, best)
-            elif best >= rules.upper:
+            elif best >= upper:
                 clear.append((best, face_id, person_id))
             else:
                 decisions[face_id] = ask(person_id, best)
 
     for best, face_id, person_id in sorted(clear, key=lambda match: (-match[0], match[1])):
-        place = (photo_of[face_id], person_id)
-        if place in taken:
+        place = faces[face_id]
+        others = used.setdefault((person_id, place.photo_id), [])
+        if any(place.meets(other) for other in others):
             decisions[face_id] = ask(person_id, best)
         else:
-            taken.add(place)
+            others.append(place)
             decisions[face_id] = Decision(person_id, DecidedBy.SOFTWARE, similarity=best)
     return decisions
 
@@ -864,13 +961,13 @@ class Neighbour(NamedTuple):
 
 
 def put_in_group(
-    session: Session, face_id: int, photo_id: int, group_id: int | None, is_new: bool, rules: Rules
+    session: Session, face_id: int, place: Place, group_id: int | None, is_new: bool, rules: Rules
 ) -> None:
     """Finds a place for a face that belongs to nobody we know.
 
     A face joins a group when it is similar to more than half of the group's faces, so one face
     between two people cannot connect them. It never joins a group that has another face from the
-    same photo, or one that a person has ruled out for it.
+    same photo, or in a movie from the same time, or one that a person has ruled out for it.
     """
     if group_id is not None:
         if not is_new:
@@ -883,7 +980,7 @@ def put_in_group(
             )
             remove_needless_groups(session, {group_id})
             group_id = None
-    neighbours = find_neighbours(session, face_id, photo_id, group_id, rules)
+    neighbours = find_neighbours(session, face_id, place, group_id, rules)
     if group_id is None:
         if not neighbours:
             return  # on its own, until a similar face appears
@@ -899,20 +996,24 @@ def put_in_group(
 
 
 def find_neighbours(
-    session: Session, face_id: int, photo_id: int, group_id: int | None, rules: Rules
+    session: Session, face_id: int, place: Place, group_id: int | None, rules: Rules
 ) -> list[Neighbour]:
     """The one with the most similar face comes first, and groups before single faces.
 
     Faces of photos that are still waiting are left out, unless they are in a group already. Their
-    turn comes, and they may turn out to be someone we know.
+    turn comes, and they may turn out to be someone we know. In the movie of this face, the moments
+    before it had their turn.
     """
+    came, went = place.time or (None, None)
     given = newest_answers(session, [face_id]).get(face_id, {})
     ruled_out = [person for person, (answer, _) in given.items() if answer is not AnswerKind.YES]
     # NOT IN is not a join on purpose, as in photos_near.
     rows = session.execute(
-        text("""
+        text(f"""
             WITH this AS MATERIALIZED (
                 SELECT vector FROM face_vectors WHERE face_id = :face AND model = :model
+            ), other AS MATERIALIZED (
+                SELECT CAST(:came AS bigint) AS seen_from_ms, CAST(:went AS bigint) AS seen_to_ms
             ), groups AS MATERIALIZED (
                 SELECT p.id FROM people p
                 WHERE p.name IS NULL AND p.id IS DISTINCT FROM CAST(:group AS bigint)
@@ -932,7 +1033,10 @@ def find_neighbours(
                 SELECT NULL::bigint AS person_id, c.face_id, c.similarity AS best
                 FROM compared c JOIN faces f ON f.id = c.face_id JOIN photos p ON p.id = f.photo_id
                 WHERE c.similarity >= :limit AND p.copy_of IS NULL
-                AND f.photo_id <> :photo AND p.matched_with = :key AND NOT p.match_again
+                AND CASE WHEN f.photo_id = :photo
+                THEN f.id < :face AND NOT (SELECT {MEETS} FROM other)
+                ELSE NOT p.match_again
+                AND p.matched_with = CASE p.kind WHEN 'movie' THEN :movie_key ELSE :key END END
                 AND NOT EXISTS (SELECT FROM face_people fp WHERE fp.face_id = c.face_id)
                 AND NOT EXISTS (SELECT FROM questions q WHERE q.face_id = c.face_id)
             )
@@ -940,18 +1044,22 @@ def find_neighbours(
                 SELECT * FROM grouped WHERE NOT EXISTS (
                     SELECT FROM face_people fp JOIN faces f ON f.id = fp.face_id
                     WHERE fp.person_id = grouped.person_id AND f.photo_id = :photo
+                    AND (SELECT {MEETS} FROM other)
                 )
                 UNION ALL SELECT * FROM alone
             ) AS found ORDER BY best DESC, person_id, face_id
-        """),
+        """),  # noqa: S608
         {
             "face": face_id,
-            "photo": photo_id,
+            "photo": place.photo_id,
+            "came": came,
+            "went": went,
             "group": group_id,
             "ruled_out": ruled_out,
             "model": rules.model,
             "limit": rules.group,
             "key": rules.key,
+            "movie_key": rules.movie_key,
         },
     )
     return [Neighbour(person_id, [face] if face else []) for person_id, face in rows]
@@ -995,13 +1103,13 @@ def join(session: Session, group_id: int, other: Neighbour, rules: Rules) -> int
 
 
 def can_join(session: Session, group_id: int, faces: list[int]) -> bool:
-    """Not when both are in one photo, or when a person has ruled one of these faces out."""
+    """Not when both are in one picture, or when a person has ruled one of these faces out."""
     return not session.scalar(
         text(f"""
             SELECT EXISTS (
                 SELECT FROM face_people fp JOIN faces f ON f.id = fp.face_id
-                WHERE fp.person_id = :group
-                AND f.photo_id IN (SELECT photo_id FROM faces WHERE id = ANY(:faces))
+                JOIN faces other ON other.photo_id = f.photo_id
+                WHERE fp.person_id = :group AND other.id = ANY(:faces) AND {MEETS}
             ) OR EXISTS (
                 SELECT FROM (
                     SELECT DISTINCT ON (face_id) answer FROM {STANDING} AS answers

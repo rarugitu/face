@@ -1,7 +1,11 @@
 import { vi } from "vitest";
-import type { Person } from "./api";
+import type { Moment, Person } from "./api";
 
 type Body = Record<string, unknown>;
+
+const NO_MOMENT: Moment = {
+  ...{ seen_from_ms: null, seen_at_ms: null, seen_to_ms: null },
+};
 
 /**
  * A small server for the tests of the people pages. It does what the real one does with names,
@@ -11,6 +15,8 @@ export class FakePeople {
   people: Person[] = [];
   /** The person and whether it is confirmed, for each face. */
   faces = new Map<number, { person: number; confirmed: boolean }>();
+  /** When a face can be seen, if it is in a movie. */
+  moments = new Map<number, Moment>();
   /** The main picture that was chosen for a person. */
   pictures = new Map<number, number>();
   /** What each answer changed: a face, and what it was before. */
@@ -39,7 +45,7 @@ export class FakePeople {
   add(id: number, name: string | null, faces = 2, hidden = false): Person {
     const face_id = faces > 0 ? id * 100 : null;
     const person = {
-      ...{ id, name, hidden, faces, photos: faces },
+      ...{ id, name, hidden, faces, photos: faces, movies: 0 },
       ...{ face_id, face_chosen: false },
     };
     this.people.push(person);
@@ -213,6 +219,7 @@ export class FakePeople {
         faces: faces.slice(0, 60).map(([face, { confirmed }]) => ({
           id: face,
           photo_id: face,
+          ...(this.moments.get(face) ?? NO_MOMENT),
           confirmed,
         })),
         has_older: faces.length > 60,

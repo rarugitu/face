@@ -4,6 +4,7 @@ import {
   type FolderState,
   forgetFolder,
   getFolder,
+  type GonePhoto,
   type OneFolder,
   removePhotos,
   RequestFailed,
@@ -15,6 +16,10 @@ import { Page } from "../parts/Page";
 import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
 import { language, text } from "../text";
+import { kindsOf } from "../text/kinds";
+
+const countMovies = (photos: GonePhoto[]) =>
+  photos.filter(({ kind }) => kind === "movie").length;
 
 function describeState(folder: FolderState): string {
   if (folder.checking)
@@ -32,7 +37,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
   const { onLoggedOut } = props;
   const [folder, setFolder] = useState<FolderState>();
   const [failed, setFailed] = useState(false);
-  const [removing, setRemoving] = useState<number[]>();
+  const [removing, setRemoving] = useState<GonePhoto[]>();
   const [forgetting, setForgetting] = useState<OneFolder>();
   const showMessage = useMessage();
 
@@ -63,6 +68,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
     await look();
   }
 
+  const photosWaiting = folder ? folder.waiting - folder.movies_waiting : 0;
   // A photo that has moved to another folder looks gone until that one was checked, too.
   const mayHaveMoved = !!folder?.several && folder.checking;
 
@@ -86,10 +92,12 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
             <p className="problem">{text.folderProblems[folder.problem]}</p>
           )}
           <p>
-            {text.folderFiles(folder.files, folder.waiting)}
-            {folder.waiting > 0 && !folder.problem && folder.per_minute
-              ? ` ${text.scanSpeed(folder.per_minute, folder.waiting)}`
+            {text.folderFiles(folder.files, folder.waiting, folder.movies)}
+            {photosWaiting > 0 && !folder.problem && folder.per_minute
+              ? ` ${text.scanSpeed(folder.per_minute, photosWaiting)}`
               : ""}
+            {folder.movies_waiting > 0 &&
+              ` ${text.moviesWaiting(folder.movies_waiting, photosWaiting > 0)}`}
           </p>
           <button
             type="button"
@@ -112,7 +120,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
       )}
       {folder && folder.gone_count > 0 && (
         <section>
-          <h2>{text.gonePhotos(folder.gone_count)}</h2>
+          <h2>{text.gonePhotos(folder.gone_count, folder.gone_movies)}</h2>
           <p>{text.goneExplanation}</p>
           {mayHaveMoved && <p>{text.goneWait}</p>}
           {folder.several && folder.problem && !folder.checking && (
@@ -125,7 +133,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
             <button
               type="button"
               onClick={() => {
-                setRemoving(folder.gone.map((photo) => photo.id));
+                setRemoving(folder.gone);
               }}
             >
               {text.removeAll}
@@ -142,7 +150,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
                       photo.path ?? text.goneReplaced,
                     )}
                     onClick={() => {
-                      setRemoving([photo.id]);
+                      setRemoving([photo]);
                     }}
                   >
                     {text.remove}
@@ -183,8 +191,9 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
             button={text.remove}
             reasons={{ 409: text.goneWait }}
             onSend={async () => {
-              const removed = await removePhotos(removing);
-              showMessage(text.removed(removed));
+              const removed = await removePhotos(removing.map(({ id }) => id));
+              const kinds = kindsOf(removing.length, countMovies(removing));
+              showMessage(text.removed(removed, kinds));
               setRemoving(undefined);
               await look();
             }}
@@ -199,7 +208,9 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
               </button>
             }
           >
-            <p>{text.removeExplanation(removing.length)}</p>
+            <p>
+              {text.removeExplanation(removing.length, countMovies(removing))}
+            </p>
           </Form>
         </Dialog>
       )}
@@ -214,8 +225,10 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
             button={text.remove}
             reasons={{ 409: text.folderIsBack, 423: text.goneWait }}
             onSend={async () => {
-              if (forgetting.id !== null)
-                showMessage(text.removed(await forgetFolder(forgetting.id)));
+              const { id, only_here, only_here_movies } = forgetting;
+              const kinds = kindsOf(only_here ?? 0, only_here_movies ?? 0);
+              if (id !== null)
+                showMessage(text.removed(await forgetFolder(id), kinds));
               setForgetting(undefined);
               await look();
             }}
@@ -230,7 +243,12 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
               </button>
             }
           >
-            <p>{text.removeFolderExplanation(forgetting.only_here ?? 0)}</p>
+            <p>
+              {text.removeFolderExplanation(
+                forgetting.only_here ?? 0,
+                forgetting.only_here_movies ?? 0,
+              )}
+            </p>
           </Form>
         </Dialog>
       )}

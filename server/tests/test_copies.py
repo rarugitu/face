@@ -216,9 +216,10 @@ def test_every_list_shows_a_picture_once(library: Library):
     places = library.get("map/places")
     assert (places["photos"], places["without_location"]) == (1, 3)
 
-    assert library.get(f"photos/{before[0]}/neighbours")["newer"] == before[1]
-    assert library.get(f"photos/{before[1]}/neighbours")["newer"] == large
-    assert library.get(f"photos/{large}/neighbours") == {"newer": asked[0], "older": before[1]}
+    assert library.get(f"photos/{before[0]}/neighbours")["newer"]["id"] == before[1]
+    assert library.get(f"photos/{before[1]}/neighbours")["newer"]["id"] == large
+    beside = library.get(f"photos/{large}/neighbours")
+    assert (beside["newer"]["id"], beside["older"]["id"]) == (asked[0], before[1])
 
 
 # P5: answers count on every copy
@@ -461,7 +462,8 @@ def test_the_viewer_lists_all_copies(library: Library):
     assert (shown["shown"], hidden["shown"]) == (True, False)
     assert shown["copies"] == [
         {
-            **{"id": small, "width": 2000, "height": 1500, "shown": False},
+            **{"id": small, "kind": "photo", "length_ms": None},
+            **{"width": 2000, "height": 1500, "shown": False},
             "files": [{"name": "one.jpg", "folder": "export", "missing": True}],
         }
     ]

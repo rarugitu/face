@@ -23,11 +23,14 @@ const face = (
   top: 0.25,
   right: left + 0.125,
   bottom: 0.5,
+  ...{ seen_from_ms: null, seen_at_ms: null, seen_to_ms: null },
   person,
 });
 
 const photo: PhotoDetails = {
   id: 5,
+  kind: "photo",
+  length_ms: null,
   width: 3000,
   height: 4000,
   taken_at: "2023-07-01T12:30:05",
@@ -144,7 +147,7 @@ test("says what is not known", async () => {
   await screen.findByRole("img", { name: text.photoWithoutDate });
   screen.getByText(text.withoutDate);
   screen.getByText(text.noTownNearby);
-  screen.getByText(text.noFile);
+  screen.getByText(text.noFile("photo"));
   screen.getByText(text.noFaces);
 });
 
@@ -313,7 +316,9 @@ test("returns to the login page when the login has ended", async () => {
 });
 
 test("opens a copy, and closing it returns to the photo in the list", async () => {
-  const copy = { width: 300, height: 400, shown: false, files: [] };
+  const { kind, length_ms } = photo;
+  const size = { width: 300, height: 400 };
+  const copy = { ...size, kind, length_ms, shown: false, files: [] };
   details = { ...photo, copies: [{ ...copy, id: 15 }] };
   const link = document.createElement("a");
   link.id = "photo-5";

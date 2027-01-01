@@ -15,6 +15,7 @@ export interface SessionState {
 
 export interface GonePhoto {
   id: number;
+  kind: PhotoKind;
   path: string | null;
   missing_since: string | null;
 }
@@ -30,9 +31,12 @@ export interface OneFolder {
   checked_at: string | null;
   problem: "unavailable" | "empty" | null;
   files: number;
+  /** How many of them are movies. */
+  movies: number;
   waiting: number;
-  /** Photos that go when this folder is removed from the library. */
+  /** Photos and movies that go when this folder is removed from the library. */
   only_here: number | null;
+  only_here_movies: number | null;
 }
 
 /** The numbers are those of all connected folders together. */
@@ -45,9 +49,14 @@ export interface FolderState {
   checked_at: string | null;
   problem: "unavailable" | "empty" | null;
   files: number;
+  /** How many of them are movies. */
+  movies: number;
   waiting: number;
+  /** How many of those are movies. They are scanned after all photos. */
+  movies_waiting: number;
   per_minute: number | null;
   gone_count: number;
+  gone_movies: number;
   gone: GonePhoto[];
   skipped_count: number;
   skipped: { path: string; reason: string }[];
@@ -75,6 +84,8 @@ export interface ScanProgress {
   total: number;
   done: number;
   waiting: number;
+  /** How many of those are movies. They are scanned after all photos. */
+  movies_waiting: number;
   skipped: number;
   /** Photos the scan does now. Empty while there is none, or when it has just begun. */
   per_minute: number | null;
@@ -85,14 +96,21 @@ export interface ScanProgress {
   problem: FolderState["problem"];
   /** The names of the folders with a problem, if there are several. */
   problem_folders: string[];
+  /** With movies. */
   photos: number;
+  movies: number;
   faces: number;
 }
 
-/** A photo in a list. Lists show each picture once. */
+export type PhotoKind = "photo" | "movie";
+
+/** A photo or movie in a list. Lists show each picture once. */
 export interface ListedPhoto {
   id: number;
   taken_at: string | null;
+  kind: PhotoKind;
+  /** In thousandths of a second, like all times in a movie. Null for photos. */
+  length_ms: number | null;
   /** How many other copies of the same picture the list leaves out. */
   copies: number;
 }
@@ -100,6 +118,13 @@ export interface ListedPhoto {
 export interface PhotoPage {
   photos: ListedPhoto[];
   has_older: boolean;
+}
+
+/** When a face can be seen in a movie, and when its best picture was. Null in photos. */
+export interface Moment {
+  seen_from_ms: number | null;
+  seen_at_ms: number | null;
+  seen_to_ms: number | null;
 }
 
 /** Why no town can find a photo: it has no coordinates, or no town is near them. */
@@ -110,16 +135,25 @@ export interface ResultPage {
   photos: PhotoPage["photos"];
   /** `after` in the address of the next page. Empty on the last one. */
   next: string | null;
-  /** On all pages together. */
+  /** On all pages together, with movies. */
   total: number;
+  /** How many of them are movies. */
+  movies: number;
 }
 
 export interface SearchPage extends ResultPage {
   /** Photos that may fit, but lack a date or town. These values find them. */
-  left_out: { date: "none" | null; place: NoTown | null; photos: number }[];
+  left_out: {
+    date: "none" | null;
+    place: NoTown | null;
+    photos: number;
+    /** How many of them are movies. */
+    movies: number;
+  }[];
 }
 
-export interface SimilarPhoto extends ListedPhoto {
+/** The moment is that of the face. */
+export interface SimilarPhoto extends ListedPhoto, Moment {
   /** The most similar face in this photo. */
   face_id: number;
   /** Empty if nobody has named that face. */
@@ -131,8 +165,12 @@ export interface SimilarPage extends ResultPage {
   photos: SimilarPhoto[];
   /** Photos left out because someone said that they show someone else. */
   ruled_out: number;
-  /** The photo that the example is in, if it is in the library. */
-  photo_id?: number;
+  ruled_out_movies: number;
+}
+
+/** For a face in the library: also which photo it is in, and when it can be seen there. */
+export interface SimilarToFace extends SimilarPage, Moment {
+  photo_id: number;
 }
 
 /** What a face looks like to one version of the software. Both belong together. */
@@ -172,7 +210,9 @@ export interface CountryChoice {
 
 /** What occurs in the library. Those with the most photos come first. */
 export interface SearchChoices {
+  /** With movies, like all numbers of photos here. */
   photos: number;
+  movies: number;
   first_day: string | null;
   last_day: string | null;
   without_date: number;
@@ -197,6 +237,8 @@ export interface Circle {
   x: number;
   y: number;
   photos: number;
+  /** How many of them are movies. */
+  movies: number;
   /** The first in the list of its photos. */
   photo_id: number;
   /** The nearest one. Empty when none is near, such as at sea. */
@@ -219,19 +261,28 @@ export interface CirclePage extends ResultPage {
 
 /** Everything with photos on the map. Those with the most photos come first. */
 export interface MapPlaces {
-  /** With a location. */
+  /** With a location, and with movies. */
   photos: number;
+  movies: number;
   /** Holds all of them. */
   area: Area | null;
   without_location: number;
+  movies_without_location: number;
   /** On the map, but in no country. */
   without_town: number;
   without_town_area: Area | null;
   countries: {
     code: string;
     photos: number;
+    movies: number;
     area: Area;
-    towns: { id: number; name: string; photos: number; area: Area }[];
+    towns: {
+      id: number;
+      name: string;
+      photos: number;
+      movies: number;
+      area: Area;
+    }[];
   }[];
 }
 
@@ -251,7 +302,7 @@ export interface Questions {
   questions: Question[];
 }
 
-export interface FaceDetails extends FacePosition {
+export interface FaceDetails extends FacePosition, Moment {
   id: number;
   /** Without a name, this is a group of similar faces. */
   person: { id: number; name: string | null } | null;
@@ -267,6 +318,8 @@ export interface PhotoFile {
 /** The same picture in another size or format. */
 export interface PhotoCopy {
   id: number;
+  kind: PhotoKind;
+  length_ms: number | null;
   width: number;
   height: number;
   /** In the lists. Of all copies of a picture, one is. */
@@ -283,6 +336,9 @@ export interface DifferentPhoto extends Doer {
 
 export interface PhotoDetails {
   id: number;
+  kind: PhotoKind;
+  /** Null for photos. */
+  length_ms: number | null;
   /** Of the upright photo, in full size. */
   width: number;
   height: number;
@@ -495,6 +551,16 @@ export function originalAddress(id: number): string {
   return `/api/photos/${String(id)}/original`;
 }
 
+/** The original of a movie, which the browser asks for in parts. */
+export function movieAddress(id: number): string {
+  return `/api/photos/${String(id)}/movie`;
+}
+
+/** The picture of a movie in which a face is best seen, at its `seen_at_ms`. */
+export function stillAddress(id: number, at: number): string {
+  return `/api/photos/${String(id)}/stills/${String(at)}`;
+}
+
 export async function getPhoto(id: number): Promise<PhotoDetails> {
   const response = await request(`/api/photos/${String(id)}`);
   return (await response.json()) as PhotoDetails;
@@ -510,14 +576,16 @@ export async function undoDifferent(id: number, said: number): Promise<void> {
   await request(address, { method: "DELETE" });
 }
 
-/** The photos next to this one in the list of all photos. */
+export type Neighbour = Pick<ListedPhoto, "id" | "kind" | "length_ms">;
+
+/** What is next to this one in the list of all photos and movies. */
 export async function getNeighbours(
   id: number,
-): Promise<{ newer: number | null; older: number | null }> {
+): Promise<{ newer: Neighbour | null; older: Neighbour | null }> {
   const response = await request(`/api/photos/${String(id)}/neighbours`);
   return (await response.json()) as {
-    newer: number | null;
-    older: number | null;
+    newer: Neighbour | null;
+    older: Neighbour | null;
   };
 }
 
@@ -540,12 +608,12 @@ export async function findPhotos(query: string): Promise<SearchPage> {
 export async function findSimilarToFace(
   face: number,
   query: string,
-): Promise<SimilarPage> {
+): Promise<SimilarToFace> {
   const page = query && `&${query}`;
   const response = await request(
     `/api/search/similar?face=${String(face)}${page}`,
   );
-  return (await response.json()) as SimilarPage;
+  return (await response.json()) as SimilarToFace;
 }
 
 /** For a face from outside. It goes into the body, because addresses end up in logs. */
@@ -624,7 +692,9 @@ export interface Person {
   name: string | null;
   hidden: boolean;
   faces: number;
+  /** With movies. */
   photos: number;
+  movies: number;
   /** The main picture. Empty when there are no faces. */
   face_id: number | null;
   /** Whether a person chose the main picture. */
@@ -637,7 +707,7 @@ export interface ChangedPerson extends Person {
 }
 
 /** One face, and who it is now. */
-export interface OneFace {
+export interface OneFace extends Moment {
   id: number;
   photo_id: number;
   /** By a person, and not a guess. */
@@ -656,7 +726,7 @@ export interface PeoplePage {
 
 export interface FacePage {
   /** `confirmed` means by a person, and not a guess. */
-  faces: { id: number; photo_id: number; confirmed: boolean }[];
+  faces: ({ id: number; photo_id: number; confirmed: boolean } & Moment)[];
   has_older: boolean;
 }
 

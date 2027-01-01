@@ -21,6 +21,7 @@ import { Dialog } from "../parts/Dialog";
 import { FacePicture } from "../parts/FacePicture";
 import { Field, Form } from "../parts/Form";
 import { useMayChange } from "../parts/mayChange";
+import { addressOfFace, clockTime } from "../parts/movieTimes";
 import { NameForm } from "../parts/NameForm";
 import { Page } from "../parts/Page";
 import { Pages } from "../parts/Pages";
@@ -31,6 +32,7 @@ import { useGiveFaces } from "../parts/useGiveFaces";
 import { useMessage, useUndone } from "../parts/useMessage";
 import { FROM_LIST } from "../parts/useViewer";
 import { text } from "../text";
+import { kindsOf } from "../text/kinds";
 import { NotFoundPage } from "./NotFoundPage";
 
 const FACES_ON_A_PAGE = 60; // what the server gives
@@ -174,6 +176,7 @@ function OnePerson(props: {
 
   const name = person.name ?? text.groupWithoutName;
   const isGroup = person.name === null;
+  const kinds = kindsOf(person.photos, person.movies);
   const chosenFaces = [...chosen];
   const nobodyChosen = chosenFaces.length === 0 || busy;
   const onlyFace =
@@ -280,7 +283,7 @@ function OnePerson(props: {
         </p>
       )}
       <p>
-        {text.photoCount(person.photos)}
+        {text.photoCount(person.photos, person.movies)}
         {person.hidden && ` · ${text.personHidden}`}
       </p>
       {person.face_id !== null && (
@@ -324,7 +327,9 @@ function OnePerson(props: {
       <div className="buttons">
         {person.photos > 0 && (
           <Link className="button" to={`/search?with=${String(id)}`}>
-            {isGroup ? text.allPhotosOfGroup : text.allPhotosOf(name)}
+            {isGroup
+              ? text.allPhotosOfGroup(kinds)
+              : text.allPhotosOf(name, kinds)}
           </Link>
         )}
         {!isGroup && mayChange && (
@@ -455,14 +460,14 @@ function OnePerson(props: {
         )}
         <ul className="people faces">
           {faces.faces.map((face, index) => {
+            const number = pagesBefore.length * FACES_ON_A_PAGE + index + 1;
+            const time =
+              face.seen_from_ms === null
+                ? undefined
+                : clockTime(face.seen_from_ms);
             const picture = (
               <>
-                <FacePicture
-                  face={face.id}
-                  alt={text.faceNumber(
-                    pagesBefore.length * FACES_ON_A_PAGE + index + 1,
-                  )}
-                />{" "}
+                <FacePicture face={face.id} alt={text.faceNumber(number)} />{" "}
                 {face.confirmed && <small>{text.confirmed}</small>}{" "}
                 {face.id === person.face_id && (
                   <small>{text.isMainPicture}</small>
@@ -489,13 +494,15 @@ function OnePerson(props: {
                   picture
                 )}
                 <Link
-                  to={`/photos/${String(face.photo_id)}`}
+                  to={addressOfFace(face)}
                   state={FROM_LIST}
-                  aria-label={text.photoOfFace(
-                    pagesBefore.length * FACES_ON_A_PAGE + index + 1,
-                  )}
+                  aria-label={
+                    time
+                      ? text.movieOfFace(number, time)
+                      : text.photoOfFace(number)
+                  }
                 >
-                  {text.photoOf}
+                  {time ? text.movieAt(time) : text.photoOf}
                 </Link>
               </li>
             );

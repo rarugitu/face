@@ -1,4 +1,4 @@
-"""Finds photos with faces that look like an example, and the names of faces from outside.
+"""Finds photos and movies with faces like an example, and the names of faces from outside.
 
 Similar faces are not decisions about who someone is: that is what `matching.py` does.
 A person's answer still wins. If someone said that two faces are different people, one does not
@@ -9,13 +9,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from sqlalchemy import select, text
+from sqlalchemy import any_, select, text
 from sqlalchemy.orm import Session
 
 from face import matching
 from face.matching import SimilarFace, load_vectors, newest_answers, similar_faces
-from face.search import FoundPhoto
-from face.shown import count_copies
+from face.shown import IS_MOVIE, LISTED, ListedPhoto, listed_photos
 from face.tables import AnswerKind, DecidedBy, Face, FacePerson, Person, Photo
 from face.twins import shown_face_of
 
@@ -35,8 +34,12 @@ class KnownPerson:
 
 
 @dataclass(frozen=True)
-class SimilarPhoto(FoundPhoto):
+class SimilarPhoto(ListedPhoto):
     face_id: int  # the most similar one in this photo
+    # Only in a movie: when this face can be seen there, and when its picture is from.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
     person: KnownPerson | None  # empty for a face that nobody has named
 
 
@@ -45,23 +48,39 @@ class FoundSimilar:
     photos: list[SimilarPhoto]
     end: Position | None  # empty on the last page
     total: int
+    movies: int  # how many of them are movies
     ruled_out: int  # photos that only have similar faces of someone else, as a person said
+    ruled_out_movies: int
 
 
 @dataclass(frozen=True)
 class ExampleFace:
     id: int
     photo_id: int
+    seen_from_ms: int | None  # only in a movie, as above
+    seen_at_ms: int | None
+    seen_to_ms: int | None
     vector: list[float] | None  # empty until the scanner has seen it with the current model
 
 
 def find_face(session: Session, face_id: int) -> ExampleFace | None:
     face_id = shown_face_of(session, [face_id]).get(face_id, face_id)
-    photo_id = session.scalar(select(Face.photo_id).where(Face.id == face_id))
-    if photo_id is None:
+    face = session.execute(
+        select(Face.photo_id, Face.seen_from_ms, Face.seen_at_ms, Face.seen_to_ms).where(
+            Face.id == face_id
+        )
+    ).one_or_none()
+    if face is None:
         return None
     _, vectors = load_vectors(session, "v.face_id = :face", {"face": face_id}, matching.RULES)
-    return ExampleFace(face_id, photo_id, vectors[0].tolist() if len(vectors) else None)
+    return ExampleFace(
+        id=face_id,
+        photo_id=face.photo_id,
+        seen_from_ms=face.seen_from_ms,
+        seen_at_ms=face.seen_at_ms,
+        seen_to_ms=face.seen_to_ms,
+        vector=vectors[0].tolist() if len(vectors) else None,
+    )
 
 
 def is_direction(vector: Sequence[float]) -> bool:
@@ -130,12 +149,22 @@ def find_similar(
         order = [one for one in order if one > place(after.similarity, after.photo_id)]
     page = [Position(-similarity, -photo_id) for similarity, photo_id in order[:limit]]
     numbers = [one.photo_id for one in page]
-    dates = {
-        row.id: row.taken_at
-        for row in session.execute(select(Photo.id, Photo.taken_at).where(Photo.id.in_(numbers)))
-    }
-    copies = count_copies(session, numbers)
+    rows = session.execute(select(*LISTED).where(Photo.id.in_(numbers))).all()
+    photos = {photo.id: photo for photo in listed_photos(session, rows)}
     faces = [best[number].face_id for number in numbers]
+    moments = {
+        row.id: row
+        for row in session.execute(
+            select(Face.id, Face.seen_from_ms, Face.seen_at_ms, Face.seen_to_ms).where(
+                Face.id.in_(faces)
+            )
+        )
+    }
+    movies = set(
+        session.scalars(
+            select(Photo.id).where(IS_MOVIE, Photo.id == any_([*best, *ruled_out]))  # type: ignore[arg-type]
+        )
+    )
     people = {
         row.face_id: KnownPerson(row.id, row.name)
         for row in session.execute(
@@ -146,12 +175,21 @@ def find_similar(
     }
     return FoundSimilar(
         photos=[
-            SimilarPhoto(number, dates[number], copies.get(number, 0), face, people.get(face))
+            SimilarPhoto(
+                **vars(photos[number]),
+                face_id=face,
+                seen_from_ms=moments[face].seen_from_ms,
+                seen_at_ms=moments[face].seen_at_ms,
+                seen_to_ms=moments[face].seen_to_ms,
+                person=people.get(face),
+            )
             for number, face in zip(numbers, faces, strict=True)
         ],
         end=page[-1] if len(order) > limit else None,
         total=len(best),
+        movies=len(movies & set(best)),
         ruled_out=len(ruled_out),
+        ruled_out_movies=len(movies & ruled_out),
     )
 
 

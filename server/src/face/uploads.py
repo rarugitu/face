@@ -6,6 +6,8 @@ import errno
 import hashlib
 import logging
 import os
+import re
+import shutil
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -52,6 +54,7 @@ log = logging.getLogger("face.uploads")
 
 LONGEST_LIST = 1000
 FORGET_INCOMING_AFTER = 24 * 60 * 60  # seconds, for uploads that were cut off by a crash
+MOVIE_IN_WORK = re.compile(r"[0-9a-f]{32}")  # the stills of a movie whose scan was cut off
 # To give a photo that has arrived its name. After that, the scanner takes it for a leftover.
 TIME_TO_ARRIVE = timedelta(hours=1)
 
@@ -401,8 +404,12 @@ def clear_incoming(folder: Path) -> None:
     for file in folder.iterdir():
         # Others move and delete their files at any moment.
         with contextlib.suppress(FileNotFoundError):
-            if time.time() - file.stat().st_mtime > FORGET_INCOMING_AFTER:
+            if time.time() - file.stat().st_mtime < FORGET_INCOMING_AFTER:
+                continue
+            if not file.is_dir():
                 file.unlink()
+            elif MOVIE_IN_WORK.fullmatch(file.name):  # a NAS puts folders of its own here
+                shutil.rmtree(file)
 
 
 def upload_routes(engine: Engine, storage: Storage | None) -> APIRouter:

@@ -752,9 +752,9 @@ def test_two_helpers_and_the_scanner_share_the_work(website: Website, library: L
     stored: list[int] = []
     real = scan.store_photo
 
-    def store(session: Any, content_hash: bytes, found: scan.Picture) -> int:
+    def store(session: Any, content_hash: bytes, picture: scan.Picture) -> int:
         stored.append(1)
-        return real(session, content_hash, found)
+        return real(session, content_hash, picture)
 
     website.monkeypatch.setattr(scan, "store_photo", store)
     looked: list[int] = []

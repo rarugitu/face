@@ -2,9 +2,13 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { findPhotos } from "../api";
 import { FaceLink } from "../parts/FaceLink";
+import { withoutMoment } from "../parts/movieTimes";
 import { Page } from "../parts/Page";
 import {
   change,
+  isKind,
+  kindsWanted,
+  lastOf,
   peopleIn,
   peopleOutside,
   searchAddress,
@@ -22,8 +26,8 @@ import { text } from "../text";
 export function SearchPage(props: { onLoggedOut: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
-  // How many photos a page has is not for the address to say.
-  const params = new URLSearchParams(location.search);
+  // How many photos a page has is not for the address to say. A moment is about the open movie.
+  const params = new URLSearchParams(withoutMoment(location.search));
   params.delete("limit");
   const query = params.toString();
   // The browser keeps this with the page in its history. A shared address does not have it.
@@ -55,7 +59,8 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
   // On a small screen, the form makes room for the results after each search. The styles of
   // .search-form decide what is small. Elsewhere, the form is always there.
   const conditions = change(params, []).toString();
-  const searchedFor = conditionsOf(params, nameOf, choices);
+  // What was searched, such as only movies, begins the sentence.
+  const searchedFor = conditionsOf(change(params, ["kind"]), nameOf, choices);
   const isNew = conditions === "";
   const [form, setForm] = useState({ conditions, open: isNew });
   // Another search was opened, for example with Back.
@@ -83,8 +88,13 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
         <div className={form.open ? "search-form" : "search-form closed"}>
           {!isNew && (
             <div className="summary">
-              {searchedFor.length > 0 && (
-                <p>{text.searchedFor(searchedFor.map(({ label }) => label))}</p>
+              {(searchedFor.length > 0 || isKind(lastOf(params, "kind"))) && (
+                <p>
+                  {text.searchedFor(
+                    searchedFor.map(({ label }) => label),
+                    kindsWanted(params, choices),
+                  )}
+                </p>
               )}
               <button
                 type="button"
@@ -148,6 +158,8 @@ export function SearchPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
+          wanted={peopleIn(params)}
           previous={neighbours.previous}
           next={neighbours.next}
           onMove={viewer.move}

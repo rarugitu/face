@@ -36,7 +36,8 @@ class PersonSummary(BaseModel):
     name: str | None  # empty for a group that nobody has named
     hidden: bool
     faces: int
-    photos: int
+    photos: int  # with movies
+    movies: int  # how many of them are movies
     face_id: int | None  # the main picture, empty when there are no faces
     face_chosen: bool  # whether a user chose the main picture
 
@@ -58,6 +59,10 @@ class FaceInPhoto(BaseModel):
     id: int
     photo_id: int
     confirmed: bool  # by a user, and not a guess
+    # Only in a movie: when the face came, when its best picture was, and when it went.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
 
 
 class NamedPerson(BaseModel):
@@ -232,18 +237,24 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
         with Session(engine) as session:
             face_id = shown_face_of(session, [face_id]).get(face_id, face_id)
             face = session.execute(
-                select(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name)
+                select(
+                    *(Face.id, Face.photo_id, FacePerson.decided_by, Person.id, Person.name),
+                    *(Face.seen_from_ms, Face.seen_at_ms, Face.seen_to_ms),
+                )
                 .outerjoin(FacePerson, FacePerson.face_id == Face.id)
                 .outerjoin(Person, Person.id == FacePerson.person_id)
                 .where(Face.id == face_id)
             ).one_or_none()
         if face is None:
             raise HTTPException(404, "no such face")
-        number, photo_id, decided_by, person_id, name = face
+        number, photo_id, decided_by, person_id, name, seen_from, seen_at, seen_to = face
         return OneFace(
             id=number,
             photo_id=photo_id,
             confirmed=decided_by == DecidedBy.USER,
+            seen_from_ms=seen_from,
+            seen_at_ms=seen_at,
+            seen_to_ms=seen_to,
             person=NamedPerson(id=person_id, name=name) if person_id else None,
         )
 
@@ -273,14 +284,23 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
     def picture(  # pyright: ignore[reportUnusedFunction]
         face_id: Id, if_none_match: Annotated[str, Header()] = ""
     ) -> Response:
-        """Cut from the preview each time: quick, also when the original cannot be reached."""
+        """Cut from the preview each time: quick, also when the original cannot be reached.
+
+        In a movie, from the still picture of its moment.
+        """
         with Session(engine) as session:
             face = session.execute(
-                select(Photo.content_hash, Face.left, Face.top, Face.right, Face.bottom)
+                select(
+                    *(Photo.content_hash, Face.seen_at_ms),
+                    *(Face.left, Face.top, Face.right, Face.bottom),
+                )
                 .join(Face, Face.photo_id == Photo.id)
                 .where(Face.id == face_id)
             ).one_or_none()
-        if face is None or storage is None or not storage.preview(face.content_hash).is_file():
+        if face is None or storage is None:
+            raise HTTPException(404, "no such face")
+        shown_in = storage.picture_with_face(face.content_hash, face.seen_at_ms)
+        if not shown_in.is_file():
             raise HTTPException(404, "no such face")
         tag = f'"{face.content_hash.hex()}-{face_id}"'
         headers = picture_headers(tag)
@@ -288,7 +308,7 @@ def people_routes(engine: Engine, storage: Storage | None) -> APIRouter:
             return Response(status_code=304, headers=headers)
         place = (face.left, face.top, face.right, face.bottom)
         try:
-            data = make_face_picture(storage.preview(face.content_hash), place)
+            data = make_face_picture(shown_in, place)
         except FileNotFoundError as error:  # deleted a moment ago
             raise HTTPException(404, "no such face") from error
         return Response(data, media_type="image/jpeg", headers=headers)

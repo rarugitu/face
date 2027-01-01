@@ -6,7 +6,6 @@ import {
   getProgress,
   getUploads,
   type PhotoPage,
-  previewAddress,
   RequestFailed,
   type ScanProgress,
   type Upload,
@@ -28,6 +27,7 @@ import { useMessage } from "../parts/useMessage";
 import { useRepeat } from "../parts/useRepeat";
 import { useViewer } from "../parts/useViewer";
 import { text } from "../text";
+import { kindsOf } from "../text/kinds";
 
 const PHOTOS_ON_A_PAGE = 60; // what the server gives
 
@@ -104,7 +104,9 @@ function useUploading(onChange: () => Promise<void>, onLoggedOut: () => void) {
 function ScannedPhotos(props: {
   page: PhotoPage;
   number: number;
+  /** Photos and movies, and how many of them are movies. */
   total: number;
+  movies: number;
   onNewer: () => void;
   onOlder: () => void;
 }) {
@@ -113,15 +115,8 @@ function ScannedPhotos(props: {
   const isFirst = number === 1;
   return (
     <section>
-      <h2>{text.scannedPhotos}</h2>
-      <PhotoGrid
-        photos={page.photos.map((photo) => ({
-          id: photo.id,
-          preview: previewAddress(photo.id),
-          takenAt: photo.taken_at,
-          copies: photo.copies,
-        }))}
-      />
+      <h2>{text.scannedPhotos(kindsOf(props.total, props.movies))}</h2>
+      <PhotoGrid photos={page.photos} />
       {(!isFirst || page.has_older) && (
         <nav className="pages" aria-label={text.photoPages}>
           {/* Never disabled for real, because that would take the keyboard away from them. */}
@@ -162,7 +157,9 @@ function useNeighbours(id: number | undefined, onLoggedOut: () => void) {
     let current = true;
     getNeighbours(id).then(
       (neighbours) => {
-        if (current) setFound({ id, ...neighbours });
+        if (!current) return;
+        const { newer, older } = neighbours;
+        setFound({ id, newer: newer?.id ?? null, older: older?.id ?? null });
       },
       (error: unknown) => {
         if (error instanceof RequestFailed && error.status === 401)
@@ -312,6 +309,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
           page={photos}
           number={pagesBefore.length + 1}
           total={progress.photos}
+          movies={progress.movies}
           onNewer={showNewer}
           onOlder={showOlder}
         />
@@ -349,6 +347,7 @@ export function PhotosPage(props: { onLoggedOut: () => void }) {
       {viewer.id !== undefined && (
         <PhotoViewer
           id={viewer.id}
+          moment={viewer.moment}
           previous={neighbours?.newer}
           next={neighbours?.older}
           onMove={moveTo}

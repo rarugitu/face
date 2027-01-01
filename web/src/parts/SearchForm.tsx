@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { Person, SearchChoices } from "../api";
 import { text } from "../text";
+import { kindsOf } from "../text/kinds";
 import { PeopleChoice } from "./PeopleChoice";
 import {
   type Choice,
@@ -46,7 +47,11 @@ function DateChoice(props: {
       </div>
       {first_day && last_day && (
         <p id={`${id}-hint`}>
-          {text.photoDates(dayName(first_day), dayName(last_day))}
+          {text.photoDates(
+            dayName(first_day),
+            dayName(last_day),
+            kindsOf(choices.photos, choices.movies),
+          )}
         </p>
       )}
       <label className="choice">
@@ -133,6 +138,37 @@ function PlaceChoice(props: {
   );
 }
 
+/** Without movies, there is nothing to choose. But an address can ask for them. */
+function KindChoice(props: {
+  choice: Choice;
+  choices: SearchChoices;
+  onChange: (change: Partial<Choice>) => void;
+}) {
+  const { kind } = props.choice;
+  const name = useId();
+  if (!props.choices.movies && !kind) return null;
+  return (
+    <fieldset>
+      <legend>{text.photosOrMovies}</legend>
+      <div className="side-by-side">
+        {(["", "photo", "movie"] as const).map((one) => (
+          <label className="choice" key={one}>
+            <input
+              type="radio"
+              name={name}
+              checked={kind === one}
+              onChange={() => {
+                props.onChange({ kind: one });
+              }}
+            />
+            {text.showKinds[one]}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /** Nothing is searched until the button is pressed, so that each search is one step for Back. */
 export function SearchForm(props: {
   /** The search in the address, without its page. */
@@ -149,6 +185,7 @@ export function SearchForm(props: {
   // Another search was opened, for example with Back.
   if (draft.query !== query) setDraft({ query, choice: read() });
   const { choice } = draft;
+  const kinds = kindsOf(choices.photos, choices.movies);
 
   function update(change: Partial<Choice>) {
     setDraft((last) => ({ ...last, choice: { ...last.choice, ...change } }));
@@ -179,7 +216,7 @@ export function SearchForm(props: {
       }}
     >
       <PeopleChoice
-        label={text.peopleInPhoto}
+        label={text.peopleInPhoto(kinds)}
         hint={text.allOfThem}
         people={people}
         chosen={choice.people}
@@ -189,7 +226,7 @@ export function SearchForm(props: {
         }}
       />
       <PeopleChoice
-        label={text.peopleNotInPhoto}
+        label={text.peopleNotInPhoto(kinds)}
         hint={text.noneOfThem}
         people={people}
         chosen={choice.without}
@@ -198,6 +235,7 @@ export function SearchForm(props: {
           choose("without", id, isChosen);
         }}
       />
+      <KindChoice choice={choice} choices={choices} onChange={update} />
       <DateChoice choice={choice} choices={choices} onChange={update} />
       <PlaceChoice choice={choice} choices={choices} onChange={update} />
       <div className="buttons">

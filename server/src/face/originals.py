@@ -8,12 +8,15 @@ import errno
 import hashlib
 import os
 import stat
-from collections.abc import Iterator, Sequence
+import threading
+from collections import OrderedDict
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BufferedReader
 from pathlib import Path, PurePosixPath
+from weakref import WeakValueDictionary
 
 from PIL import ExifTags, Image
 
@@ -21,8 +24,6 @@ from face import photos, reach
 from face.photos import TURNS
 from face.scan import is_off
 from face.times import same_time
-
-PART = 1024**2  # bytes to read and send at once
 
 HEIC_KINDS = {b"heic", b"heix"}  # what a browser means when it says that it can show HEIC
 
@@ -99,7 +100,54 @@ def why(error: OSError, stored: StoredFile) -> OriginalProblem:
     return OriginalProblem.FOLDER_OFF  # such as a NAS that stops answering halfway
 
 
-def open_one(stored: StoredFile, content_hash: bytes) -> Original:
+class KnownContents:
+    """What the newest files that had to be read as a whole turned out to hold.
+
+    A browser asks for a movie in many parts, and reading gigabytes again for each of them would
+    take minutes. Someone who changes a file also changes one of the numbers that it is found by.
+    The last one is set by the disk itself, and programs cannot set it back.
+    """
+
+    MOST = 1000
+
+    def __init__(self) -> None:
+        self.hashes = OrderedDict[tuple[int, ...], bytes]()
+        self.lock = threading.Lock()
+        # One for each file that is being read. Not one for all, because a movie takes minutes, and
+        # a NAS can hang. They go when nobody waits for them any more.
+        self.reading = WeakValueDictionary[tuple[int, ...], threading.Lock]()
+
+    def find(self, file: BufferedReader) -> bytes | None:
+        with self.lock:
+            return self.hashes.get(identity(file))
+
+    def read(self, file: BufferedReader) -> bytes:
+        """The content hash. Others who want the same file wait for this, instead of reading too."""
+        before = identity(file)
+        with self.lock:
+            this_file = self.reading.setdefault(before, threading.Lock())
+        with this_file:
+            if known := self.find(file):
+                return known
+            content_hash = hashlib.file_digest(file, "sha256").digest()
+            file.seek(0)
+            if identity(file) == before:  # otherwise somebody is changing it right now
+                with self.lock:
+                    self.hashes[before] = content_hash
+                    while len(self.hashes) > self.MOST:
+                        self.hashes.popitem(last=False)
+            return content_hash
+
+
+def identity(file: BufferedReader) -> tuple[int, ...]:
+    found = os.fstat(file.fileno())
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns, found.st_ctime_ns
+
+
+known_contents = KnownContents()
+
+
+def open_one(stored: StoredFile, content_hash: bytes, quick: bool) -> Original:
     if stored.can_be_off and stored.root and not reach.answers(stored.root):
         raise Unavailable(OriginalProblem.FOLDER_OFF)
     try:
@@ -113,8 +161,10 @@ def open_one(stored: StoredFile, content_hash: bytes) -> Original:
         same = found.st_size == stored.size
         if same and not same_time(found.st_mtime_ns, stored.modified_ns):
             # Copying a library to another computer can change the times but not the photos.
-            same = hashlib.file_digest(file, "sha256").digest() == content_hash
-            file.seek(0)
+            known = known_contents.find(file)
+            if known is None and not quick:
+                known = known_contents.read(file)
+            same = known is None or known == content_hash
     except OSError as error:
         file.close()
         raise Unavailable(why(error, stored)) from error
@@ -124,24 +174,21 @@ def open_one(stored: StoredFile, content_hash: bytes) -> Original:
     return Original(file, stored.name, stored.size)
 
 
-def open_original(files: Sequence[StoredFile], content_hash: bytes) -> Original:
-    """The first file that still holds this photo. All of them hold the same bytes."""
+def open_original(
+    files: Sequence[StoredFile], content_hash: bytes, quick: bool = False
+) -> Original:
+    """The first file that still holds this photo. All of them hold the same bytes.
+
+    With `quick`, a file whose time alone is different counts as the same until somebody has read
+    it. That is for saying whether a movie is there, and never for sending it.
+    """
     problems = {OriginalProblem.GONE}
     for stored in files:
         try:
-            return open_one(stored, content_hash)
+            return open_one(stored, content_hash, quick)
         except Unavailable as unavailable:
             problems.add(unavailable.problem)
     raise Unavailable(next(problem for problem in OriginalProblem if problem in problems))
-
-
-def read_parts(original: Original) -> Iterator[bytes]:
-    """The whole file, without holding it in memory."""
-    left = original.size
-    with original.file as file:
-        while left > 0 and (part := file.read(min(PART, left))):
-            left -= len(part)
-            yield part
 
 
 def quick_kind(file: BufferedReader, shows_heic: bool) -> str | None:

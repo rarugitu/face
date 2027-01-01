@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from PIL import ExifTags, Image, ImageCms
 
-from face import photos
+from face import movies, photos
 from face.photos import SkippedPhoto, SkipReason, load, make_preview, read, sort_names
 
 FORMATS = ["JPEG", "PNG", "WEBP", "HEIF"]
@@ -284,7 +284,13 @@ def test_a_vanished_file_is_not_the_photos_fault(tmp_path: Path):
 
 def test_the_video_half_of_a_live_photo_is_left_out():
     names = ["IMG_1.HEIC", "IMG_1.MOV", "IMG_2.jpg", "img_2.mov", "IMG_3.MOV"]
-    assert sort_names(names) == (["IMG_1.HEIC", "IMG_2.jpg"], ["IMG_3.MOV"])
+    assert sort_names(names) == (["IMG_1.HEIC", "IMG_2.jpg", "IMG_3.MOV"], [])
+
+
+def test_movies_are_found_by_their_names():
+    names = ["a.mov", "b.MP4", "c.m4v", "d.avi", "e.mkv"]
+    assert sort_names(names) == (["a.mov", "b.MP4", "c.m4v"], ["d.avi", "e.mkv"])
+    assert photos.MOVIE_ENDINGS == movies.MOVIE_ENDINGS  # written down twice, see photos.py
 
 
 def test_helper_files_are_left_out_and_unsupported_files_are_listed():

@@ -10,14 +10,17 @@ const file = (name: string, folder: string | null, missing = false) => ({
 });
 const small: PhotoCopy = {
   ...{ id: 6, width: 2000, height: 1500, shown: false },
+  ...{ kind: "photo", length_ms: null },
   files: [file("one.jpg", "export"), file("two.jpg", "", true)],
 };
 const uploaded: PhotoCopy = {
   ...{ id: 7, width: 1000, height: 750, shown: false },
+  ...{ kind: "photo", length_ms: null },
   files: [file("three", null)],
 };
 const photo: PhotoDetails = {
   ...{ id: 5, width: 4000, height: 3000, taken_at: null },
+  ...{ kind: "photo", length_ms: null },
   ...{ spot: null, place: null, faces: [] },
   files: [file("one.heic", "2023")],
   ...{ shown: true, copies: [small, uploaded], different: [] },

@@ -1,5 +1,6 @@
 """The work folder: face crops the owner sorts, and what is needed to measure the models later."""
 
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +38,7 @@ class WorkFolder:
     def __init__(self, path: Path) -> None:
         self.crops = path / "faces"
         self._aligned = path / "aligned.npy"
+        self.moments = path / "moments.npz"
         self.timings = path / "timings.json"
         self.results = path / "results.md"
 
@@ -55,13 +57,23 @@ class WorkFolder:
     def load_aligned(self) -> Pixels:
         return np.load(self._aligned)
 
-    def read_sorting(self) -> Sorting:
+    def has_aligned(self) -> bool:
+        return self._aligned.exists() and self.crops.exists()
+
+    def read_sorting(self, numbers: dict[str, int] | None = None) -> Sorting:
+        """`numbers` gets a number for each person. Give the same one for a second folder, and
+        people who are in both keep theirs. A child in one can be grown up in the other."""
+        numbers = {} if numbers is None else numbers
         faces: list[int] = []
         people: list[int] = []
         children: list[bool] = []
         folders = sorted(f for f in self.crops.iterdir() if f.is_dir())
         named = [f for f in folders if f.name not in (UNSORTED, STRANGERS, NOT_FACES)]
-        for label, folder in [*enumerate(named), (STRANGER, self.crops / STRANGERS)]:
+        labels = [numbers.setdefault(_person(f.name), len(numbers)) for f in named]
+        for label, folder in [
+            *zip(labels, named, strict=True),
+            (STRANGER, self.crops / STRANGERS),
+        ]:
             for number in _crop_numbers(folder):
                 faces.append(number)
                 people.append(label)
@@ -75,6 +87,12 @@ class WorkFolder:
             unsorted=len(_crop_numbers(self.crops / UNSORTED)),
             not_faces=len(_crop_numbers(self.crops / NOT_FACES)),
         )
+
+
+def _person(folder: str) -> str:
+    """Macs can write the same letter in two ways, such as an ó."""
+    name = unicodedata.normalize("NFC", folder).removesuffix(CHILD_ENDING)
+    return name.strip().casefold()
 
 
 def _crop_numbers(folder: Path) -> list[int]:

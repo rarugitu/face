@@ -1,4 +1,7 @@
-"""The scanner: checks the connected folders regularly, and scans waiting photos one by one."""
+"""The scanner: checks the connected folders regularly, and scans waiting photos one by one.
+
+Movies come after all photos. A long one is scanned a little at a time, so that everything else
+goes on in between."""
 
 import argparse
 import logging
@@ -10,6 +13,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
@@ -17,10 +21,11 @@ from types import FrameType
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from face import database, folder, logs, matching, reach
+from face import confined, database, folder, logs, matching, reach
 from face.backup import forget_interrupted
 from face.copies import Copies
 from face.folders import find_folders
+from face.movie_scan import MovieScanner
 from face.scan import PhotoScanner, Stopping, Stuck, look_through_previews
 from face.settings import Settings
 from face.storage import Storage, find_storage
@@ -57,71 +62,100 @@ def run(settings: Settings, stop: threading.Event) -> None:
         return quiet_hours is not None and quiet_hours.include(datetime.now(UTC))
 
     storage = find_storage(settings)
-    photos = None
+    photos = movies = None
     copies = Copies(engine, storage) if storage else None
     if storage and settings.models_dir:
-        photos = PhotoScanner(engine, storage, settings.models_dir, folders, keep_going)
+        movies = MovieScanner(
+            *(engine, storage, settings.models_dir, folders, keep_going),
+            time_zone=settings.time_zone,
+        )
+        photos = PhotoScanner(
+            *(engine, storage, settings.models_dir, folders, keep_going),
+            stop_movie=movies.stop,
+        )
+        # What cannot be read now is left alone by both. Otherwise, the check that one asks for
+        # because a folder is off would give the other one a new chance, and so on without a pause.
+        photos.later = movies.later
     else:
         log.warning("Cannot scan photos: FACE_STORAGE_DIR or FACE_MODELS_DIR is not set")
 
-    while not stop.is_set():
-        reachable = database.is_reachable(engine)
-        if reachable != was_reachable:
-            log.info("Database %s", "reachable" if reachable else "unavailable, trying again")
-            was_reachable = reachable
-        HEARTBEAT.touch()
-        busy = False
-        doing = "Checking the photo folders"
-        try:
-            # After every photo, so that a request does not wait for the end of a long scan.
-            now = folders.now()
-            if reachable and now:
-                for name in now.keys() - (connected or set()):
-                    folder.connect(engine, name)
-                if connected is not None and (back := now.keys() - connected):
-                    folder.look_again(engine, back)
-                if connected and connected - now.keys():
-                    # The photos of a folder that is gone may have moved to one of the others.
-                    folder.look_again(engine, now)
-                connected = set(now)
-                # Only what nobody has asked for waits. What is on the list is still scanned.
-                if time.monotonic() >= check_at and not is_quiet():
-                    folder.look_again(engine, now)
-                    check_at = time.monotonic() + seconds_between_checks
-                if folder.check_all_requested(engine, now, keep_going) and photos:
-                    photos.folder_was_checked()
+    try:
+        while not stop.is_set():
+            reachable = database.is_reachable(engine)
+            if reachable != was_reachable:
+                log.info("Database %s", "reachable" if reachable else "unavailable, trying again")
+                was_reachable = reachable
+            HEARTBEAT.touch()
+            busy = False
+            doing = "Checking the photo folders"
+            try:
+                # After every photo, so that a request does not wait for the end of a long scan.
+                now = folders.now()
+                if reachable and now:
+                    for name in now.keys() - (connected or set()):
+                        folder.connect(engine, name)
+                    if connected is not None and (back := now.keys() - connected):
+                        folder.look_again(engine, back)
+                    if connected and connected - now.keys():
+                        # The photos of a folder that is gone may have moved to one of the others.
+                        folder.look_again(engine, now)
+                    connected = set(now)
+                    # Only what nobody has asked for waits. What is on the list is still scanned.
+                    if time.monotonic() >= check_at and not is_quiet():
+                        folder.look_again(engine, now)
+                        check_at = time.monotonic() + seconds_between_checks
+                    if folder.check_all_requested(engine, now, keep_going) and photos:
+                        photos.folder_was_checked()
+                        if copies:
+                            copies.look_again()
+                doing = "Scanning"
+                if reachable and photos and storage:
+                    if time.monotonic() >= tidy_at:
+                        tidy(engine, storage)
+                        if storage.apart and time.monotonic() >= tidy_uploads_at and not is_quiet():
+                            disk = storage.uploads_disk
+                            if reach.answers(disk, reach.LONG_PATIENCE, keep_going):
+                                tidy_nas(engine, storage)
+                                tidy_uploads_at = time.monotonic() + SECONDS_BETWEEN_TIDYING_UPLOADS
+                        tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
+                        if copies:
+                            copies.look_again()
+                    busy = scan_photo(photos, movies) if movies else photos.scan_next()
+                    if movies and not busy:
+                        doing = "Scanning a movie"
+                        if confined.has_to_share():
+                            photos.make_room()
+                        busy = movies.go_on()
+                    # Before matching, because copies are not matched.
+                    doing = "Looking for copies"
                     if copies:
-                        copies.look_again()
-            doing = "Scanning"
-            if reachable and photos and storage:
-                if time.monotonic() >= tidy_at:
-                    tidy(engine, storage)
-                    if storage.apart and time.monotonic() >= tidy_uploads_at and not is_quiet():
-                        disk = storage.uploads_disk
-                        if reach.answers(disk, reach.LONG_PATIENCE, keep_going):
-                            tidy_nas(engine, storage)
-                            tidy_uploads_at = time.monotonic() + SECONDS_BETWEEN_TIDYING_UPLOADS
-                    tidy_at = time.monotonic() + SECONDS_BETWEEN_TIDYING
-                    if copies:
-                        copies.look_again()
-                busy = photos.scan_next()
-                # Before matching, because copies are not matched.
-                doing = "Looking for copies"
-                if copies:
-                    busy = find_copies(copies, keep_going) or busy
-            # After every photo, so that groups appear while the scan is still running (S5).
-            doing = "Matching"
-            if reachable and photos:
-                busy = match_faces(engine, keep_going) or busy
-        except Stopping:
-            break
-        except (SQLAlchemyError, OSError) as error:
-            # Only the kind of error, because the full text can contain file names.
-            log.warning("%s failed: %s", doing, type(error).__name__)
-        if not busy:
-            stop.wait(SECONDS_BETWEEN_ROUNDS)
+                        busy = find_copies(copies, keep_going) or busy
+                # After every photo, so that groups appear while the scan is still running (S5).
+                doing = "Matching"
+                if reachable and photos:
+                    busy = match_faces(engine, keep_going) or busy
+            except Stopping:
+                break
+            except (SQLAlchemyError, OSError) as error:
+                # Only the kind of error, because the full text can contain file names.
+                log.warning("%s failed: %s", doing, type(error).__name__)
+            if not busy:
+                stop.wait(SECONDS_BETWEEN_ROUNDS)
+    finally:
+        # Also when a photo takes too long. The movie is not to blame for that.
+        if movies:
+            with suppress(SQLAlchemyError):
+                movies.stop()
     engine.dispose()
     log.info("Stopped")
+
+
+def scan_photo(photos: PhotoScanner, movies: MovieScanner) -> bool:
+    """Scans the next photo. On the Pi, there is no room for a photo beside a movie, not even for
+    the face models. So the movie is stopped first, and starts again after all photos."""
+    if movies.steps and confined.has_to_share() and not (photos.has_work() and movies.give_way()):
+        return False
+    return photos.scan_next()
 
 
 def tidy(engine: Engine, storage: Storage) -> None:

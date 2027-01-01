@@ -19,6 +19,7 @@ const quiet: ScanProgress = {
   total: 0,
   done: 0,
   waiting: 0,
+  movies_waiting: 0,
   per_minute: null,
   skipped: 0,
   checking: false,
@@ -26,8 +27,14 @@ const quiet: ScanProgress = {
   problem: null,
   problem_folders: [],
   photos: 0,
+  movies: 0,
   faces: 0,
 };
+
+const listed = (id: number | undefined) =>
+  id === undefined
+    ? null
+    : { id, taken_at: null, kind: "photo", length_ms: null, copies: 0 };
 
 /** What the scanner has done so far. */
 let library: {
@@ -74,14 +81,14 @@ function open(
     const [, id, part] = /^\/api\/photos\/(\d+)(.*)$/.exec(url.pathname) ?? [];
     if (id && part === "/neighbours")
       return Response.json({
-        newer: library.photos.findLast((other) => other > Number(id)) ?? null,
-        older: library.photos.find((other) => other < Number(id)) ?? null,
+        newer: listed(library.photos.findLast((other) => other > Number(id))),
+        older: listed(library.photos.find((other) => other < Number(id))),
       });
     if (id && part === "/original/state")
       return Response.json({ problem: null });
     if (id)
       return Response.json({
-        ...{ id: Number(id), width: 4, height: 3, taken_at: null },
+        ...{ ...listed(Number(id)), width: 4, height: 3 },
         ...{ spot: null, place: null, files: [], faces: [] },
         ...{ shown: true, copies: [], different: [] },
       });
@@ -89,9 +96,7 @@ function open(
       const before = Number(url.searchParams.get("before") ?? Infinity);
       const older = library.photos.filter((id) => id < before);
       return Response.json({
-        photos: older
-          .slice(0, 60)
-          .map((id) => ({ id, taken_at: null, copies: 0 })),
+        photos: older.slice(0, 60).map(listed),
         has_older: older.length > 60,
       });
     }
@@ -204,6 +209,19 @@ test("says that there are no photos yet", async () => {
   open();
   await screen.findByText(text.noPhotos);
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+test("does not guess how long movies take", async () => {
+  library.progress = {
+    ...quiet,
+    ...{ total: 3, done: 1, waiting: 2, movies_waiting: 2, per_minute: 12 },
+  };
+  open();
+  expect(
+    await screen.findByRole("progressbar", { name: text.scanning }),
+  ).toHaveAccessibleDescription(
+    `${text.scanned(1, 3)} ${text.moviesWaiting(2, false)} ${text.found(0, 0)}`,
+  );
 });
 
 test("follows the scan by itself until it is done", async () => {

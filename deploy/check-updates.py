@@ -1,8 +1,8 @@
 """Compares the software that Face is made of with the known security problems at https://osv.dev.
 
 "make check-updates" runs this, and so does GitHub once a week. It covers the Python and npm
-packages in the lock files, and libheif and libde265 in the Dockerfile. It does not cover Python,
-Debian and Postgres themselves: "make update" gets those. It sends only names and versions of
+packages in the lock files, and libheif, libde265 and FFmpeg in the Dockerfile. It does not cover
+Python, Debian and Postgres themselves: "make update" gets those. It sends only names and versions of
 public packages. known-problems.toml lists what it leaves out, and why.
 """
 
@@ -40,6 +40,7 @@ PROOF = (
     Package("npm", "react-router", "7.0.0"),
     Package("GIT", "libheif", "cd95b113d78d0696105a9e678cbd19487ee13d6c"),  # 1.19.5
     Package("GIT", "libde265", "7ba65889d3d6d8a0d99b5360b028243ba843be3a"),  # 1.0.16
+    Package("GIT", "FFmpeg", "083443d67cb159ce469e5d902346b8d0c2cd1c93"),  # 7.0
 )
 
 
@@ -116,8 +117,8 @@ def main() -> None:
             files.setdefault(package, []).append(file)
     packages = sorted(files)
     libraries = {package.name for package in packages if package.kind == "GIT"}
-    if libraries != {"libheif", "libde265"}:
-        raise SystemExit("Cannot find the commits of libheif and libde265 in deploy/Dockerfile")
+    if libraries != {"libheif", "libde265", "FFmpeg"}:
+        raise SystemExit("Cannot find the commits of all three libraries in deploy/Dockerfile")
 
     found = find_problems(sorted({*packages, *PROOF}))
     if silent := [package.name for package in PROOF if not found[package]]:

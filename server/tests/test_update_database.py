@@ -80,6 +80,34 @@ def test_updating_from_any_version_keeps_all_data(empty_database: Engine, versio
             assert {column: new[column] for column in old} == old
 
 
+def test_movies_that_were_unsupported_wait_again(empty_database: Engine):
+    """Except those whose name is not proper text. Nobody can open these."""
+    names = ("a.MOV", "b/c.mp4", "d.m4v", "e.avi", "mov", "broken\ufffd.mov")
+    update(empty_database, to="0015")
+    with empty_database.begin() as connection:
+        connection.execute(text("INSERT INTO sources (kind, name) VALUES ('folder', 'photos')"))
+        for name in names:
+            connection.execute(
+                text(
+                    "WITH file AS (INSERT INTO photo_files (source_id, path, size, modified_ns)"
+                    " SELECT id, :path, 1, 1 FROM sources RETURNING id) INSERT INTO scan_jobs"
+                    " (photo_file_id, state, reason, attempts)"
+                    " SELECT id, 'skipped', 'unsupported', 1 FROM file"
+                ),
+                {"path": name},
+            )
+    update(empty_database)
+    with empty_database.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT path, reason, attempts FROM photo_files"
+                " JOIN scan_jobs ON photo_file_id = photo_files.id WHERE state = 'waiting'"
+            )
+        )
+        waiting = {tuple(row) for row in rows}
+    assert waiting == {(name, None, 0) for name in names[:3]}
+
+
 def test_updating_twice_changes_nothing(engine: Engine):
     load(engine, SAMPLES / f"{VERSIONS[-1]}.sql")
     before = (shape(engine), contents(engine))

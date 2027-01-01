@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS.
+Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS. Version 3 adds movies.
 
 ## Read first
 
@@ -14,8 +14,8 @@ If these files disagree, the PRD wins. Point out the conflict instead of quietly
 
 ## Rules that are never broken
 
-1. **Never open, view or describe the owner's photos.** Reading an image into an agent's context sends it to an outside service, which the product promises never happens. This includes face crops and previews. Run programs on the photos and look only at totals, such as counts, timings and accuracy.
-2. **Never commit photos, face data, people's names, database dumps or secrets.** Real photos stay outside the repo. Do not weaken the image rules in `.gitignore`.
+1. **Never open, view or describe the owner's photos.** Reading an image into an agent's context sends it to an outside service, which the product promises never happens. This includes movies, face crops, previews and still pictures. Run programs on the photos and look only at totals, such as counts, timings and accuracy.
+2. **Never commit photos, movies, face data, people's names, database dumps or secrets.** Real photos stay outside the repo. Do not weaken the image rules in `.gitignore`.
 3. **Never add anything that contacts an outside service while the app is running.** No analytics, web fonts, map tiles, or models downloaded at startup. The only exception is iam, the login service of the owner (`U9`): only `iam.py` contacts it, only for logging in and out, and only if the settings name it.
 4. **Never write to the connected photo folder.** It is mounted read-only, and the code must not try.
 5. **ARM64 only.** Before adding a library or image, check that it has a native ARM64 build. No amd64 and no emulation.
@@ -55,7 +55,7 @@ You need Docker, `uv`, Node 24 and `pnpm`. Run these in the main folder:
 | `make check-k3s` | Tries out version 2 on a k3s in Docker. Needs the internet, so it is not part of `make check`. Run it after changes in `deploy/`. GitHub does not run it. |
 | `make deploy PI=…` | Copies Face to the owner's Pi and starts it there. With `FROM=ghcr` it downloads the images that GitHub built, instead of building them. Only when the owner asks. |
 | `make check-updates` | Looks for known security problems in the packages. Needs the internet, so it is not part of `make check`. GitHub runs it every Monday. |
-| `make face-models` | Downloads the face models for the server tests. `make check-server` does this too. |
+| `make face-models` | Downloads the face models for the tests and for measuring movies. `make check-server` and `make check-prototype` do this too. |
 | `make format` | Formats all code |
 
 To run a single test:
@@ -73,7 +73,7 @@ cd web && pnpm vitest run src/App.test.tsx
 - On Linux, do not run `make check-app` and `make check-backup` at the same time. Chromium stops loading a page when Docker adds a network.
 - To work on the web interface with instant updates, run `make up`, then `pnpm dev` in `web/`.
 - When `make check-updates` fails, update the package. Only a problem that cannot affect Face, or that nobody can fix yet, goes into `deploy/known-problems.toml`, with the reason and an end date.
-- The model comparison tool is explained in `prototype/README.md`.
+- The tool that compares models, and measures accuracy in photos and movies, is explained in `prototype/README.md`.
 - In a sandbox that shares its folder with a Mac, set `UV_PROJECT_ENVIRONMENT=.venv-sandbox`, so the two do not overwrite each other's Python packages.
 
 ## Git
