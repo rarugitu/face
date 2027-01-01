@@ -128,11 +128,19 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
   const [whole, setWhole] = useState<WholePhoto>();
   const showMessage = useMessage();
   const { onLoggedOut } = props;
+  const { turn, canUndo } = view;
+  const newestTurn = useRef(turn);
+  useEffect(() => {
+    newestTurn.current = turn;
+  }, [turn]);
   const showWhole = useCallback(
     async (about: Question | undefined) => {
       if (!about) return;
+      const askedAt = newestTurn.current;
       try {
         const { id, photo_id, seen_from_ms } = await getFace(about.face_id);
+        // Otherwise it would open by itself when this question comes back.
+        if (newestTurn.current !== askedAt) return;
         setWhole({
           asked: about.face_id,
           face: id,
@@ -155,7 +163,6 @@ export function QuestionsPage(props: { onLoggedOut: () => void }) {
   const seen = useRef<{ turn: number; at: number }>(undefined);
   const lastUndo = useRef(-Infinity);
   const status = useRef<HTMLDivElement>(null);
-  const { turn, canUndo } = view;
   const [question] = view.questions;
   useLoadAhead(view.questions);
 

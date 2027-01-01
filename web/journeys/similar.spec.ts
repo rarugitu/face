@@ -67,6 +67,7 @@ test("choosing the best of similar photos", async ({ page }) => {
     });
   await page.getByLabel(text.addPhotos).setInputFiles(files);
   await expect(page.getByText(text.uploaded(3, 0))).toBeVisible();
+  await button(page, text.close).click(); // it would cover a part of the next pages
   await expect
     .poll(
       async () => {

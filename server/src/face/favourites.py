@@ -45,6 +45,10 @@ class NotItsFile(Exception):  # noqa: N818  # the same
     """This file does not hold the photo, or not any more."""
 
 
+class NotFavourite(Exception):  # noqa: N818  # the same
+    """Somebody has chosen another one meanwhile."""
+
+
 class State(StrEnum):
     OPEN = "open"
     DECIDED = "decided"
@@ -61,6 +65,8 @@ class Member(NamedTuple):
     pixels: int
     choice: str | None
     ticked: int | None  # the file that a person chose, which can be gone
+    beside: int | None  # the favourite that somebody saw next to this photo
+    seen_files: int  # how many there were when somebody chose
     files: int  # that are there
     size: int  # of all of them together
     uploads: int  # how many of them are uploads
@@ -74,14 +80,18 @@ class Member(NamedTuple):
         """A person chose between several files, and now has to do that again."""
         return self.ticked is not None and self.ticked != self.stays and self.files > 1
 
+    @property
+    def has_new_files(self) -> bool:
+        return self.choice is not None and self.files > self.seen_files
+
 
 # Photos that are certainly alone are left out. Those without files are here because they can hold
 # others together, such as two copies of a picture whose largest file is missing.
 MEMBERS = text("""
     SELECT p.id, coalesce(p.copy_of, p.id), l.group_id, p.taken_at, p.width * p.height,
-        c.choice, c.photo_file_id, coalesce(f.files, 0), coalesce(f.size, 0),
-        coalesce(f.uploads, 0), f.stays, coalesce(f.stays_size, 0),
-        coalesce(f.stays_uploaded, false)
+        c.choice, c.photo_file_id, c.favourite_id, coalesce(c.files, 0),
+        coalesce(f.files, 0), coalesce(f.size, 0), coalesce(f.uploads, 0), f.stays,
+        coalesce(f.stays_size, 0), coalesce(f.stays_uploaded, false)
     FROM photos p
     LEFT JOIN lookalikes l ON l.photo_id = p.id
     LEFT JOIN lookalike_choices c ON c.photo_id = p.id
@@ -115,7 +125,19 @@ class Group:
         self.everyone = everyone  # also photos whose files are all missing
         self.members = [one for one in everyone if one.files]
         in_it = [one for one in self.members if one.choice != KEPT]
-        self.state = state_of(in_it, are_some_kept=len(in_it) < len(self.members))
+        favourites = {one.id for one in in_it if one.choice == FAVOURITE}
+        # Photos that nobody has seen as they are now, next to a favourite of this group.
+        self.unseen = {
+            one.id
+            for one in in_it
+            if one.choice is None
+            or (
+                one.choice == OTHER
+                and favourites
+                and (one.has_new_files or one.beside not in favourites)
+            )
+        }
+        self.state = state_of(in_it, self.unseen, are_some_kept=len(in_it) < len(self.members))
         counted = self.members if self.state is State.KEPT else in_it
         self.photos = len(counted)
         self.files = sum(one.files for one in counted)
@@ -130,13 +152,15 @@ class Group:
         return -self.files, datetime.max - taken_at, -self.cover.id
 
 
-def state_of(in_it: Collection[Member], are_some_kept: bool) -> State:
+def state_of(in_it: Collection[Member], unseen: Collection[int], are_some_kept: bool) -> State:
     """From the photos that are not kept."""
     if are_some_kept and sum(one.files for one in in_it) <= 1:
         return State.KEPT
     favourites = [one for one in in_it if one.choice == FAVOURITE]
-    others = sum(one.choice == OTHER for one in in_it)
-    if len(favourites) != 1 or others != len(in_it) - 1 or favourites[0].has_lost_its_file:
+    if len(favourites) != 1 or unseen:
+        return State.OPEN
+    [favourite] = favourites
+    if favourite.has_lost_its_file or favourite.has_new_files:
         return State.OPEN
     return State.DECIDED
 
@@ -268,26 +292,32 @@ def choose(
     if file_id is not None:
         if all(file.id != file_id for file in files_of(session, [photo_id])[photo_id]):
             raise NotItsFile
-    elif photo.ticked == photo.stays:
-        file_id = photo.ticked  # somebody has chosen it before
+    else:
+        file_id = photo.stays  # the page shows it with a tick, so from now on it is chosen
     if photo.files == 1:
         file_id = None  # nobody had a choice, so it does not matter when the file moves
-    others = {one.id for one in group.members if one.choice != KEPT and one.id in seen}
+    others = [
+        one for one in group.members if one.choice != KEPT and one.id in seen and one.id != photo_id
+    ]
     replaced = [one.id for one in group.everyone if one.choice == FAVOURITE]
     forget(session, replaced)
-    store(session, others - {photo_id}, OTHER, user_id)
-    store(session, [photo_id], FAVOURITE, user_id, file_id)
+    store(session, others, OTHER, user_id, favourite_id=photo_id)
+    store(session, [photo], FAVOURITE, user_id, photo_file_id=file_id)
 
 
 def choose_nothing(session: Session, photo_id: int) -> None:
-    """Takes back the favourite of the group of this photo. Kept photos stay kept."""
+    """This photo is no favourite any more. Kept photos stay kept, and so does what somebody chose
+    in another group that has joined this one meanwhile."""
     group = lock_group(session, photo_id)
-    forget(session, [one.id for one in group.everyone if one.choice in (FAVOURITE, OTHER)])
+    if not any(one.id == photo_id and one.choice == FAVOURITE for one in group.members):
+        raise NotFavourite
+    others = [one.id for one in group.everyone if one.choice == OTHER and one.beside == photo_id]
+    forget(session, [photo_id, *others])
 
 
 def keep(session: Session, photo_id: int, user_id: int) -> None:
-    lock_group(session, photo_id)
-    store(session, [photo_id], KEPT, user_id)
+    group = lock_group(session, photo_id)
+    store(session, [one for one in group.members if one.id == photo_id], KEPT, user_id)
 
 
 def keep_no_longer(session: Session, photo_id: int) -> None:
@@ -298,13 +328,14 @@ def keep_no_longer(session: Session, photo_id: int) -> None:
 def keep_all(session: Session, photo_id: int, seen: Collection[int], user_id: int) -> None:
     """All photos of the group that were on the screen."""
     group = lock_group(session, photo_id)
-    new = [one.id for one in group.members if one.id in seen and one.choice != KEPT]
+    new = [one for one in group.members if one.id in seen and one.choice != KEPT]
     store(session, new, KEPT, user_id)
 
 
-def keep_none(session: Session, photo_id: int) -> None:
+def keep_none(session: Session, photo_id: int, seen: Collection[int]) -> None:
+    """Takes that back, also only for those on the screen."""
     group = lock_group(session, photo_id)
-    forget(session, [one.id for one in group.everyone if one.choice == KEPT])
+    forget(session, [one.id for one in group.members if one.id in seen and one.choice == KEPT])
 
 
 def lock_group(session: Session, photo_id: int) -> Group:
@@ -315,21 +346,30 @@ def lock_group(session: Session, photo_id: int) -> Group:
 
 def store(
     session: Session,
-    photo_ids: Collection[int],
+    photos: Collection[Member],
     choice: LookalikeChoiceKind,
     user_id: int,
-    file_id: int | None = None,
+    photo_file_id: int | None = None,
+    favourite_id: int | None = None,
 ) -> None:
-    if not photo_ids:
+    if not photos:
         return
-    shared = {"choice": choice, "photo_file_id": file_id, "user_id": user_id}
+    shared = {
+        "choice": choice,
+        "photo_file_id": photo_file_id,
+        "favourite_id": favourite_id,
+        "user_id": user_id,
+    }
     rows = insert(LookalikeChoice).values(
-        [{"photo_id": photo_id, "chosen_at": func.now(), **shared} for photo_id in photo_ids]
+        [
+            {"photo_id": one.id, "files": one.files, "chosen_at": func.now(), **shared}
+            for one in photos
+        ]
     )
     session.execute(
         rows.on_conflict_do_update(
             index_elements=[LookalikeChoice.photo_id],
-            set_={name: rows.excluded[name] for name in ("chosen_at", *shared)},
+            set_={name: rows.excluded[name] for name in ("files", "chosen_at", *shared)},
         )
     )
 

@@ -92,7 +92,6 @@ RIGHTS = {
     "PUT /api/lookalikes/{photo_id}/kept": Who.FAMILY,
     "DELETE /api/lookalikes/{photo_id}/kept": Who.FAMILY,
     "PUT /api/lookalikes/{photo_id}/all-kept": Who.FAMILY,
-    "DELETE /api/lookalikes/{photo_id}/all-kept": Who.FAMILY,
     # Naming and correcting people. Families do that together (U6).
     "GET /api/people": Who.VISITOR,
     "POST /api/people": Who.FAMILY,

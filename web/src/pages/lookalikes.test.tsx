@@ -43,7 +43,8 @@ const photo = (
 ): LookalikePhoto => ({
   ...{ id, kind: "photo", length_ms: null, copies: 0 },
   ...{ taken_at: "2023-07-01T12:30:05", width: 4000, height: 3000 },
-  ...{ faces: 2, choice: null, by: null, files: [file(id * 10)], ...more },
+  ...{ faces: 2, choice: null, new_files: false, by: null },
+  ...{ files: [file(id * 10)], ...more },
 });
 
 let answers: Record<string, unknown>;
@@ -54,7 +55,8 @@ let sent: { method: string; path: string; body: unknown }[];
 /** Does with the group what the server does. */
 function choose(method: string, id: number, what: string, body: unknown) {
   if (!group) return;
-  const { seen, file_id } = (body ?? {}) as {
+  const { seen, file_id, kept } = (body ?? {}) as {
+    kept?: boolean;
     seen?: number[];
     file_id?: number;
   };
@@ -63,7 +65,7 @@ function choose(method: string, id: number, what: string, body: unknown) {
     ...group,
     photos: group.photos.map((one): LookalikePhoto => {
       const isIt = one.id === id;
-      if (what === "all-kept") return { ...one, choice: isPut ? "kept" : null };
+      if (what === "all-kept") return { ...one, choice: kept ? "kept" : null };
       if (what === "kept")
         return isIt ? { ...one, choice: isPut ? "kept" : null } : one;
       if (!isPut) return one.choice === "kept" ? one : { ...one, choice: null };
@@ -353,14 +355,14 @@ test("keeping all, and undoing that", async () => {
   await screen.findByText(words.states.kept);
   expect(sent[0]).toEqual({
     ...{ method: "PUT", path: "/api/lookalikes/12/all-kept" },
-    body: { seen: [12, 13, 14] },
+    body: { seen: [12, 13, 14], kept: true },
   });
   await settled();
   const undo = button(words.undoKeepAll);
   expect(undo).toHaveFocus();
   press(undo);
   await screen.findByText(words.states.open);
-  expect(sent[1]?.method).toBe("DELETE");
+  expect(sent[1]?.body).toEqual({ seen: [12, 13, 14], kept: false });
 });
 
 test("says when only one photo is left, and when it was the last group", async () => {
@@ -392,8 +394,7 @@ test("new photos have to be looked at again", async () => {
   expect(screen.getAllByText(words.isNew)).toHaveLength(1);
   press(button(words.lookedAtAll));
   await screen.findByText(words.states.decided);
-  // The server knows which file was chosen to stay.
-  expect(sent[0]?.body).toEqual({ seen: [12, 13, 14] });
+  expect(sent[0]?.body).toEqual({ seen: [12, 13, 14], file_id: 2 });
   expect(document.getElementById("next-group")).toHaveFocus();
 });
 
@@ -426,6 +427,42 @@ test("says when the file that should stay is gone", async () => {
   screen.getByText(words.states.fileGone);
   press(button(words.lookedAtAll));
   await screen.findByText(words.states.decided);
+  // The file with the tick, so that it stays when it gets another name.
+  expect(sent[0]?.body).toEqual({ seen: [12, 13], file_id: 1 });
+});
+
+test("says when the favourite has a file that nobody saw", async () => {
+  if (group)
+    group.photos = [
+      photo(12, {
+        ...{ choice: "favourite", new_files: true },
+        files: [file(1, { stays: true }), file(2)],
+      }),
+      photo(13, { choice: "other" }),
+    ];
+  await openGroup();
+  screen.getByText(words.states.newFiles);
+  button(words.lookedAtAll);
+});
+
+test("closing a copy goes back to that copy", async () => {
+  answers["/api/photos/13"] = {
+    ...{ ...details(13), shown: false },
+    copies: [{ id: 12, width: 4000, height: 3000, files: [] }],
+  };
+  await openGroup();
+  const link = document.getElementById("photo-13");
+  if (!link) throw new Error("no link to the copy");
+  fireEvent.click(link);
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => {
+    expect(document.title).not.toBe("");
+  });
+  await new Promise((done) => setTimeout(done, 50));
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => {
+    expect(document.getElementById("photo-13")).toHaveFocus();
+  });
 });
 
 test("says when the favourite is gone", async () => {

@@ -1000,6 +1000,8 @@ export const pl = {
       open: "Wybierz ulubione zdjęcie. Możesz zachować też inne.",
       newPhotos:
         "Po wyborze ulubionego zdjęcia doszły do tej grupy inne albo do niej wróciły. Obejrzyj je, a potem potwierdź wybór albo go zmień.",
+      newFiles:
+        "Ulubione zdjęcie jest teraz zapisane w większej liczbie miejsc niż wtedy, gdy zostało wybrane. Wybierz, który plik zostaje, albo potwierdź ten, który jest teraz zaznaczony.",
       fileGone:
         "Nie ma już pliku ulubionego zdjęcia, który miał zostać. Wybierz inny plik albo potwierdź ten, który jest teraz zaznaczony.",
       severalFavourites:

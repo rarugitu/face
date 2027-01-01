@@ -1003,6 +1003,8 @@ export interface LookalikePhoto extends ListedPhoto {
   faces: number;
   /** `other` means that someone saw it when they chose the favourite. Null means that nobody did. */
   choice: "favourite" | "other" | "kept" | null;
+  /** Of a favourite: it has more files than when someone chose it. */
+  new_files: boolean;
   /** Who chose. Empty when that account was removed. */
   by: string | null;
   files: LookalikeFile[];
@@ -1076,7 +1078,7 @@ export async function chooseFavourite(
   });
 }
 
-/** After this, nobody has chosen in the group. */
+/** Refused with 409 if someone has chosen another one meanwhile. */
 export async function forgetFavourite(photo: number): Promise<void> {
   await request(`${lookalikeAddress(photo)}/favourite`, { method: "DELETE" });
 }
@@ -1087,20 +1089,17 @@ export async function keepPhoto(photo: number, kept: boolean): Promise<void> {
   });
 }
 
-/** Keeps the whole group of this photo. */
+/** Keeps all photos on the screen, or takes that back. */
 export async function keepAllPhotos(
   photo: number,
   seen: number[],
+  kept: boolean,
 ): Promise<void> {
   await request(`${lookalikeAddress(photo)}/all-kept`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ seen }),
+    body: JSON.stringify({ seen, kept }),
   });
-}
-
-export async function undoKeepAll(photo: number): Promise<void> {
-  await request(`${lookalikeAddress(photo)}/all-kept`, { method: "DELETE" });
 }
 
 export async function getLookalikeReport(

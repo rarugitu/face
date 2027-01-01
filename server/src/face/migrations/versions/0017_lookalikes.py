@@ -41,6 +41,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("photo_file_id", sa.BigInteger(), nullable=True),
+        sa.Column("favourite_id", sa.BigInteger(), nullable=True),
+        sa.Column("files", sa.BigInteger(), nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=True),
         sa.Column(
             "chosen_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
@@ -49,11 +51,9 @@ def upgrade() -> None:
             "choice = 'favourite' OR photo_file_id IS NULL",
             name=op.f("ck_lookalike_choices_only_one_is_ticked"),
         ),
-        sa.ForeignKeyConstraint(
-            ["photo_file_id"],
-            ["photo_files.id"],
-            name=op.f("fk_lookalike_choices_photo_file_id"),
-            ondelete="SET NULL",
+        sa.CheckConstraint(
+            "(choice = 'other') = (favourite_id IS NOT NULL)",
+            name=op.f("ck_lookalike_choices_others_have_a_favourite"),
         ),
         sa.ForeignKeyConstraint(
             ["photo_id"],
@@ -68,7 +68,4 @@ def upgrade() -> None:
             ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("photo_id", name=op.f("pk_lookalike_choices")),
-    )
-    op.create_index(
-        op.f("ix_lookalike_choices_photo_file_id"), "lookalike_choices", ["photo_file_id"]
     )

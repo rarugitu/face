@@ -56,11 +56,12 @@ VALUES
     (2, NULL, NULL, NULL),
     (3, array_fill(101, ARRAY[192])::vector, '1', 1);
 
-INSERT INTO lookalike_choices (photo_id, choice, photo_file_id, user_id, chosen_at)
+INSERT INTO lookalike_choices (photo_id, choice, photo_file_id, favourite_id, files, user_id,
+    chosen_at)
 VALUES
-    (1, 'favourite', 1, 2, '2026-01-01 00:00:00+00'),
-    (2, 'kept', NULL, NULL, '2026-01-01 00:00:00+00'),
-    (3, 'other', NULL, 1, '2026-01-01 00:00:00+00');
+    (1, 'favourite', 1, NULL, 2, 2, '2026-01-01 00:00:00+00'),
+    (2, 'kept', NULL, NULL, 1, NULL, '2026-01-01 00:00:00+00'),
+    (3, 'other', NULL, 1, 1, 1, '2026-01-01 00:00:00+00');
 
 INSERT INTO uploads (photo_file_id, content_hash, name)
 VALUES (3, sha256('two'), 'Two.PNG');

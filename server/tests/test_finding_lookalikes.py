@@ -198,9 +198,9 @@ def test_another_way_of_comparing_keeps_what_people_chose(
     add_shots(library, "a.jpg", "b.jpg", "c.jpg")
     find(library)
     library.run(
-        "INSERT INTO lookalike_choices (photo_id, choice)"
-        " SELECT id, CASE WHEN id = (SELECT min(id) FROM photos) THEN 'favourite' ELSE 'other' END"
-        " FROM photos"
+        "INSERT INTO lookalike_choices (photo_id, choice, favourite_id, files)"
+        " SELECT p.id, CASE WHEN p.id = best.id THEN 'favourite' ELSE 'other' END,"
+        " nullif(best.id, p.id), 1 FROM photos p, (SELECT min(id) AS id FROM photos) best"
     )
     choices = library.ask("SELECT * FROM lookalike_choices ORDER BY photo_id")
     monkeypatch.setattr(lookalikes, "KEY", "another")

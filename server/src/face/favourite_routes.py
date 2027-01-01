@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -13,7 +14,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from face import favourites
-from face.favourites import Group, NotInGroup, NotItsFile, State
+from face.favourites import Group, NotFavourite, NotInGroup, NotItsFile, State
 from face.ids import LARGEST_ID, Id
 from face.login import CurrentLogin
 from face.lookalikes import count_left
@@ -26,8 +27,10 @@ Page = Annotated[int, Query(ge=1, le=LARGEST_ID)]
 Seen = Annotated[list[Id], Field(max_length=MOST_SEEN)]
 
 COLUMNS = ("group", "favourite", "path", "uploaded", "bytes", "width", "height", "taken")
-# What makes a spreadsheet take a text for a formula, and run it.
-FORMULA = ("=", "+", "-", "@", "\t", "\r")
+# What makes a spreadsheet take a text for a formula, and run it. Also inside a path, because some
+# spreadsheets split the file at another separator than the one it was written with.
+FORMULA = re.compile(r'[\t\r]|[\s"]*[=+\-@]')
+FORMULA_INSIDE = re.compile(r'([;,\t\r\n])(?=[\s"]*[=+\-@])')
 
 
 class GroupSummary(BaseModel):
@@ -68,7 +71,8 @@ class GroupPhoto(BaseModel):
     height: int
     copies: Literal[0] = 0  # because all of them are here
     faces: int
-    choice: LookalikeChoiceKind | None
+    choice: LookalikeChoiceKind | None  # empty also if somebody saw it only as it was before
+    new_files: bool  # of a favourite: nobody has seen all of its files
     by: str | None  # empty once that account is removed
     files: list[GroupFile]
 
@@ -114,6 +118,10 @@ class SeenPhotos(BaseModel):
     seen: Seen  # those on the screen
 
 
+class AllKept(SeenPhotos):
+    kept: bool = True  # False takes it back
+
+
 class Favourite(SeenPhotos):
     file_id: Id | None = None
 
@@ -149,6 +157,11 @@ def describe_photos(session: Session, group: Group) -> list[GroupPhoto]:
         .order_by(Photo.taken_at.asc().nulls_last(), Photo.id)
     )
 
+    def choice_of(photo: favourites.Member) -> LookalikeChoiceKind | None:
+        if photo.choice is None or photo.id in group.unseen:
+            return None
+        return LookalikeChoiceKind(photo.choice)
+
     def stays(photo_id: int, file_id: int) -> bool:
         photo = members[photo_id]
         return photo.choice == LookalikeChoiceKind.KEPT or (
@@ -164,7 +177,9 @@ def describe_photos(session: Session, group: Group) -> list[GroupPhoto]:
             width=photo.width,
             height=photo.height,
             faces=count,
-            choice=LookalikeChoiceKind(choice) if (choice := members[photo.id].choice) else None,
+            choice=choice_of(members[photo.id]),
+            new_files=members[photo.id].choice == LookalikeChoiceKind.FAVOURITE
+            and members[photo.id].has_new_files,
             by=name,
             files=[
                 GroupFile(
@@ -183,7 +198,8 @@ def describe_photos(session: Session, group: Group) -> list[GroupPhoto]:
 
 def safe_in_spreadsheet(path: str) -> str:
     """The same path, but never a formula."""
-    return f"./{path}" if path.startswith(FORMULA) else path
+    path = FORMULA_INSIDE.sub(r"\1'", path)
+    return f"./{path}" if FORMULA.match(path) else path
 
 
 def as_csv(groups: Sequence[Sequence[favourites.StoredFile]], separator: str) -> bytes:
@@ -218,6 +234,8 @@ def favourite_routes(engine: Engine) -> APIRouter:
             raise HTTPException(404, "no such group") from None
         except NotItsFile:
             raise HTTPException(422, "no such file") from None
+        except NotFavourite:
+            raise HTTPException(409, "not the favourite any more") from None
 
     def decided(session: Session) -> list[Group]:
         return [one for one in favourites.find_groups(session) if one.state is State.DECIDED]
@@ -322,13 +340,11 @@ def favourite_routes(engine: Engine) -> APIRouter:
             favourites.keep_no_longer(session, photo_id)
 
     @router.put("/{photo_id}/all-kept", status_code=204)
-    def keep_all(photo_id: Id, photos: SeenPhotos, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
+    def keep_all(photo_id: Id, photos: AllKept, login: CurrentLogin) -> None:  # pyright: ignore[reportUnusedFunction]
         with changing() as session:
-            favourites.keep_all(session, photo_id, photos.seen, login.user_id)
-
-    @router.delete("/{photo_id}/all-kept", status_code=204)
-    def keep_none(photo_id: Id) -> None:  # pyright: ignore[reportUnusedFunction]
-        with changing() as session:
-            favourites.keep_none(session, photo_id)
+            if photos.kept:
+                favourites.keep_all(session, photo_id, set(photos.seen), login.user_id)
+            else:
+                favourites.keep_none(session, photo_id, set(photos.seen))
 
     return router

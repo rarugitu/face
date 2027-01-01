@@ -20,8 +20,10 @@ export interface ChosenMoment {
 }
 
 /** Where the keyboard goes when the viewer closes: to the last photo, or to the page's title. */
-export function focusPhoto(id: number) {
-  const link = document.getElementById(linkId(id));
+export function focusPhoto(id: number, otherwise = id) {
+  const link =
+    document.getElementById(linkId(id)) ??
+    document.getElementById(linkId(otherwise));
   (link ?? document.querySelector<HTMLElement>("main h1"))?.focus();
 }
 

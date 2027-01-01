@@ -10,7 +10,6 @@ import {
   type LookalikePhoto,
   type Lookalikes,
   RequestFailed,
-  undoKeepAll,
 } from "../api";
 import { FaceLink } from "../parts/FaceLink";
 import { Page } from "../parts/Page";
@@ -57,7 +56,9 @@ function describeState(group: Lookalikes): string {
   if (favourites === 1)
     return undecided.some(({ choice }) => choice === null)
       ? states.newPhotos
-      : states.fileGone;
+      : undecided.some((photo) => photo.new_files)
+        ? states.newFiles
+        : states.fileGone;
   return undecided.some(({ choice }) => choice === "other")
     ? states.favouriteGone
     : states.open;
@@ -379,7 +380,15 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 aria-disabled={busy}
                 onClick={() => {
                   press(
-                    () => chooseFavourite(canConfirm.id, seen),
+                    () =>
+                      chooseFavourite(
+                        canConfirm.id,
+                        seen,
+                        // The one with the tick on the screen.
+                        canConfirm.files.length > 1
+                          ? canConfirm.files.find((file) => file.stays)?.id
+                          : undefined,
+                      ),
                     text.lookalikes.said.favourite(numberOf(canConfirm)),
                     NEXT_GROUP,
                   );
@@ -395,10 +404,14 @@ function OneGroup(props: { id: number; onLoggedOut: () => void }) {
                 const { said } = text.lookalikes;
                 if (undecided.length > 0)
                   press(
-                    () => keepAllPhotos(group.photo_id, seen),
+                    () => keepAllPhotos(group.photo_id, seen, true),
                     said.allKept,
                   );
-                else press(() => undoKeepAll(group.photo_id), said.noneKept);
+                else
+                  press(
+                    () => keepAllPhotos(group.photo_id, seen, false),
+                    said.noneKept,
+                  );
               }}
             >
               {undecided.length > 0

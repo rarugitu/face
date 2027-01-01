@@ -367,17 +367,22 @@ class LookalikeChoice(Table):
     __tablename__ = "lookalike_choices"
     __table_args__ = (
         CheckConstraint("choice = 'favourite' OR photo_file_id IS NULL", name="only_one_is_ticked"),
+        CheckConstraint(
+            "(choice = 'other') = (favourite_id IS NOT NULL)", name="others_have_a_favourite"
+        ),
     )
 
     photo_id: Mapped[int] = mapped_column(
         ForeignKey(Photo.id, ondelete="CASCADE"), primary_key=True, autoincrement=False
     )
     choice: Mapped[LookalikeChoiceKind] = mapped_column(one_of(LookalikeChoiceKind, "choice"))
-    # Only for a favourite with several files of the same content: the one to keep. When it is
-    # empty, the software suggests one.
-    photo_file_id: Mapped[int | None] = mapped_column(
-        ForeignKey(PhotoFile.id, ondelete="SET NULL"), index=True
-    )
+    # Only for a favourite with several files of the same content: the one to keep. Not a foreign
+    # key, because people have to choose again when that file is gone, however it went.
+    photo_file_id: Mapped[int | None]
+    # Only for the others: the favourite that somebody saw next to this photo. It can be gone too.
+    favourite_id: Mapped[int | None]
+    # How many files the photo had then. Nobody has seen those that came later.
+    files: Mapped[int]
     # Empty once that user's account is removed. The choice stays.
     user_id: Mapped[int | None] = mapped_column(ForeignKey(User.id, ondelete="SET NULL"))
     chosen_at: Mapped[datetime] = mapped_column(server_default=func.now())

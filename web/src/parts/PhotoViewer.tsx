@@ -203,9 +203,11 @@ export function PhotoViewer(props: {
   );
 
   const lastId = useRef(id);
+  const shownCopy = useRef<number>(undefined);
   const ownTitle = useRef<string>(undefined);
   useEffect(() => {
     lastId.current = id;
+    shownCopy.current = undefined;
   }, [id]);
 
   useEffect(() => {
@@ -216,7 +218,7 @@ export function PhotoViewer(props: {
       element?.close();
       // A link to another page has already given that page its title.
       if (document.title === ownTitle.current) document.title = titleBefore;
-      focusPhoto(lastId.current);
+      focusPhoto(lastId.current, shownCopy.current);
     };
   }, []);
 
@@ -226,8 +228,8 @@ export function PhotoViewer(props: {
       (found) => {
         if (!current) return;
         setAnswers((before) => remember(before, { id, photo: found }));
-        // The list has only the copy that is shown.
-        if (!found.shown) lastId.current = found.copies[0]?.id ?? id;
+        // Most lists have only the copy that is shown.
+        if (!found.shown) shownCopy.current = found.copies[0]?.id;
         ownTitle.current = text.pageTitle(describePhoto(found));
         document.title = ownTitle.current;
       },

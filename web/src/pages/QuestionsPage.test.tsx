@@ -23,6 +23,8 @@ let server: {
   refuse: number | null;
   /** Answers wait here while it is set. */
   gate: Promise<void> | null;
+  /** The same for where a face is. */
+  faceGate: Promise<void> | null;
   asked: string[];
   /** What was asked for in "Someone else". */
   named: { address: string; body: unknown }[];
@@ -39,6 +41,7 @@ beforeEach(() => {
     onAnswer: () => undefined,
     refuse: null,
     gate: null,
+    faceGate: null,
     asked: [],
     named: [],
     taken: false,
@@ -73,6 +76,7 @@ async function reply(address: string, options?: RequestInit) {
   }
   const ofFace = /^\/api\/faces\/(\d+)$/.exec(url.pathname)?.[1];
   if (ofFace) {
+    if (server.faceGate) await server.faceGate;
     if (server.refuse) return new Response(null, { status: server.refuse });
     return Response.json({
       ...{ id: Number(ofFace), photo_id: 5, confirmed: false, person: null },
@@ -661,6 +665,28 @@ test.each(["key", "button"])(
     expect(document.querySelector("dialog.viewer")).toBeNull();
   },
 );
+
+test("a photo that arrives after the answer never opens by itself", async () => {
+  await open(about(11), about(12, tom));
+  lookAtFace();
+  let arrive = () => {
+    /* set below */
+  };
+  server.faceGate = new Promise((done) => {
+    arrive = done;
+  });
+  press(text.keys.wholePhoto);
+  press("y");
+  await settle();
+  expect(shownFace()).toBe(face(12));
+  arrive();
+  await settle();
+  now += 1000;
+  press(text.keys.undo);
+  await settle();
+  expect(shownFace()).toBe(face(11));
+  expect(document.querySelector("dialog.viewer")).toBeNull();
+});
 
 test("a face that is gone has no photo to show", async () => {
   await open(about(11), about(12, tom));

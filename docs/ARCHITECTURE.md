@@ -121,7 +121,6 @@ erDiagram
     photos ||--o| photo_looks : "looks like"
     photos ||--o| lookalikes : "is in a group"
     photos ||--o| lookalike_choices : "was chosen or not"
-    photo_files |o--o{ lookalike_choices : "stays"
     users |o--o{ lookalike_choices : "chose"
     photos ||--o{ different_pictures : "is not the same as"
     photos ||--o{ different_pictures : "was shown instead"
@@ -169,7 +168,9 @@ erDiagram
     lookalike_choices {
         bigint photo_id PK, FK
         varchar choice "favourite, other or kept"
-        bigint photo_file_id FK "only of a favourite"
+        bigint photo_file_id "only of a favourite, can be gone"
+        bigint favourite_id "only of the others, can be gone"
+        bigint files "how many there were"
         bigint user_id FK
     }
     different_pictures {
@@ -598,16 +599,18 @@ Version 4 groups photos that look alike, so that people can pick the best one an
 
 **What people choose** is a row for each photo in `lookalike_choices`:
 
-- `favourite`: the best one. `photo_file_id` says which of its files stays. Without that, it is the file that was there first, in a connected folder rather than in the uploads. When the chosen file gets another name or place, the check of the folder follows it if it is certain which one it is now. Otherwise people choose again.
-- `other`: somebody had it on the screen when they chose the favourite.
+- `favourite`: the best one. `photo_file_id` says which of its files stays, if it has several. Until somebody chooses another one, it is the file that was there first, in a connected folder rather than in the uploads. When the chosen file gets another name or place, the check of the folder follows it if it is certain which one it is now. Otherwise people choose again. The number stays when the file is deleted or its folder is no longer connected, so that is noticed too.
+- `other`: somebody had it on the screen when they chose the favourite. `favourite_id` says which one. Next to another favourite, it counts as not seen.
 - `kept`: it stays as well. It is no longer counted in its group, but the page of the group still shows it, for taking that back.
+
+`files` is how many files the photo had then. When it gets more, the group is open again until somebody has looked at them. Taking back a choice sends what is on the screen, or the favourite, so the choices of another group that has joined this one stay.
 
 **The state of a group** is never stored. Of its photos with files, those that are not kept decide it:
 
 | State | When |
 |---|---|
 | `kept` | At most one file is left that is not kept, and at least one photo is kept |
-| `decided` | Exactly one favourite, and every other photo is `other` |
+| `decided` | Exactly one favourite, and every other photo is `other` next to it. None of them has more files than when it was chosen. |
 | `open` | Everything else, such as a new photo that nobody has seen, two groups that became one, or a favourite whose file is gone. If only the chosen one of its files is gone, that counts as long as several others are left. |
 
 Only decided groups are in the report. So no file is ever listed next to a favourite before somebody has seen both.
@@ -617,9 +620,9 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 | `GET /api/lookalikes?show=open&page=1` | A page of groups, those with the most files first, and how many there are of each state. `left` says how many photos still have to be compared. |
 | `GET /api/lookalikes/{photo_id}` | The group of this photo, with all files and choices, and the next open group |
 | `PUT /api/lookalikes/{photo_id}/favourite` | Makes this photo the favourite. The body has `seen`, the photos on the screen, and can have `file_id`. |
-| `DELETE /api/lookalikes/{photo_id}/favourite` | Nobody has chosen in this group any more. Kept photos stay kept. |
+| `DELETE /api/lookalikes/{photo_id}/favourite` | This photo is no favourite any more, and the photos next to it count as not seen. Kept photos stay kept. 409 if another one is the favourite now. |
 | `PUT` and `DELETE /api/lookalikes/{photo_id}/kept` | Keeps this photo as well, and takes that back |
-| `PUT` and `DELETE /api/lookalikes/{photo_id}/all-kept` | The same for the whole group. The body of `PUT` has `seen`. |
+| `PUT /api/lookalikes/{photo_id}/all-kept` | Keeps all photos in `seen`, or takes that back with `kept: false` |
 | `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
 | `GET /api/lookalikes/report.csv` | The whole report as a file, with commas, or with semicolons for Excel in Polish (`?separator=semicolon`) |
 

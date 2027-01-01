@@ -134,6 +134,9 @@ class Library:
     def keep(self, photo: int) -> None:
         assert self.put(f"{photo}/kept").status_code == 204
 
+    def keep_none(self, photo: int, *seen: int) -> None:
+        assert self.put(f"{photo}/all-kept", seen=seen, kept=False).status_code == 204
+
     def take_back(self, address: str) -> None:
         assert self.owner.delete(f"/api/lookalikes/{address}").status_code == 204
 
@@ -290,6 +293,7 @@ def test_everything_about_a_group(library: Library):
         "copies": 0,
         "faces": 1,
         "choice": "favourite",
+        "new_files": False,
         "by": "Owner",
         "files": [
             {
@@ -333,7 +337,8 @@ def test_choosing_a_favourite_and_another_one(library: Library):
     assert library.state(third) == "decided"
     library.choose(third, first, second)
     assert library.choices() == {first: "other", second: "other", third: "favourite"}
-    library.take_back(f"{first}/favourite")
+    assert library.owner.delete(f"/api/lookalikes/{first}/favourite").status_code == 409
+    library.take_back(f"{third}/favourite")
     assert library.choices() == {}
     assert library.state(first) == "open"
 
@@ -424,7 +429,7 @@ def test_taking_back_what_is_not_kept_changes_nothing(library: Library):
     first, second = library.burst(2)
     library.choose(first, second)
     library.take_back(f"{first}/kept")
-    library.take_back(f"{second}/all-kept")
+    library.keep_none(second, first)
     assert library.state(first) == "decided"
 
 
@@ -452,7 +457,9 @@ def test_keeping_all_that_somebody_saw(library: Library):
     assert library.state(new) == "kept", "only one file is left"
     library.add_file(new, "again.jpg")
     assert library.state(new) == "open"
-    library.take_back(f"{new}/all-kept")
+    library.keep_none(new, first, new)
+    assert library.choices() == {second: "kept"}, "nobody saw the second one"
+    library.keep_none(new, first, second)
     assert library.choices() == {}
 
 
@@ -515,8 +522,51 @@ def test_a_missing_chosen_file_is_never_replaced_by_a_guess(library: Library):
     other = library.add()
     library.run("UPDATE photo_files SET photo_id = :p WHERE id = :f", p=other, f=b)
     assert library.state(photo) == "open", "the file holds another photo now"
+    library.run("DELETE FROM photo_files WHERE id = :f", f=b)
+    assert library.state(photo) == "open", "as after deleting an upload, or forgetting a folder"
+    assert library.get("/report")["files"] == 0
     library.choose(photo, file_id=c)
     assert library.state(photo) == "decided"
+
+
+def test_a_file_that_nobody_saw_opens_the_group_again(library: Library):
+    first, second = library.burst(2)
+    library.choose(first, second)
+    another = library.add_file(first, "for grandma.jpg")
+    assert library.state(first) == "open"
+    assert library.group(first)["photos"][0]["new_files"] is True
+    library.choose(first, second)
+    assert library.state(first) == "decided"
+    library.add_file(second, "also for her.jpg")
+    photos = library.group(first)["photos"]
+    assert [one["choice"] for one in photos] == ["favourite", None]
+    assert library.state(first) == "open"
+    library.choose(first, second)
+    library.run("UPDATE photo_files SET missing_since = now() WHERE id = :f", f=another)
+    assert library.state(first) == "decided", "fewer files need no answer"
+
+
+def test_other_means_next_to_this_favourite(library: Library):
+    first, second = library.burst(2)
+    best, beside = library.burst(2, group=2)
+    library.choose(first, second)
+    library.choose(best, beside)
+    library.lose(best)
+    library.label(beside, 1)
+    photos = {one["id"]: one["choice"] for one in library.group(first)["photos"]}
+    assert photos == {first: "favourite", second: "other", beside: None}
+    assert (library.state(first), library.get("/report")["files"]) == ("open", 0)
+    library.choose(first, second, beside)
+    assert library.state(first) == "decided"
+
+
+def test_taking_back_a_favourite_leaves_the_choices_of_another_group(library: Library):
+    first, second = library.burst(2), library.burst(2, group=2)
+    library.choose(*first)
+    library.choose(*second)
+    library.run("UPDATE lookalikes SET group_id = 1")
+    library.take_back(f"{first[0]}/favourite")
+    assert library.choices() == {second[0]: "favourite", second[1]: "other"}
 
 
 def test_choices_after_deleting_a_copy(library: Library):
@@ -594,6 +644,16 @@ def test_a_chosen_file_that_gets_another_name_still_stays(library: Library, file
     assert len(library.files(1)) == 3, "the old name is forgotten"
 
 
+def test_the_file_that_the_page_has_ticked_still_stays_when_it_moves(
+    library: Library, files: Files
+):
+    library.choose(1)  # without saying which file
+    assert files.staying() == ["a/one.jpg"]
+    (files.root / "a").rename(files.root / "renamed")
+    files.check()
+    assert (library.state(1), files.staying()) == ("decided", ["renamed/one.jpg"])
+
+
 def test_when_several_files_move_people_choose_again(library: Library, files: Files):
     files.choose("b/one.jpg")
     for name in "bc":
@@ -646,6 +706,8 @@ def test_a_folder_with_a_chosen_file_can_still_be_forgotten(
     assert folder.forget(library.engine, None, FOLDER, folders) == 0
     assert library.ask("SELECT name FROM sources WHERE id = 1") == []
     assert library.choices() == {1: "favourite"}
+    library.label(1, 1)
+    assert library.state(1) == "open", "people say which of the others stays"
 
 
 def test_choices_come_back_with_a_backup(library: Library, empty_database: Engine, tmp_path: Path):
@@ -780,6 +842,18 @@ def test_any_name_fits_in_the_file(library: Library):
     assert shown == [*names, *formulas], "only the file for a spreadsheet needs that"
 
 
+@pytest.mark.parametrize("separator", ["comma", "semicolon"])
+def test_no_formula_appears_when_the_file_is_split_elsewhere(library: Library, separator: str):
+    names = ["a;=1+1;b.jpg", "a,=1+1,b.jpg", "a\t@b.jpg", 'a;"=1+1".jpg', "a\n-1.jpg", ' "=1.jpg']
+    library.choose(library.add(*names))
+    data = library.owner.get(f"/api/lookalikes/report.csv?separator={separator}").content
+    for delimiter in ",;\t":
+        lines = data.decode("utf-8-sig").splitlines()
+        for reader in (csv.reader(lines, delimiter=delimiter), csv.reader(lines, delimiter="|")):
+            for cell in (cell for row in reader for cell in row):
+                assert not cell.strip(' "').startswith(("=", "+", "-", "@")), cell
+
+
 def test_several_folders_come_first_in_a_path(library: Library):
     library.run("UPDATE sources SET name = 'photos/=Anna' WHERE id = 1")
     library.run("INSERT INTO sources (kind, name) VALUES ('folder', 'photos/Tom')")
@@ -833,8 +907,10 @@ def test_photos_that_are_in_no_group(library: Library):
         assert library.owner.get(f"/api/lookalikes/{photo}").status_code == 404
         for name in CHANGE:
             assert library.put(f"{photo}/{name}", seen=[photo]).status_code == 404
-            address = f"/api/lookalikes/{photo}/{name}"
-            assert library.owner.delete(address).status_code == 404
+            if name != "all-kept":
+                address = f"/api/lookalikes/{photo}/{name}"
+                assert library.owner.delete(address).status_code == 404
+        assert library.put(f"{photo}/all-kept", seen=[photo], kept=False).status_code == 404
     assert library.choices() == {}
 
 
@@ -869,9 +945,9 @@ def large(library: Library) -> Iterator[Library]:
         " FROM generate_series(1, 25000) n",
         "INSERT INTO lookalikes (photo_id, compared_with, group_id)"
         " SELECT id, '1', id / 4 FROM photos",
-        "INSERT INTO lookalike_choices (photo_id, choice)"
-        " SELECT id, CASE id % 4 WHEN 0 THEN 'favourite' ELSE 'other' END FROM photos"
-        " WHERE id < 16000",
+        "INSERT INTO lookalike_choices (photo_id, choice, favourite_id, files)"
+        " SELECT id, CASE id % 4 WHEN 0 THEN 'favourite' ELSE 'other' END,"
+        " nullif(id - id % 4, id), 2 FROM photos WHERE id < 16000",
     ):
         library.run(statement)
     yield library

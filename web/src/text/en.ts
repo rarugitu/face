@@ -969,6 +969,8 @@ export const en = {
       open: "Choose the best photo as the favourite. You can also keep others.",
       newPhotos:
         "Some photos joined this group or came back to it after the favourite was chosen. Look at them, then confirm the favourite or choose another one.",
+      newFiles:
+        "The favourite is now stored in more places than when it was chosen. Choose which file stays, or confirm the one that is ticked now.",
       fileGone:
         "The file of the favourite that was chosen to stay is gone. Choose another file, or confirm the one that is ticked now.",
       severalFavourites:
