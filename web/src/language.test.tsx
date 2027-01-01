@@ -169,17 +169,24 @@ test("the menu and the page inside it change together", async () => {
 
 test("dates and countries follow the language", () => {
   const said = () => [
-    describePhoto("2023-07-01T13:05:00"),
+    describePhoto({ taken_at: "2023-07-01T13:05:00", kind: "photo" }),
+    describePhoto({ taken_at: "2023-07-01T13:05:00", kind: "movie" }),
     dayName("2023-07-01"),
     countryName("DE"),
   ];
   expect(said()).toEqual([
     "Photo from July 1, 2023",
+    "Movie from July 1, 2023",
     "July 1, 2023",
     "Germany",
   ]);
   showIn("pl");
   expect(language).toBe("pl");
   expect(text).toBe(pl);
-  expect(said()).toEqual(["Zdjęcie z 1 lipca 2023", "1 lipca 2023", "Niemcy"]);
+  expect(said()).toEqual([
+    "Zdjęcie z 1 lipca 2023",
+    "Film z 1 lipca 2023",
+    "1 lipca 2023",
+    "Niemcy",
+  ]);
 });

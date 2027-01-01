@@ -16,23 +16,29 @@ const around = ({ x, y }: { x: number; y: number }): Area => ({
 
 const circle = (more: Partial<Circle>): Circle => ({
   ...{ column: 71, row: 43, ...KRAKOW },
-  ...{ photos: 120, photo_id: 7, town: "Kraków", ...more },
+  ...{ photos: 120, movies: 0, photo_id: 7, town: "Kraków", ...more },
 });
 
 const all: MapPlaces = {
   photos: 125,
+  movies: 0,
   area: { left: 0.47, top: 0.33, right: 0.56, bottom: 0.39 },
   without_location: 5,
+  movies_without_location: 0,
   without_town: 1,
   without_town_area: around({ x: 0.4, y: 0.4 }),
   countries: [
     {
-      ...{ code: "PL", photos: 120, area: around(KRAKOW) },
-      towns: [{ id: 3, name: "Kraków", photos: 120, area: around(KRAKOW) }],
+      ...{ code: "PL", photos: 120, movies: 0, area: around(KRAKOW) },
+      towns: [
+        { id: 3, name: "Kraków", photos: 120, movies: 0, area: around(KRAKOW) },
+      ],
     },
     {
-      ...{ code: "PT", photos: 4, area: around(LISBON) },
-      towns: [{ id: 4, name: "Lisbon", photos: 4, area: around(LISBON) }],
+      ...{ code: "PT", photos: 4, movies: 0, area: around(LISBON) },
+      towns: [
+        { id: 4, name: "Lisbon", photos: 4, movies: 0, area: around(LISBON) },
+      ],
     },
   ],
 };
@@ -54,8 +60,9 @@ const photos = (total: number, more: object = {}) =>
   Response.json({
     photos: Array.from({ length: Math.min(total, 60) }, (_, index) => ({
       ...{ id: total - index, taken_at: null, copies: 0 },
+      ...{ kind: "photo", length_ms: null },
     })),
-    ...{ next: null, total, left_out: [], ...more },
+    ...{ next: null, total, movies: 0, left_out: [], ...more },
   });
 
 function reply(address: string): Response {
@@ -105,7 +112,7 @@ async function open(address = "/location", state: unknown = null) {
   window.history.replaceState(state, "", address);
   render(<App />);
   await screen.findByRole("heading", { level: 1, name: text.location });
-  return screen.findByRole("group", { name: text.map });
+  return screen.findByRole("group", { name: text.map() });
 }
 
 const onMap = (photos: number, town: string | null) =>
@@ -435,19 +442,20 @@ test("a small movement asks the server for nothing", async () => {
 test("photos without a location are counted and can be seen", async () => {
   await open();
   expect(screen.getByText(new RegExp(text.notOnMap(5)))).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("link", { name: text.showNotOnMap }));
+  fireEvent.click(screen.getByRole("link", { name: text.showNotOnMap() }));
   await screen.findByRole("heading", { name: text.noTown.none(2) });
   expect(server.asked).toEqual(["/api/search?place=none"]);
 });
 
 test("a library without locations explains the empty map", async () => {
   server.places = {
-    ...{ photos: 0, area: null, without_location: 5 },
+    ...{ photos: 0, movies: 0, area: null },
+    ...{ without_location: 5, movies_without_location: 0 },
     ...{ without_town: 0, without_town_area: null, countries: [] },
   };
   server.circles = [];
   await open();
-  expect(screen.getByText(text.noPhotosOnMap)).toBeInTheDocument();
+  expect(screen.getByText(text.noPhotosOnMap())).toBeInTheDocument();
   expect(await screen.findByText(text.photosHere(0))).toBeInTheDocument();
 });
 

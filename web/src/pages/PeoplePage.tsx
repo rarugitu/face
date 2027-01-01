@@ -72,7 +72,7 @@ function PersonLink(props: { person: Person }) {
     <Link to={`/people/${String(person.id)}`}>
       <FacePicture face={person.face_id} alt="" />
       {person.name ?? text.groupWithoutName}{" "}
-      <small>{text.photoCount(person.photos)}</small>
+      <small>{text.photoCount(person.photos, person.movies)}</small>
     </Link>
   );
 }
@@ -122,7 +122,9 @@ function GroupCard(props: {
       <Link to={`/people/${String(person.id)}`}>
         <FacePicture face={person.face_id} alt={text.facesOfGroup(number)} />
       </Link>
-      <small id={`${id}-photos`}>{text.photoCount(person.photos)}</small>
+      <small id={`${id}-photos`}>
+        {text.photoCount(person.photos, person.movies)}
+      </small>
       {mayChange && (
         <>
           <NameForm

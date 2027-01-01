@@ -1,16 +1,20 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { ExamplePhoto, FaceDetails, SimilarPage } from "../api";
+import type { ExamplePhoto, FaceDetails, SimilarToFace } from "../api";
 import { App } from "../App";
 import { LARGEST } from "../parts/photoFiles";
 import { text } from "../text";
 
-const page = (ids: number[], more: Partial<SimilarPage> = {}): SimilarPage => ({
+const NO_MOMENT = { seen_from_ms: null, seen_at_ms: null, seen_to_ms: null };
+
+const page = (ids: number[], more: Partial<SimilarToFace> = {}) => ({
   photos: ids.map((id) => ({
     ...{ id, taken_at: null, copies: 0, face_id: id * 10 },
+    ...{ kind: "photo", length_ms: null, ...NO_MOMENT },
     person: id === 8 ? { id: 7, name: "Anna" } : null,
   })),
   ...{ next: null, total: ids.length, ruled_out: 0 },
+  ...{ movies: 0, ruled_out_movies: 0, ...NO_MOMENT },
   ...more,
 });
 
@@ -35,12 +39,12 @@ const recognised = (...people: (typeof person | null)[]): ExamplePhoto => ({
 const person = { id: 7, name: "Anna" };
 const position = { left: 0.1, top: 0.1, right: 0.2, bottom: 0.2 };
 const facesInViewer: FaceDetails[] = [
-  { id: 15, ...position, person },
-  { id: 16, ...position, person: null },
+  { id: 15, ...position, ...NO_MOMENT, person },
+  { id: 16, ...position, ...NO_MOMENT, person: null },
 ];
 
 const tom = {
-  ...{ id: 2, name: "Tom", hidden: false, faces: 1, photos: 1 },
+  ...{ id: 2, name: "Tom", hidden: false, faces: 1, photos: 1, movies: 0 },
   ...{ face_id: 200, face_chosen: false },
 };
 
@@ -607,4 +611,36 @@ test("a guess can be confirmed, and other faces say who they are", async () => {
   await click(button(text.thisIs("Tom")));
   expect(changes()[0]?.address).toBe("/api/people/2/faces");
   expect(screen.queryByRole("button", { name: text.thisIs("Tom") })).toBeNull();
+});
+
+test("M7: a similar face in a movie says its time, and opens the movie there", async () => {
+  const moment = {
+    seen_from_ms: 65_000,
+    seen_at_ms: 66_000,
+    seen_to_ms: 70_000,
+  };
+  server.find = () => {
+    const found = page([9], { movies: 1, photo_id: 5, ...moment });
+    return {
+      ...found,
+      photos: found.photos.map((photo) => ({
+        ...{ ...photo, ...moment, kind: "movie", length_ms: 80_000 },
+      })),
+    };
+  };
+  await open("/search/face/12");
+  expect(headline()).toBe("1 movie with similar faces");
+  screen.getByText(text.fromTime("1:05"));
+  expect(
+    screen.getByRole("link", { name: "Movie with this face, from 1:05" }),
+  ).toHaveAttribute("href", "/photos/5?at=65000");
+  await click(
+    screen.getByRole("link", {
+      name: "Movie without a date, 1 minute and 20 seconds long",
+    }),
+  );
+  expect(at()).toBe("/search/face/12/photos/9?at=65000");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await settle();
+  expect(at()).toBe("/search/face/12");
 });

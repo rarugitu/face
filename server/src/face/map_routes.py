@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from face import world_map
 from face.photo_routes import LONGEST_PAGE
-from face.search import FoundPhoto
 from face.search_routes import read_position, write_position
+from face.shown import ListedPhoto
 from face.world_map import LARGEST_ZOOM, SQUARES, Area, Circle, PlacesOnMap, TownName
 
 Zoom = Annotated[int, Field(ge=0, le=LARGEST_ZOOM)]
@@ -46,9 +46,10 @@ class MapPart(BaseModel):
 
 
 class CirclePage(BaseModel):
-    photos: list[FoundPhoto]
+    photos: list[ListedPhoto]
     next: str | None  # empty on the last page
-    total: int  # on all pages together
+    total: int  # on all pages together, with movies
+    movies: int  # how many of them are movies
     town: str | None
     # Which circle on the map it is. Any square in it finds its photos.
     column: int | None
@@ -84,6 +85,7 @@ def map_routes(engine: Engine) -> APIRouter:
             photos=found.photos,
             next=write_position(found.photos[-1]) if found.has_more else None,
             total=found.total,
+            movies=found.movies,
             town=found.town,
             column=found.column,
             row=found.row,

@@ -157,10 +157,13 @@ def test_details_of_a_photo(library: Library):
     group = library.run("INSERT INTO people (name) VALUES (NULL) RETURNING id")
     right, left = library.face(photo, 0.75, anna), library.face(photo, 0.125, group)
     middle = library.face(photo, 0.5)
-    position = {"top": 0.25, "bottom": 0.5}
+    no_moment = {"seen_from_ms": None, "seen_at_ms": None, "seen_to_ms": None}
+    position = {"top": 0.25, "bottom": 0.5, **no_moment}
     x, y = project(*(library.run(f"SELECT {one} FROM photos") for one in ("latitude", "longitude")))
     assert library.get(photo).json() == {
         "id": photo,
+        "kind": "photo",
+        "length_ms": None,
         "width": 128,
         "height": 64,
         "taken_at": "2023-07-01T12:30:05",
@@ -193,9 +196,14 @@ def test_nothing_is_guessed(library: Library):
 
 def test_neighbours_in_the_list_of_all_photos(library: Library):
     first, second, third = (library.photo(bytes([number])) for number in range(3))
-    assert library.get(second, "/neighbours").json() == {"newer": third, "older": first}
-    assert library.get(third, "/neighbours").json() == {"newer": None, "older": second}
-    assert library.get(first, "/neighbours").json() == {"newer": second, "older": None}
+
+    def neighbours(photo: int) -> list[int | None]:
+        found = library.get(photo, "/neighbours").json()
+        return [found[side] and found[side]["id"] for side in ("newer", "older")]
+
+    assert neighbours(second) == [third, first]
+    assert neighbours(third) == [None, second]
+    assert neighbours(first) == [second, None]
 
 
 # D3: the original

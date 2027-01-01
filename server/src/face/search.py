@@ -1,4 +1,6 @@
-"""Finds photos by who is in them, and when and where they were taken.
+"""Finds photos and movies by who is in them, and when and where they were taken.
+
+"Photo" here means both, as in the database.
 
 Some photos cannot be judged: a photo without a date is neither inside nor outside a range of
 dates. It is not a result, but the answer says how many such photos there are, and what to search
@@ -15,11 +17,11 @@ from datetime import date, datetime, time
 from enum import StrEnum
 from itertools import product
 
-from sqlalchemy import ColumnElement, Row, and_, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from face.shown import IS_SHOWN, count_copies
-from face.tables import Face, FacePerson, Person, Photo, Place
+from face.shown import IS_MOVIE, IS_SHOWN, LISTED, ListedPhoto, listed_photos
+from face.tables import Face, FacePerson, Person, Photo, PhotoKind, Place
 
 
 class NoDate(StrEnum):
@@ -45,6 +47,7 @@ class Search:
     country: str | None = None
     town: int | None = None
     no_town: NoTown | None = None  # instead of a country and town
+    kind: PhotoKind | None = None  # only photos, or only movies
 
 
 @dataclass(frozen=True)
@@ -56,26 +59,21 @@ class Position:
 
 
 @dataclass(frozen=True)
-class FoundPhoto:
-    id: int
-    taken_at: datetime | None
-    copies: int  # that are hidden, because they are the same picture
-
-
-@dataclass(frozen=True)
 class LeftOut:
     """Photos that may fit, but lack a date or town. Fits the search with these values instead."""
 
     date: NoDate | None  # None: as in the search
     place: NoTown | None
-    photos: int
+    photos: int  # with movies
+    movies: int  # how many of them are movies
 
 
 @dataclass(frozen=True)
 class Found:
-    photos: list[FoundPhoto]
+    photos: list[ListedPhoto]
     has_more: bool
     total: int
+    movies: int  # how many of them are movies
     left_out: list[LeftOut]  # no photo is in two of them
 
 
@@ -95,7 +93,10 @@ class CountryChoice:
 
 @dataclass(frozen=True)
 class Choices:
+    """Everything called photos includes the movies."""
+
     photos: int
+    movies: int  # how many of them are movies
     first_day: date | None
     last_day: date | None
     without_date: int
@@ -117,10 +118,12 @@ def find_town(session: Session, number: int) -> int | None:
 def find(session: Session, search: Search, after: Position | None, limit: int) -> Found:
     """A page of photos, the last taken first and those without a date at the end."""
     people = and_(IS_SHOWN, *who(search))
+    if search.kind:
+        people = and_(people, Photo.kind == search.kind)
     dates, places = when(search), where(search)
     fits = and_(people, dates[None], places[None])
     page = (
-        select(Photo.id, Photo.taken_at)
+        select(*LISTED)
         .where(fits)
         .order_by(Photo.taken_at.desc().nulls_last(), Photo.id.desc())
         .limit(limit + 1)
@@ -130,27 +133,27 @@ def find(session: Session, search: Search, after: Position | None, limit: int) -
     rows = session.execute(page).all()
 
     kinds = list(product(dates, places))  # the first is the search itself
-    counts = session.execute(
-        select(*(func.count().filter(and_(dates[day], places[place])) for day, place in kinds))
+    parts = [and_(dates[day], places[place]) for day, place in kinds]
+    row = session.execute(
+        select(
+            *(func.count().filter(part) for part in parts),
+            *(func.count().filter(part, IS_MOVIE) for part in parts),
+        )
         .select_from(Photo)
         .where(people)
     ).one()
+    counts, movies = row[: len(kinds)], row[len(kinds) :]
     return Found(
-        photos=found_photos(session, rows[:limit]),
+        photos=listed_photos(session, rows[:limit]),
         has_more=len(rows) > limit,
         total=counts[0],
+        movies=movies[0],
         left_out=[
-            LeftOut(day, place, count)
-            for (day, place), count in list(zip(kinds, counts, strict=True))[1:]
+            LeftOut(day, place, count, some)
+            for (day, place), count, some in list(zip(kinds, counts, movies, strict=True))[1:]
             if count
         ],
     )
-
-
-def found_photos(session: Session, rows: Sequence[Row[int, datetime | None]]) -> list[FoundPhoto]:
-    """From the numbers and dates of a page."""
-    copies = count_copies(session, [row[0] for row in rows])
-    return [FoundPhoto(number, taken_at, copies.get(number, 0)) for number, taken_at in rows]
 
 
 def who(search: Search) -> list[ColumnElement[bool]]:
@@ -217,6 +220,7 @@ def choices(session: Session) -> Choices:
     totals = session.execute(
         select(
             func.count(),
+            func.count().filter(IS_MOVIE),
             func.min(Photo.taken_at),
             func.max(Photo.taken_at),
             func.count().filter(Photo.taken_at.is_(None)),
@@ -226,7 +230,7 @@ def choices(session: Session) -> Choices:
         .select_from(Photo)
         .where(IS_SHOWN)
     ).one()
-    photos, first, last, without_date, without_location, without_town = totals
+    photos, movies, first, last, without_date, without_location, without_town = totals
     counted = (
         select(Photo.place_id, func.count().label("photos"))
         .where(Photo.place_id.is_not(None), IS_SHOWN)
@@ -245,6 +249,7 @@ def choices(session: Session) -> Choices:
     ]
     return Choices(
         photos=photos,
+        movies=movies,
         first_day=first.date() if first else None,
         last_day=last.date() if last else None,
         without_date=without_date,

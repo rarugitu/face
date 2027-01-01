@@ -57,12 +57,18 @@ class VectorQuery(SimilarQuery):
 class SimilarPage(BaseModel):
     photos: list[SimilarPhoto]
     next: str | None  # empty on the last page
-    total: int  # on all pages together
+    total: int  # on all pages together, with movies
+    movies: int  # how many of them are movies
     ruled_out: int  # photos left out because someone said that they show someone else
+    ruled_out_movies: int
 
 
 class SimilarToFace(SimilarPage):
     photo_id: int  # the photo that the example is in
+    # When it can be seen there, if that is a movie.
+    seen_from_ms: int | None
+    seen_at_ms: int | None
+    seen_to_ms: int | None
 
 
 class NamedFace(ExampleFace):
@@ -102,7 +108,9 @@ def similar_routes(engine: Engine, models: Path | None) -> APIRouter:
             photos=found.photos,
             next=write_position(found.end),
             total=found.total,
+            movies=found.movies,
             ruled_out=found.ruled_out,
+            ruled_out_movies=found.ruled_out_movies,
         )
 
     def add_names(photo: ExamplePhoto) -> NamedPhoto:
@@ -127,7 +135,13 @@ def similar_routes(engine: Engine, models: Path | None) -> APIRouter:
             if face.vector is None:
                 raise refuse(409, SearchProblem.FACE_NOT_READY)
             found = similar.find_similar(session, face.vector, face, after, query.limit)
-        return SimilarToFace(**dict(describe(found)), photo_id=face.photo_id)
+        return SimilarToFace(
+            **dict(describe(found)),
+            photo_id=face.photo_id,
+            seen_from_ms=face.seen_from_ms,
+            seen_at_ms=face.seen_at_ms,
+            seen_to_ms=face.seen_to_ms,
+        )
 
     @router.post("/similar")
     def similar_to_vector(query: VectorQuery, response: Response) -> SimilarPage:  # pyright: ignore[reportUnusedFunction]

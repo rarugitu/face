@@ -28,7 +28,11 @@ export function FolderList(props: {
                 <li key={folder.name}>
                   <strong className="path">{folder.name}</strong>
                   <span>
-                    {text.oneFolderFiles(folder.files, folder.waiting)}
+                    {text.oneFolderFiles(
+                      folder.files,
+                      folder.waiting,
+                      folder.movies,
+                    )}
                     {folder.checking && ` ${text.oneFolderChecking}`}
                   </span>
                   {problem && <span className="problem">{problem}</span>}
@@ -48,7 +52,10 @@ export function FolderList(props: {
               <li key={folder.name}>
                 <span>
                   <strong className="path">{folder.name}</strong>{" "}
-                  {text.onlyHere(folder.only_here ?? 0)}
+                  {text.onlyHere(
+                    folder.only_here ?? 0,
+                    folder.only_here_movies ?? 0,
+                  )}
                 </span>
                 {props.mayRemove && (
                   <button

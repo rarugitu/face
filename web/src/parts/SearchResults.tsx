@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Link, type To } from "react-router";
-import { previewAddress, type SearchChoices, type SearchPage } from "../api";
+import type { SearchChoices, SearchPage } from "../api";
 import { text } from "../text";
+import { kindsOf } from "../text/kinds";
 import { PhotoGrid } from "./PhotoGrid";
 import { PHOTOS_ON_A_PAGE, ResultPages } from "./ResultPages";
 import {
@@ -9,7 +10,9 @@ import {
   countryName,
   dayName,
   isCountry,
+  isKind,
   isNoTown,
+  kindsWanted,
   lastOf,
   peopleIn,
   peopleOutside,
@@ -64,6 +67,13 @@ export function conditionsOf(
     })),
   ];
 
+  const kind = lastOf(params, "kind");
+  if (isKind(kind))
+    ways.push({
+      label: text.conditions.kind[kind],
+      params: change(params, ["kind"]),
+    });
+
   const from = lastOf(params, "from");
   const to = lastOf(params, "to");
   let days = "";
@@ -117,7 +127,7 @@ function NothingFound(props: {
   const countOf = (way: Way) => counts[way.params.toString()];
   const town = lastOf(params, "town");
   const isHopeless =
-    all.length > 1 && all.every((condition) => countOf(condition) === 0);
+    all.length > 1 && all.every((condition) => countOf(condition)?.total === 0);
 
   if (all.length === 0) return <Link to="/">{text.toPhotos}</Link>;
   return (
@@ -127,10 +137,16 @@ function NothingFound(props: {
       )}
       <p>{isHopeless ? text.removeSeveral : text.removeOne}</p>
       <Ways
-        ways={conditions.map((condition) => ({
-          ...condition,
-          label: text.removeCondition(condition.label, countOf(condition)),
-        }))}
+        ways={conditions.map((condition) => {
+          const count = countOf(condition);
+          const label = text.removeCondition(
+            condition.label,
+            count?.total,
+            count?.movies,
+            kindsWanted(condition.params, choices),
+          );
+          return { ...condition, label };
+        })}
       />
     </>
   );
@@ -229,7 +245,7 @@ function LeftOut(props: {
   return (
     <ul>
       {props.leftOut.map((lack) => {
-        const { date, place, photos } = lack;
+        const { date, place, photos, movies } = lack;
         const instead = change(
           props.params,
           [
@@ -240,8 +256,10 @@ function LeftOut(props: {
         );
         return (
           <li key={`${String(date)} ${String(place)}`}>
-            {text.leftOut(photos, lack)}{" "}
-            <Link to={searchAddress(instead)}>{text.showLeftOut(lack)}</Link>
+            {text.leftOut(photos, lack, movies)}{" "}
+            <Link to={searchAddress(instead)}>
+              {text.showLeftOut(lack, kindsOf(photos, movies))}
+            </Link>
           </li>
         );
       })}
@@ -255,7 +273,7 @@ export function SearchResults(props: {
   busy: boolean;
   nameOf: NameOf;
   choices: SearchChoices | undefined;
-  addressOf: (photo: number) => To;
+  addressOf: (photo: number, at: number | null) => To;
   onAgain: () => void;
   /** `after` of the page to open, and of all pages before that one if they are known. */
   onPage: (after: string, before: string[] | undefined) => void;
@@ -283,9 +301,12 @@ export function SearchResults(props: {
 
   let headline = refused?.message ?? "";
   let place = "";
-  if (isEmpty) headline = hasConditions ? text.nothingFound : text.libraryEmpty;
+  if (isEmpty)
+    headline = hasConditions
+      ? text.nothingFound(kindsWanted(params, choices))
+      : text.libraryEmpty;
   else if (found) {
-    headline = text.photosFound(found.total);
+    headline = text.photosFound(found.total, found.movies);
     const pages = Math.ceil(found.total / PHOTOS_ON_A_PAGE);
     if (found.photos.length === 0) place = text.pageEmpty;
     else if (before && pages > 1)
@@ -331,12 +352,7 @@ export function SearchResults(props: {
           <PhotoGrid
             addressOf={props.addressOf}
             state={{ before: answer?.before }}
-            photos={found.photos.map((photo) => ({
-              id: photo.id,
-              preview: previewAddress(photo.id),
-              takenAt: photo.taken_at,
-              copies: photo.copies,
-            }))}
+            photos={found.photos}
           />
           <ResultPages
             isFirst={!after}

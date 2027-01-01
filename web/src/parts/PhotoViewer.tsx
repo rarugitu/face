@@ -156,7 +156,7 @@ export function PhotoViewer(props: {
         setAnswers((before) => remember(before, { id, photo: found }));
         // The list has only the copy that is shown.
         if (!found.shown) lastId.current = found.copies[0]?.id ?? id;
-        ownTitle.current = text.pageTitle(describePhoto(found.taken_at));
+        ownTitle.current = text.pageTitle(describePhoto(found));
         document.title = ownTitle.current;
       },
       (error: unknown) => {
@@ -353,9 +353,7 @@ export function PhotoViewer(props: {
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
       >
-        <h2 id={title}>
-          {photo ? describePhoto(photo.taken_at) : text.photos}
-        </h2>
+        <h2 id={title}>{photo ? describePhoto(photo) : text.photos}</h2>
         {/* Read aloud after moving to another photo. */}
         <p role="status" className="only-read">
           {/* The key makes it news, also when the words are the same as for the photo before. */}

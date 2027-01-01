@@ -143,7 +143,8 @@ export function NameForm(props: {
             >
               <FacePicture face={person.face_id} alt="" />
               <span>
-                {person.name} <small>{text.photoCount(person.photos)}</small>
+                {person.name}{" "}
+                <small>{text.photoCount(person.photos, person.movies)}</small>
               </span>
             </div>
           ))}

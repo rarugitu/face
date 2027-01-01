@@ -349,3 +349,18 @@ test.each([
       expect(main.queryAllByRole(role)).toEqual([]);
   },
 );
+test("M7: a face from a movie says its time, and leads to that moment", async () => {
+  const moment = {
+    ...{ seen_from_ms: 12_400, seen_at_ms: 13_000, seen_to_ms: 15_000 },
+  };
+  server.moments.set(101, moment);
+  await open(1, "Anna");
+  const ofMovie = screen.getByRole("link", {
+    name: "Movie, from 0:12, with face 2",
+  });
+  expect(ofMovie).toHaveTextContent("Movie, from 0:12");
+  expect(ofMovie).toHaveAttribute("href", "/photos/101?at=12400");
+  expect(
+    screen.getByRole("link", { name: text.photoOfFace(1) }),
+  ).toHaveAttribute("href", "/photos/102");
+});

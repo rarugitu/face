@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from face import search
 from face.ids import LARGEST_ID, Id
 from face.photo_routes import LONGEST_PAGE
-from face.search import Choices, FoundPhoto, LeftOut, NoDate, NoTown, Position, Search
+from face.search import Choices, LeftOut, NoDate, NoTown, Position, Search
+from face.shown import ListedPhoto
+from face.tables import PhotoKind
 
 MOST_PEOPLE = 50
 
@@ -32,6 +34,7 @@ class SearchQuery(BaseModel):
     country: Annotated[str, Field(pattern="^[A-Z]{2}$")] | None = None
     town: Id | None = None
     no_town: NoTown | None = Field(default=None, alias="place")
+    kind: PhotoKind | None = None  # without it, both
     after: str | None = None  # `next` of the page before
     limit: Annotated[int, Field(ge=1, le=LONGEST_PAGE)] = 60
 
@@ -54,9 +57,10 @@ class SearchProblem(StrEnum):
 
 
 class SearchPage(BaseModel):
-    photos: list[FoundPhoto]
+    photos: list[ListedPhoto]
     next: str | None  # empty on the last page
-    total: int  # on all pages together
+    total: int  # on all pages together, with movies
+    movies: int  # how many of them are movies
     left_out: list[LeftOut]
 
 
@@ -64,7 +68,7 @@ def refuse(status: int, problem: SearchProblem, people: list[int] | None = None)
     return HTTPException(status, {"problem": problem, "people": people or []})
 
 
-def write_position(photo: FoundPhoto) -> str:
+def write_position(photo: ListedPhoto) -> str:
     return f"{photo.taken_at.isoformat() if photo.taken_at else 'none'}_{photo.id}"
 
 
@@ -118,12 +122,14 @@ def search_routes(engine: Engine) -> APIRouter:
                 country=query.country,
                 town=town,
                 no_town=query.no_town,
+                kind=query.kind,
             )
             found = search.find(session, wanted, after, query.limit)
         return SearchPage(
             photos=found.photos,
             next=write_position(found.photos[-1]) if found.has_more else None,
             total=found.total,
+            movies=found.movies,
             left_out=found.left_out,
         )
 

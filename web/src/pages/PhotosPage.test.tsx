@@ -27,8 +27,14 @@ const quiet: ScanProgress = {
   problem: null,
   problem_folders: [],
   photos: 0,
+  movies: 0,
   faces: 0,
 };
+
+const listed = (id: number | undefined) =>
+  id === undefined
+    ? null
+    : { id, taken_at: null, kind: "photo", length_ms: null, copies: 0 };
 
 /** What the scanner has done so far. */
 let library: {
@@ -75,14 +81,14 @@ function open(
     const [, id, part] = /^\/api\/photos\/(\d+)(.*)$/.exec(url.pathname) ?? [];
     if (id && part === "/neighbours")
       return Response.json({
-        newer: library.photos.findLast((other) => other > Number(id)) ?? null,
-        older: library.photos.find((other) => other < Number(id)) ?? null,
+        newer: listed(library.photos.findLast((other) => other > Number(id))),
+        older: listed(library.photos.find((other) => other < Number(id))),
       });
     if (id && part === "/original/state")
       return Response.json({ problem: null });
     if (id)
       return Response.json({
-        ...{ id: Number(id), width: 4, height: 3, taken_at: null },
+        ...{ ...listed(Number(id)), width: 4, height: 3 },
         ...{ spot: null, place: null, files: [], faces: [] },
         ...{ shown: true, copies: [], different: [] },
       });
@@ -90,9 +96,7 @@ function open(
       const before = Number(url.searchParams.get("before") ?? Infinity);
       const older = library.photos.filter((id) => id < before);
       return Response.json({
-        photos: older
-          .slice(0, 60)
-          .map((id) => ({ id, taken_at: null, copies: 0 })),
+        photos: older.slice(0, 60).map(listed),
         has_older: older.length > 60,
       });
     }
