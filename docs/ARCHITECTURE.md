@@ -801,6 +801,7 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 - A group keeps its place on the screen whatever happens to it. During a scan, new groups are added at the end, numbers change in place, and a group that is gone says so. A group that was named or hidden stays there as well. The list is sorted again only by "Update the list", or when a name could not be saved because the group is gone.
 - After a scan or a change, the page looks a few more times, because the scanner makes groups a moment later.
 - Hiding does not ask first, and can be taken back at once.
+- A field above the people with a name leaves only those whose name has the typed letters (`P10`). The page has all names anyway, so the browser does this alone. The typed text is kept with the page in the history, for coming back from a person, and never in the address.
 
 **The page of a person** (`PersonPage.tsx`, `/people/<id>`) shows all faces in pages. Confirmed ones say so in words. A group has the same page without renaming, merging and deleting.
 

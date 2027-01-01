@@ -63,6 +63,57 @@ test("P1: shows named people first, then groups with the largest first", async (
   expect(links[0]).toHaveTextContent(`Anna ${text.photoCount(1)}`);
 });
 
+const finder = () => screen.getByRole("searchbox", { name: text.findPerson });
+const peopleShown = () =>
+  within(screen.getByRole("main"))
+    .queryAllByRole("link")
+    .map((one) => one.getAttribute("href"));
+const find = (typed: string) =>
+  fireEvent.change(finder(), { target: { value: typed } });
+
+test("P10: finds people by a part of the name", async () => {
+  server.add(1, "Łucja Nowak");
+  server.add(2, "Tom");
+  server.add(3, "Anna Nowak");
+  server.add(4, null);
+  await openGroups();
+  find("NOWAK");
+  expect(peopleShown()).toEqual(["/people/3", "/people/1", "/people/4"]);
+  screen.getByText(text.peopleFound(2));
+  fireEvent.keyDown(finder(), { key: "Enter" }); // two are left
+  find("luc");
+  expect(peopleShown()).toEqual(["/people/1", "/people/4"]);
+  expect(window.location.href).not.toContain("luc");
+  find("nobody");
+  expect(peopleShown()).toEqual(["/people/4"]);
+  screen.getByText(text.peopleFound(0));
+  find("");
+  expect(peopleShown()).toHaveLength(4);
+});
+
+test("P10: Enter opens the only one left, and going back keeps the text", async () => {
+  server.add(1, "Anna");
+  server.add(2, "Tom");
+  await open();
+  await link("Anna", 2);
+  find("to");
+  fireEvent.keyDown(finder(), { key: "Enter" });
+  await screen.findByRole("heading", { level: 1, name: "Tom" });
+  act(() => {
+    window.history.back();
+  });
+  await link("Tom", 2);
+  expect(finder()).toHaveValue("to");
+  expect(peopleShown()).toEqual(["/people/2"]);
+});
+
+test("P10: one person alone needs no search", async () => {
+  server.add(1, "Anna");
+  await open();
+  await link("Anna", 2);
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+});
+
 test("P1: names one group after another with only the keyboard", async () => {
   server.add(1, null, 5);
   server.add(2, null, 4);

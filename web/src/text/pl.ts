@@ -473,6 +473,8 @@ export const pl = {
   findPerson: "Szukaj po imieniu",
   findPersonHint:
     "Gdy zostanie tylko jedno imię, naciśnij Enter, żeby je wybrać.",
+  openPersonHint:
+    "Gdy zostanie tylko jedno imię, naciśnij Enter, żeby je otworzyć.",
   peopleFound: (count: number) =>
     `Znaleziono ${counted(count, ["imię", "imiona", "imion"])}.`,
   personChosen: (name: string) => `Wybrano: ${name}.`,

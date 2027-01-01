@@ -364,6 +364,17 @@ progress {
   color: var(--quiet);
 }
 
+.find-people .field {
+  max-width: 24rem;
+  margin-bottom: 0;
+}
+
+/* Its line is always there, so that nothing moves with the first letter. */
+.find-people [role="status"] {
+  min-height: 1.5rem;
+  margin-block: 0.25rem 0.5rem;
+}
+
 .compared-faces {
   display: flex;
   flex-wrap: wrap;

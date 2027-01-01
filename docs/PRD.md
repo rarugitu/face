@@ -161,6 +161,7 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | P7 | Rename or delete a person. Deleting a person never deletes photos. | 1 | Must |
 | P8 | Hide strangers, so they do not clutter the list. | 1 | Should |
 | P9 | Let the user choose the face that represents a person. Until then, or when that face is gone, the app picks one. | 1 | Should |
+| P10 | Find a named person in the list by typing a part of the name. Accents and capitals do not matter. | 4 | Should |
 
 With 20,000 photos there will be many strangers, so P8 becomes a Must in version 2.
 

@@ -3,13 +3,21 @@ import type { Person } from "../api";
 const MOST_SUGGESTIONS = 6;
 
 /** Small letters without accents, so that "lukasz" finds "Łukasz". */
-function simplify(name: string): string {
+export function simplify(name: string): string {
   return name
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replaceAll("ł", "l")
     .trim();
+}
+
+/** People with this anywhere in their name, in the same order. */
+export function findByName(people: Person[], typed: string): Person[] {
+  const wanted = simplify(typed);
+  return people.filter((person) =>
+    simplify(person.name ?? "").includes(wanted),
+  );
 }
 
 /** People with a word in their name that starts like this. Without a text, those with most photos. */

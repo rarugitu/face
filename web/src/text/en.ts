@@ -434,6 +434,7 @@ export const en = {
   noneOfThem: "No result shows any of the people you choose.",
   findPerson: "Find by name",
   findPersonHint: "When only one name is left, press Enter to choose it.",
+  openPersonHint: "When only one name is left, press Enter to open it.",
   peopleFound: (count: number) =>
     count === 1 ? "1 name found." : `${numberOf(count)} names found.`,
   personChosen: (name: string) => `${name} was chosen.`,
