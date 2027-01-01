@@ -620,7 +620,7 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 | `PUT` and `DELETE /api/lookalikes/{photo_id}/kept` | Keeps this photo as well, and takes that back |
 | `PUT` and `DELETE /api/lookalikes/{photo_id}/all-kept` | The same for the whole group. The body of `PUT` has `seen`. |
 | `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
-| `GET /api/lookalikes/report.csv` | The whole report as a file |
+| `GET /api/lookalikes/report.csv` | The whole report as a file, with commas, or with semicolons for Excel in Polish (`?separator=semicolon`) |
 
 **In the web interface,** the pages are at `/similar`, `/similar/<photo>` and `/similar/report`. Visitors do not see them.
 

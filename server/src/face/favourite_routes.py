@@ -185,10 +185,10 @@ def safe_in_spreadsheet(path: str) -> str:
     return f"./{path}" if path.startswith(FORMULA) else path
 
 
-def as_csv(groups: Sequence[Sequence[favourites.StoredFile]]) -> bytes:
+def as_csv(groups: Sequence[Sequence[favourites.StoredFile]], separator: str) -> bytes:
     """With a mark at the start, without which Excel gets other letters than English ones wrong."""
     output = io.StringIO()
-    writer = csv.writer(output, lineterminator="\r\n")
+    writer = csv.writer(output, delimiter=separator, lineterminator="\r\n")
     writer.writerow(COLUMNS)
     for number, files in enumerate(groups, 1):
         for place, file in enumerate(files):
@@ -268,11 +268,14 @@ def favourite_routes(engine: Engine) -> APIRouter:
         )
 
     @router.get("/report.csv")
-    def report_as_file() -> Response:  # pyright: ignore[reportUnusedFunction]
+    def report_as_file(  # pyright: ignore[reportUnusedFunction]
+        separator: Literal["comma", "semicolon"] = "comma",
+    ) -> Response:
+        """Excel needs semicolons where people write numbers with a comma, as in Poland."""
         with Session(snapshot) as session:
             files = favourites.report(session, decided(session))
         return Response(
-            as_csv(files),
+            as_csv(files, ";" if separator == "semicolon" else ","),
             media_type="text/csv",
             headers={
                 "Content-Disposition": 'attachment; filename="similar-photos.csv"',

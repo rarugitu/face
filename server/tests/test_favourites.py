@@ -752,6 +752,17 @@ def test_the_report_as_a_file(decided: tuple[Library, int, int]):
     )
 
 
+def test_the_file_can_have_semicolons(library: Library):
+    first, second = library.burst(2)
+    library.run("UPDATE photo_files SET path = 'a;b, c.jpg' WHERE photo_id = :p", p=second)
+    assert library.put(f"{first}/favourite", seen=[first, second]).status_code == 204
+    answer = library.owner.get("/api/lookalikes/report.csv?separator=semicolon")
+    rows = list(csv.reader(io.StringIO(answer.content.decode("utf-8-sig")), delimiter=";"))
+    assert rows[0][:3] == ["group", "favourite", "path"]
+    assert rows[2][:3] == ["1", "no", "a;b, c.jpg"]
+    assert library.owner.get("/api/lookalikes/report.csv?separator=x").status_code == 422
+
+
 def test_any_name_fits_in_the_file(library: Library):
     names = [
         "Łódź, lato.jpg",

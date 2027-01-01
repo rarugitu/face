@@ -1110,5 +1110,8 @@ export async function getLookalikeReport(
   return (await response.json()) as LookalikeReport;
 }
 
-/** The whole report as a file. */
-export const REPORT_FILE = "/api/lookalikes/report.csv";
+/** The whole report as a file. Excel expects semicolons where numbers have a comma. */
+export const reportAddress = (language: string) =>
+  language === "pl"
+    ? "/api/lookalikes/report.csv?separator=semicolon"
+    : "/api/lookalikes/report.csv";

@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import {
   getLookalikeReport,
   previewAddress,
-  REPORT_FILE,
+  reportAddress,
   type ReportedFile,
 } from "../api";
 import { Page } from "../parts/Page";
@@ -103,7 +103,7 @@ export function LookalikeReportPage(props: { onLoggedOut: () => void }) {
               : text.lookalikes.neverChecked}
           </p>
           <p>
-            <a className="button" href={REPORT_FILE} download>
+            <a className="button" href={reportAddress(language)} download>
               {text.lookalikes.download}
             </a>
           </p>
