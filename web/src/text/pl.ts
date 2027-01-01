@@ -1068,7 +1068,7 @@ export const pl = {
     },
     stays: "Tak",
     openFile: (path: string) => `Zobacz: ${path}`,
-    deleteInFace: "Dodane w Face. Usuń je tutaj, a nie na dysku.",
+    deleteInFace: "Dodane w Face. Usuń w Face, a nie na dysku.",
   },
 
   notFoundTitle: "Nie ma takiej strony",
