@@ -148,3 +148,17 @@ def test_what_is_gone_or_wrong_is_refused(album: Album, client: TestClient):
     assert client.post(address, json={**body, "answer": "perhaps"}).status_code == 422
     assert client.post(f"{address}/999/undo", json={}).status_code == 404
     assert look(client)["open"] == 1
+
+
+@pytest.mark.parametrize("kind", ["yes", "no", "not sure"])
+def test_one_question_at_a_time_about_a_person_in_a_movie(
+    album: Album, client: TestClient, kind: str
+):
+    """M6. The next one comes with the answer, and undoing brings the first one back."""
+    anna = album.person("Anna", only(0))
+    second, first = album.movie(like(0.55), like(0.65, 0, 2))
+    before = look(client)
+    assert (before["open"], faces(before)) == (1, [first])
+    found = answer(client, first, anna, kind, first=second)
+    assert (found["open"], faces(found)) == (1, [second])
+    assert undo(client, found["answer_id"]) == before
