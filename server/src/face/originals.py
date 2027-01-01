@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from io import BufferedReader
 from pathlib import Path, PurePosixPath
+from weakref import WeakValueDictionary
 
 from PIL import ExifTags, Image
 
@@ -112,7 +113,9 @@ class KnownContents:
     def __init__(self) -> None:
         self.hashes = OrderedDict[tuple[int, ...], bytes]()
         self.lock = threading.Lock()
-        self.reading = threading.Lock()  # one file at a time, because all of them share a disk
+        # One for each file that is being read. Not one for all, because a movie takes minutes, and
+        # a NAS can hang. They go when nobody waits for them any more.
+        self.reading = WeakValueDictionary[tuple[int, ...], threading.Lock]()
 
     def find(self, file: BufferedReader) -> bytes | None:
         with self.lock:
@@ -120,10 +123,12 @@ class KnownContents:
 
     def read(self, file: BufferedReader) -> bytes:
         """The content hash. Others who want the same file wait for this, instead of reading too."""
-        with self.reading:
+        before = identity(file)
+        with self.lock:
+            this_file = self.reading.setdefault(before, threading.Lock())
+        with this_file:
             if known := self.find(file):
                 return known
-            before = identity(file)
             content_hash = hashlib.file_digest(file, "sha256").digest()
             file.seek(0)
             if identity(file) == before:  # otherwise somebody is changing it right now

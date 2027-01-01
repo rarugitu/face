@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +200,70 @@ def test_remembers_only_the_newest_files(tmp_path: Path, monkeypatch: pytest.Mon
     assert [known.find(file) is not None for file in opened] == [False, True, True]
     for file in opened:
         file.close()
+
+
+def test_nobody_waits_for_a_movie_that_is_compared_except_for_that_movie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """That can take minutes, or for ever when a NAS hangs. Photos have to go on."""
+    digest = hashlib.file_digest
+    started, go_on = threading.Event(), threading.Event()
+    hashed: list[str] = []
+
+    def slowly(file: Any, name: str) -> Any:
+        hashed.append(Path(file.name).name)
+        if file.name.endswith("movie"):
+            started.set()
+            assert go_on.wait(20)
+        return digest(file, name)
+
+    monkeypatch.setattr(hashlib, "file_digest", slowly)
+    known = originals.KnownContents()
+    for name in ("movie", "photo"):
+        (tmp_path / name).write_bytes(name.encode())
+
+    def read(name: str) -> bytes:
+        with (tmp_path / name).open("rb") as file:
+            return known.read(file)
+
+    with ThreadPoolExecutor(3) as pool:
+        movies = [pool.submit(read, "movie") for _ in range(2)]
+        try:
+            assert started.wait(10)
+            photo = pool.submit(read, "photo").result(5)
+        finally:
+            go_on.set()
+        assert photo == hashlib.sha256(b"photo").digest()
+        assert [one.result(5) for one in movies] == [hashlib.sha256(b"movie").digest()] * 2
+    assert sorted(hashed) == ["movie", "photo"]
+
+
+def test_a_file_that_changes_while_it_is_sent_is_not_finished(
+    library: Library, movie: int, monkeypatch: pytest.MonkeyPatch
+):
+    """Otherwise someone would save a mixture of two files, and not notice."""
+    monkeypatch.setattr(sending, "PART", 1000)
+    file = library.folder / "Trip/a.mov"
+
+    async def watch() -> bytes:
+        found = b""
+
+        async def send(message: Message) -> None:
+            nonlocal found
+            found += message.get("body", b"")
+            if len(found) == 2000:
+                with file.open("r+b") as opened:
+                    opened.write(MOVIE[::-1])
+
+        async def receive() -> Message:
+            await asyncio.Event().wait()
+            raise AssertionError
+
+        answer = FileAnswer(Original(file.open("rb"), "a.mov", SIZE), media_type="x", headers={})
+        await answer({"type": "http"}, receive, send)
+        return found
+
+    assert asyncio.run(watch()) == MOVIE[:2000]
 
 
 # M10: slow disks, and browsers that pause

@@ -5,10 +5,11 @@ one of the threads that the rest of the website needs: a thread is only borrowed
 read, and there are few of these. While a browser has paused, nothing is read.
 """
 
+import os
 import re
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
-from typing import override
+from typing import BinaryIO, override
 
 from anyio import CancelScope, CapacityLimiter, to_thread
 from fastapi.responses import StreamingResponse
@@ -22,7 +23,8 @@ PART = 1024**2  # bytes to read and send at once
 ONE_RANGE = re.compile(r"bytes=([0-9]{0,18})-([0-9]{0,18})", re.ASCII | re.IGNORECASE)
 
 # So that a NAS which hangs cannot use up the threads for everything else.
-opening = CapacityLimiter(8)  # also holds those who wait until a movie has been compared
+opening = CapacityLimiter(8)
+opening_movies = CapacityLimiter(4)  # also holds those who wait until a movie has been compared
 reading = CapacityLimiter(8)
 
 
@@ -61,9 +63,16 @@ def find_part(wanted: str, size: int) -> Part | None:
     return Part(start, end)
 
 
-async def open_apart[T](work: Callable[[], T]) -> T:
+async def open_apart[T](work: Callable[[], T], is_movie: bool = False) -> T:
     """Runs what opens an original, or asks whether that is possible."""
-    return await to_thread.run_sync(work, limiter=opening)
+    return await to_thread.run_sync(work, limiter=opening_movies if is_movie else opening)
+
+
+def read_part(file: BinaryIO, size: int) -> tuple[bytes, tuple[int, int]]:
+    """Also what shows that somebody has changed the file."""
+    data = file.read(size)
+    found = os.fstat(file.fileno())
+    return data, (found.st_size, found.st_mtime_ns)
 
 
 class FileAnswer(StreamingResponse):
@@ -90,13 +99,17 @@ class FileAnswer(StreamingResponse):
         )
 
     async def read_parts(self) -> AsyncIterator[bytes]:
-        """Without holding the file in memory."""
+        """Without holding the file in memory. Ends early when the file changes meanwhile, and the
+        browser then notices that something is missing."""
         file, left = self.found.file, self.part.size
         file.seek(self.part.start)
+        before = None
         while left > 0:
-            read = await to_thread.run_sync(file.read, min(PART, left), limiter=reading)
-            if not read:
+            size = min(PART, left)
+            read, now = await to_thread.run_sync(read_part, file, size, limiter=reading)
+            if not read or now != (before or now):
                 return
+            before = now
             left -= len(read)
             yield read
 

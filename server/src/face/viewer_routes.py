@@ -410,7 +410,9 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
     @router.get("/original")
     async def original(photo_id: PhotoId) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The file itself, unchanged, to be saved and never opened by the browser."""
-        found = await open_apart(partial(open_or_refuse, photo_id))
+        _, kind = await run_in_threadpool(find_photo, photo_id)
+        is_movie = kind is PhotoKind.MOVIE
+        found = await open_apart(partial(open_or_refuse, photo_id), is_movie)
         return FileAnswer(
             found,
             media_type="application/octet-stream",
@@ -431,7 +433,7 @@ def viewer_routes(engine: Engine, settings: Settings, storage: Storage | None) -
         content_hash, kind = await run_in_threadpool(find_photo, photo_id)
         if kind is not PhotoKind.MOVIE:
             raise problem(422, NOT_A_MOVIE)
-        found = await open_apart(partial(open_or_refuse, photo_id))
+        found = await open_apart(partial(open_or_refuse, photo_id), is_movie=True)
         tag = f'"{content_hash.hex()}"'
         headers = {
             "Accept-Ranges": "bytes",
