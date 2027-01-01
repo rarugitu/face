@@ -143,8 +143,9 @@ def read(data: bytes) -> Photo:
     except UnidentifiedImageError as error:
         raise SkippedPhoto(why_unidentified(data)) from error
     except Exception as error:  # decoders fail in many different ways on damaged files
-        # Not all of them say so when there was too little memory. Then there is none for this.
-        bytes(4 * pixels)
+        # Not all of them say so when there was too little memory. Then there is none for this. The
+        # one for WebP keeps the whole picture twice.
+        bytes((8 if pixels_of_webp(data) else 4) * pixels)
         raise SkippedPhoto(SkipReason.DAMAGED) from error
     return Photo(
         content_hash=hashlib.sha256(data).digest(),
