@@ -194,7 +194,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Build: FFmpeg and PyAV without GPL parts in the image. A process without rights that reads a movie: upright pictures in normal colours, about one for each second, with length, date and coordinates, or the reason why it was skipped.
   - Done when: tests cover H.264, HEVC, HDR, all four rotations, movies without a date, damaged and unsupported ones. The licences are in the image, and `make check-updates` covers FFmpeg.
 
-- [ ] **T52 Scanning movies**: `M1` `M3` `M4` `M5`
+- [x] **T52 Scanning movies**: `M1` `M3` `M4` `M5`
   - Needs: T51
   - Build: the database change, movies in the folder check, finding faces, joining them into moments, saving still pictures, and progress.
   - Done when: tests cover new, changed, moved and missing movies, a scanner that stops halfway, and photos that go first. The movie half of a Live Photo is still skipped.
