@@ -381,6 +381,14 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 - After "not sure", the software never adds that face to that person. It asks again only when a face confirmed later reaches the upper limit.
 - Two faces in one photo are almost never the same person. The software adds only the most similar one to a person, and asks about the others. A person may still say yes to both.
 
+**Movies** (`M6`)
+
+- Each moment is a face like any other. A confirmed moment attracts faces in photos too, and the other way round.
+- "Two faces in one photo" means two moments that overlap, for people and for groups. So Anna can be in many moments of a movie. Moments that only touch count as overlapping, because both faces were found in the picture at that time. In doubt, the app then asks instead of adding someone twice.
+- For each person and movie, only the most similar doubtful moment is a question. The next one follows at once after an answer, also after "not sure". A "yes" often settles the others, which have the same light and clothes. Until it is their turn, they are grouped like other unnamed faces.
+- `movies` in `RULES` can hold an upper and a lower limit for movies. It is empty until T56 has measured them, and movies then use those for photos. Setting it matches only the movies again, without a scan. Groups have one limit for both.
+- Two moments of a stranger in one movie are a group already. The list of groups starts with those in the most photos and movies, so that such strangers come last.
+
 **Undo**
 
 - `undo_answer` adds a row to `undone_answers`. The answer itself stays, but everything then works as if it was never given, also after a rebuild.
@@ -401,7 +409,7 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 
 **Changing people.** Code that changes people or answers calls `wait_for_other_changes` first, and then `record_answers`, `undo_answer`, `answers_changed` or `person_changed`. These update all matches and questions at once. Only putting faces into groups is left to the scanner, which does it a moment later.
 
-**Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one.
+**Queries.** Statistics are often outdated during a scan. The queries in `matching.py` are written so that Postgres then still chooses a fast plan. Measure with 50,000 faces after changing one. With 3,000 movies of 10 moments on top of that, one answer took 0.3 seconds, and matching a movie 0.2 seconds, on a MacBook with Postgres limited to two cores.
 
 ## Search
 
@@ -680,11 +688,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 2. Join faces in pictures that follow each other when their place and their vectors fit. A short gap, such as a turned head, does not end a moment.
 3. Keep the best picture of each moment: a large, sharp face that looks into the camera. Its position and vector become the row in `faces`. The picture itself is saved like a preview, because faces are cut from previews and the viewer shows it.
 
-**Matching** stays the same, with three changes:
-
-- "Two faces in one photo are almost never the same person" counts in a movie only for moments that overlap. Otherwise Anna could be added to a movie only once.
-- For each person and movie, only the most similar doubtful moment becomes a question. A "yes" makes it a confirmed face, and that often settles the other moments, which have the same light and clothes.
-- Movies can get their own limits. They start with those for photos, until T56 has measured them.
+**Matching** is built (`M6`), and works as for photos. "Movies" under "Matching" has the three differences.
 
 **Scanning.** Movies wait until no photo does. A movie may take longer than the 10 minutes after which a photo counts as stuck, so what counts is whether it still moves on. After a restart, a movie starts again from its beginning, because phone movies are short. Helpers get no movies, because the Pi should manage 10 hours alone.
 

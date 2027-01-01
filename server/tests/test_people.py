@@ -25,6 +25,7 @@ from test_matching import (
     expected_matches,
     like,
     only,
+    some_times,
     turned,
 )
 
@@ -133,6 +134,35 @@ def test_people_are_listed_by_name_and_groups_by_size(family: Family):
     assert [(one["id"], one["faces"]) for one in unnamed["people"]] == [(large, 3), (small, 2)]
     assert unnamed["people"][0]["face_id"] in faces
     assert [one["id"] for one in family.get("", show="hidden")["people"]] == [hidden]
+
+
+def test_a_movie_counts_once_however_often_someone_is_in_it(family: Family):
+    """M7, and a stranger who is in a single movie does not come before the family."""
+    anna = family.person("Anna", only(0))
+    faces = family.movie(*[like(0.9)] * 5)
+    strangers = family.movie(*[only(5)] * 4)
+    family_member, _ = family.group(only(7), only(7))
+    one = family.get(f"/{anna}")
+    assert (one["faces"], one["photos"]) == (6, 2)
+    assert [face["id"] for face in family.get(f"/{anna}/faces")["faces"][:5]] == faces[::-1]
+    groups = family.get("", show="unnamed")["people"]
+    assert [(group["id"], group["faces"], group["photos"]) for group in groups] == [
+        (family_member, 2, 2),
+        (family.who(strangers[0]), 4, 1),
+    ]
+
+
+def test_naming_a_group_settles_all_its_moments(family: Family):
+    faces = family.movie(turned(0), turned(1), turned(2))
+    group = family.who(faces[0])
+    assert group
+    family.name(group, "Anna")
+    [photo] = family.scan(turned(20))
+    assert [family.who(face) for face in (*faces, photo)] == [group] * 4
+    family.after_everything()
+    family.send(f"/{group}/faces/remove", faces=[faces[1]])
+    assert (family.who(faces[0]), family.who(faces[1])) == (group, None)
+    family.after_everything()
 
 
 def test_people_come_in_pages(family: Family):
@@ -894,7 +924,8 @@ def test_actions_in_any_order_match_a_simple_model(family: Family, seed: int):
         vectors = centres[generator.integers(0, 6, chance.randint(1, 3))]
         vectors = vectors + generator.normal(scale=0.15, size=vectors.shape)
         vectors /= np.linalg.norm(vectors, axis=1)[:, None]
-        family.photo(*[tuple(round(float(x), 6) for x in vector) for vector in vectors])
+        rounded = [tuple(round(float(x), 6) for x in vector) for vector in vectors]
+        family.photo(*rounded, times=chance.choice([None, some_times(chance, len(rounded))]))
 
     def members() -> dict[int, set[int]]:
         found: dict[int, set[int]] = {row[0]: set() for row in family.ask("SELECT id FROM people")}
