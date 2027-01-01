@@ -902,7 +902,17 @@ export const en = {
   answers: { yes: "Yes", no: "No", "not sure": "Not sure" },
   undo: "Undo",
   /** Single letters that people can press. Each must be a different one. */
-  keys: { yes: "Y", no: "N", "not sure": "S", someoneElse: "E", undo: "U" },
+  keys: {
+    yes: "Y",
+    no: "N",
+    "not sure": "S",
+    someoneElse: "E",
+    wholePhoto: "P",
+    undo: "U",
+  },
+  wholePhoto: "Show the whole photo",
+  /** On the outline of the face in question. */
+  maybe: (name: string) => `${name}?`,
   someoneElse: "Someone else",
   someoneElseHint:
     "Start typing to find someone you know. A name that is not there yet adds a new person.",

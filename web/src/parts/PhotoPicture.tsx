@@ -20,6 +20,12 @@ import { Outlines } from "./Outlines";
 import { GAP } from "./strip";
 import { showView, useTouch } from "./useTouch";
 
+/** A face that stands out, and what its outline says. */
+export interface AskedFace {
+  id: number;
+  label: string;
+}
+
 function scrollTo(area: HTMLElement, left: number, top: number) {
   area.scrollLeft = left;
   area.scrollTop = top;
@@ -52,6 +58,7 @@ export function PhotoPicture(props: {
   /** What is on top of the preview of a movie: a picture of a moment, or the player. */
   movie: ReactNode;
   outlines: boolean;
+  asked?: AskedFace | undefined;
   full: boolean;
   /** What scrolls in full size. */
   area: RefObject<HTMLDivElement | null>;
@@ -163,6 +170,7 @@ export function PhotoPicture(props: {
               photo={detailsOf(slide.id)}
               isOpen={slide.side === 0}
               outlines={props.outlines}
+              asked={props.asked}
               full={full && slide.side === 0}
               movie={slide.side === 0 ? props.movie : <MoviePicture />}
               onFullLoaded={props.onFullLoaded}
@@ -181,12 +189,13 @@ function Slide(props: {
   photo: PhotoDetails | undefined;
   isOpen: boolean;
   outlines: boolean;
+  asked: AskedFace | undefined;
   full: boolean;
   movie: ReactNode;
   onFullLoaded: () => void;
   onFullFailed: () => void;
 }) {
-  const { id, photo, isOpen } = props;
+  const { id, photo, isOpen, asked } = props;
   if (!photo) return null;
   const isMovie = photo.kind === "movie";
   const size = { "--width": photo.width, "--height": photo.height };
@@ -218,7 +227,10 @@ function Slide(props: {
       {props.outlines && !isMovie && (
         <Outlines
           faces={photo.faces}
-          names={photo.faces.map((face) => face.person?.name)}
+          names={photo.faces.map((face) =>
+            face.id === asked?.id ? asked.label : face.person?.name,
+          )}
+          asked={photo.faces.findIndex((face) => face.id === asked?.id)}
         />
       )}
     </div>

@@ -291,6 +291,7 @@ const samples: Samples<Texts> = {
   facesTakenAway: numbers,
   questionsLink: numbers,
   isThis: name,
+  maybe: name,
   confirmedFaces: name,
   confirmedFace: nameAndNumber,
   yourAnswerWas: name,

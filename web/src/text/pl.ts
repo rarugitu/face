@@ -931,7 +931,16 @@ export const pl = {
   answers: { yes: "Tak", no: "Nie", "not sure": "Nie wiem" },
   undo: "Cofnij",
   /** Tak, Nie, nie Wiem, ktoś Inny, Cofnij. */
-  keys: { yes: "T", no: "N", "not sure": "W", someoneElse: "I", undo: "C" },
+  keys: {
+    yes: "T",
+    no: "N",
+    "not sure": "W",
+    someoneElse: "I",
+    wholePhoto: "P",
+    undo: "C",
+  },
+  wholePhoto: "Pokaż całe zdjęcie",
+  maybe: (name) => `${name}?`,
   someoneElse: "Ktoś inny",
   someoneElseHint:
     "Zacznij pisać, żeby znaleźć kogoś z listy. Imię, którego na niej nie ma, doda nową osobę.",
