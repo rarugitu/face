@@ -3,7 +3,8 @@
 The FFmpeg in the image cannot do this. Only the ready-made PyAV that developers use has encoders.
 """
 
-import io
+import struct
+import tempfile
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from typing import Literal
@@ -50,7 +51,7 @@ def make_movie(
     pixel_shape: Fraction = Fraction(1),
     metadata: Mapping[str, str] | None = None,
     hdr: Hdr | None = None,
-    colours: Colorspace | None = None,
+    colours: Colorspace | None = Colorspace.ITU709,  # with None, the movie does not say it
     full_range: bool = False,
     container_options: Mapping[str, str] | None = None,
     with_sound: bool = False,
@@ -64,9 +65,12 @@ def make_movie(
     pictures = list(images)
     width, height = size or pictures[0].size
     moments = make_moments(len(pictures), seconds, times, fps)
-    file = io.BytesIO()
     options = {"movflags": "use_metadata_tags", **(container_options or {})}
-    with av.open(file, "w", format="mov", options=options) as container:
+    # FFmpeg opens the file a second time when it has to move the table to the start.
+    with (
+        tempfile.NamedTemporaryFile(suffix=".mov") as file,
+        av.open(file.name, "w", options=options) as container,
+    ):
         container.metadata.update(metadata or {})
         name = {"h264": "libx264", "hevc": "libx265", "mpeg4": "mpeg4"}[codec]
         stream = container.add_stream(name, rate=fps)
@@ -113,7 +117,8 @@ def make_movie(
                 silence.pts = start
                 container.mux(sound.encode(silence))
             container.mux(sound.encode(None))
-    return file.getvalue()
+        container.close()
+        return file.read()
 
 
 def make_moments(
@@ -189,3 +194,13 @@ def to_hlg(light: NDArray[np.float64]) -> NDArray[np.float64]:
     scene = shown * np.maximum(shown @ BRIGHTNESS, 1e-9)[..., None] ** (1 / 1.2 - 1)
     bright = 0.17883277 * np.log(np.maximum(12 * scene - 0.28466892, 1e-9)) + 0.55991073
     return np.where(scene <= 1 / 12, np.sqrt(3 * scene), bright)
+
+
+def cut(movie: bytes, start: float, seconds: float) -> bytes:
+    """As phones cut a movie: everything stays in the file, and a list says what to show."""
+    place = movie.index(b"elst")
+    clock = movie.index(b"mdhd") + 16
+    (units,) = struct.unpack(">I", movie[clock : clock + 4])
+    (first,) = struct.unpack(">i", movie[place + 16 : place + 20])
+    entry = struct.pack(">Ii", round(seconds * 1000), first + round(start * units))
+    return movie[: place + 12] + entry + movie[place + 20 :]
