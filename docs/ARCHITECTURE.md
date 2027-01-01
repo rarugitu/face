@@ -409,13 +409,14 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 
 - `GET /api/search` gives a page of photos and the total. `GET /api/search/choices` gives the countries, towns and dates that occur in the library.
 - **People.** A photo has to show everyone in `with` and nobody in `without`. Only `face_people` counts, so an open question is not a match. Hidden people and unnamed groups can be searched too, but the number of a group can disappear when the scanner joins groups.
+- **Photos or movies** (`M8`). `kind=photo` or `kind=movie` limits a search. Without it, both are results. It works together with everything else.
 - **Dates.** They have no time zone. `from` and `to` are days on the camera's clock, and both count fully.
 - **Photos without a date or place.** A range of dates cannot judge a photo without a date, so that photo is not a result. The answer counts such photos in `left_out`, together with the values that find them: `date=none`, `place=none` for photos without coordinates, and `place=no_town` for photos more than 30 km from any town. Only photos that fit the rest of the search are counted. Without a range, photos without a date are normal results and come last.
 - **Missing files.** A photo whose files are missing is still found, because it stays in the library until the owner removes it.
 - **Pages.** The last taken come first. `next` holds the date and number of the last photo on a page, so photos that are added or deleted in the meantime never repeat or hide another one.
 - **No answer is not an empty answer.** Unknown people and towns, and searches that contradict themselves, are refused with a reason.
 
-With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Postgres limited to two cores, also with outdated statistics. It needs no index of its own.
+With 20,000 photos and 50,000 faces, a search took less than 0.1 seconds with Postgres limited to two cores, also with outdated statistics. It needs no index of its own. With 3,000 movies of 5 moments on top of that, a search took up to 0.2 seconds, without any statistics and without that limit.
 
 **The search page** is at `/search`, with the same parts in its address as `GET /api/search`. It passes the address on as it is, without `limit`, so the server alone decides what a search means. `/search?with=7` shows the photos of person 7. `searchAddress.ts` reads and writes addresses.
 
@@ -625,7 +626,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 |---|---|
 | (nothing more) | Size, date, place, files, faces and copies. From the database alone, so it works when the folder is off. |
 | `/different` | `POST` says that this copy is not the same picture, and `DELETE` with a number undoes it. See "The same picture". |
-| `/neighbours` | The photos next to it in the list of all photos |
+| `/neighbours` | The photos or movies next to it in the list of all, with their kind and length |
 | `/full` | The photo in full size, in a form that the browser shows upright |
 | `/original` | The original file, unchanged and with its own name, to be saved |
 | `/original/state` | Why there is no original now, or nothing. An image or a download cannot say why it failed. |
@@ -689,6 +690,14 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 **Scanning.** Movies wait until no photo does. A movie may take longer than the 10 minutes after which a photo counts as stuck, so what counts is whether it still moves on. After a restart, a movie starts again from its beginning, because phone movies are short. Helpers get no movies, because the Pi should manage 10 hours alone.
 
 **Copies.** Only exact copies are recognised, by their content. `copies.py` leaves movies out, so that a movie is never hidden behind a photo that looks like its first picture.
+
+**In lists and searches** (built: `M7` `M8`)
+
+- **The same names everywhere.** Each item of a list has `kind` and `length_ms`, which is empty for photos. `shown.py` has the columns. A face in a list also has `seen_from_ms`, `seen_at_ms` and `seen_to_ms`.
+- **Every number of photos includes the movies,** and a number called `movies` beside it says how many of them are movies. The web interface makes "9 photos and 3 movies" from both. In the connected folder, files that wait are told apart by their names.
+- **A movie is listed once,** however many moments fit. Among similar faces, the most similar moment counts.
+- **In the web interface,** `PhotoGrid` shows the length on the picture, and screen readers hear it in words. The choice between photos and movies is hidden while the library has no movies, unless the address asks for them.
+- **A moment in an address** is `?at=` with thousandths of a second, such as `/photos/12?at=12400`, next to the search behind the movie if there is one. `movieTimes.ts` makes and reads it. Links lead to when the face comes into view. `useViewer` gives it to the viewer as `at`, keeps it out of the search, and drops it when someone goes on to another photo or closes the viewer.
 
 **Playing.** The server sends the original in the parts that the browser asks for (`Range`). Safari plays nothing without that, and jumping to a moment needs it. The path, the size and the time are checked as for any original. The browser says whether it can play a movie, and the viewer then offers the still pictures and the download instead.
 
