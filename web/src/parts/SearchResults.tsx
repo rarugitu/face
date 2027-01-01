@@ -358,6 +358,16 @@ export function SearchResults(props: {
             isFirst={!after}
             isKnown={!!before}
             isLast={!found.next}
+            back={
+              lastOf(params, "order") === "oldest"
+                ? text.olderPhotos
+                : undefined
+            }
+            forward={
+              lastOf(params, "order") === "oldest"
+                ? text.newerPhotos
+                : undefined
+            }
             onNewer={() => {
               if (!busy)
                 props.onPage(before?.at(-1) ?? "", before?.slice(0, -1) ?? []);

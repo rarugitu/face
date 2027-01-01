@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 from conftest import settings_for
@@ -339,10 +340,16 @@ def test_combinations_give_the_same_as_a_simple_search(library: Library):
     album.sort(key=lambda photo: (photo.taken or datetime.min, photo.id), reverse=True)
 
     found_something = 0
-    for _ in range(300):
+    by_id = {photo.id: photo for photo in album}
+    for turn in range(300):
         search = random_search(chance, people)
+        # Half of the searches ask for the oldest first. That must not change the RNG.
+        if turn % 2:
+            search["order"] = "oldest"
         kinds = [(photo.id, kinds_of(photo, search)) for photo in album]
         expected = [number for number, kind in kinds if kind == (None, None)]
+        if search.get("order") == "oldest":
+            expected = in_time_order([by_id[number] for number in expected], True)
         movies = sum(photo.movie for photo in album if photo.id in expected)
         counts: dict[Any, int] = {}
         for _, kind in kinds:
@@ -375,6 +382,45 @@ def test_combinations_give_the_same_as_a_simple_search(library: Library):
 
 
 # Pages
+
+
+def in_time_order(photos: list[MadeUp], oldest: bool) -> list[int]:
+    """The order a search uses: no date at the end, and the higher number first when newest."""
+    dated = [photo for photo in photos if photo.taken]
+    undated = [photo for photo in photos if not photo.taken]
+    dated.sort(key=lambda photo: (photo.taken or datetime.min, photo.id), reverse=not oldest)
+    undated.sort(key=lambda photo: photo.id, reverse=not oldest)
+    return [photo.id for photo in dated + undated]
+
+
+def test_oldest_first_is_the_other_way_round_and_keeps_pages(library: Library):
+    anna = library.person()
+    other = library.person("Tom")
+    moments = [NOON - timedelta(days=2), NOON, NOON, None]
+    photos = [library.photo(anna, taken=moment) for moment in moments]
+    library.photo(other, taken=NOON - timedelta(days=9))
+    made = [
+        MadeUp(number, moment, None, {anna}) for number, moment in zip(photos, moments, strict=True)
+    ]
+    newest = in_time_order(made, False)
+    oldest = in_time_order(made, True)
+    assert library.ids(f"with={anna}") == newest
+    assert library.ids(f"with={anna}&order=newest") == newest
+    assert library.ids(f"with={anna}&order=oldest") == oldest
+    assert oldest == [photos[0], photos[1], photos[2], photos[3]]
+
+    seen: list[int] = []
+    after: dict[str, str] = {}
+    while True:
+        # One query string. Extra parameters would replace it, and drop the person.
+        query = urlencode({"with": anna, "order": "oldest", "limit": 1, **after})
+        answer = library.search(query)
+        seen.append(answer["photos"][0]["id"])
+        if answer["next"] is None:
+            break
+        after = {"after": answer["next"]}
+    assert seen == oldest
+    assert library.client.get("/api/search?order=sideways").status_code == 422
 
 
 def test_pages_stay_in_order_while_a_scan_adds_and_removes_photos(library: Library):

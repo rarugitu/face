@@ -28,6 +28,13 @@ class NoDate(StrEnum):
     NONE = "none"
 
 
+class TimeOrder(StrEnum):
+    """Which way the dates run. Photos without a date are last either way."""
+
+    NEWEST = "newest"
+    OLDEST = "oldest"
+
+
 class NoTown(StrEnum):
     """Photos that no country or town can find."""
 
@@ -48,6 +55,7 @@ class Search:
     town: int | None = None
     no_town: NoTown | None = None  # instead of a country and town
     kind: PhotoKind | None = None  # only photos, or only movies
+    order: TimeOrder = TimeOrder.NEWEST
 
 
 @dataclass(frozen=True)
@@ -116,20 +124,18 @@ def find_town(session: Session, number: int) -> int | None:
 
 
 def find(session: Session, search: Search, after: Position | None, limit: int) -> Found:
-    """A page of photos, the last taken first and those without a date at the end."""
+    """A page of photos. The newest come first, unless the search asks for the oldest.
+
+    Photos without a date are at the end either way, because a missing date is not a guess.
+    """
     people = and_(IS_SHOWN, *who(search))
     if search.kind:
         people = and_(people, Photo.kind == search.kind)
     dates, places = when(search), where(search)
     fits = and_(people, dates[None], places[None])
-    page = (
-        select(*LISTED)
-        .where(fits)
-        .order_by(Photo.taken_at.desc().nulls_last(), Photo.id.desc())
-        .limit(limit + 1)
-    )
+    page = select(*LISTED).where(fits).order_by(*time_order(search.order)).limit(limit + 1)
     if after is not None:
-        page = page.where(follows(after))
+        page = page.where(follows(after, search.order))
     rows = session.execute(page).all()
 
     kinds = list(product(dates, places))  # the first is the search itself
@@ -207,8 +213,21 @@ def where(search: Search) -> dict[NoTown | None, ColumnElement[bool]]:
     return {None: and_(*limits), **without}
 
 
-def follows(after: Position) -> ColumnElement[bool]:
+def time_order(order: TimeOrder):
+    """Newest first, or oldest first. The same moment keeps a stable order, by number."""
+    if order is TimeOrder.OLDEST:
+        return Photo.taken_at.asc().nulls_last(), Photo.id.asc()
+    return Photo.taken_at.desc().nulls_last(), Photo.id.desc()
+
+
+def follows(after: Position, order: TimeOrder = TimeOrder.NEWEST) -> ColumnElement[bool]:
+    """Photos that come after this one in `order`. The default is what the map uses."""
     undated = Photo.taken_at.is_(None)
+    if order is TimeOrder.OLDEST:
+        if after.taken_at is None:
+            return and_(undated, Photo.id > after.photo_id)
+        same_moment = and_(Photo.taken_at == after.taken_at, Photo.id > after.photo_id)
+        return or_(Photo.taken_at > after.taken_at, same_moment, undated)
     if after.taken_at is None:
         return and_(undated, Photo.id < after.photo_id)
     same_moment = and_(Photo.taken_at == after.taken_at, Photo.id < after.photo_id)

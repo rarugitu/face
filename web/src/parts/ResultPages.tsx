@@ -10,6 +10,9 @@ export function ResultPages(props: {
   isLast: boolean;
   onNewer: () => void;
   onOlder: () => void;
+  /** What the buttons say. The usual words assume the newest photos come first. */
+  back?: string;
+  forward?: string;
 }) {
   const { isFirst, isLast } = props;
   if (isFirst && isLast) return null;
@@ -23,7 +26,7 @@ export function ResultPages(props: {
           if (!isFirst) props.onNewer();
         }}
       >
-        {props.isKnown ? text.newerPhotos : text.firstPage}
+        {props.isKnown ? (props.back ?? text.newerPhotos) : text.firstPage}
       </button>
       <button
         type="button"
@@ -32,7 +35,7 @@ export function ResultPages(props: {
           if (!isLast) props.onOlder();
         }}
       >
-        {text.olderPhotos}
+        {props.forward ?? text.olderPhotos}
       </button>
     </nav>
   );

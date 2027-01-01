@@ -864,6 +864,17 @@ export const en = {
     `All ${NAMES[kinds]} of ${name}`,
   allPhotosOfGroup: (kinds: Kinds = "photos") =>
     `All ${NAMES[kinds]} of this group`,
+  timeTravel: "Time travel",
+  timeTravelOf: (name: string) => `Time travel: ${name}`,
+  timeOrder: "Time order",
+  newestFirst: "Newest first",
+  oldestFirst: "Oldest first",
+  timeTravelNewest:
+    "From the newest to the oldest. Photos and movies without a date are at the end.",
+  timeTravelOldest:
+    "From the oldest to the newest. Photos and movies without a date are at the end.",
+  backToPerson: "Back to this person",
+  noPhotosInTime: "There are no photos or movies here yet.",
   confirmed: "✓ Confirmed",
   chosenFaces: (count: number) => `Chosen: ${String(count)}`,
   chooseAllFaces: "Choose all on this page",
