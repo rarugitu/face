@@ -16,13 +16,13 @@ from face import folder
 from face.folders import PhotoFolders, find_folders, name_of, shown_path
 from face.ids import Id
 from face.library import (
+    IS_MOVIE_FILE,
     count_waiting_movies,
     delete_needless_previews,
     is_gone,
     photos_per_minute,
     remove_gone_photos,
 )
-from face.photos import MOVIE_ENDINGS
 from face.settings import Settings
 from face.shown import IS_MOVIE
 from face.storage import Storage
@@ -38,7 +38,6 @@ from face.tables import (
 )
 
 LONGEST_LIST = 1000
-MOVIE_NAME = rf"\.({'|'.join(ending[1:] for ending in sorted(MOVIE_ENDINGS))})$"
 
 
 class GonePhoto(BaseModel):
@@ -104,11 +103,9 @@ class Removed(BaseModel):
 def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
     connected = folders.now()
     in_folders = Source.kind == SourceKind.FOLDER
-    # By its name, because nothing else is known before the scan.
-    is_movie = func.lower(PhotoFile.path).regexp_match(MOVIE_NAME)
     sources = {source.name: source for source in session.scalars(select(Source).where(in_folders))}
     jobs = (
-        select(PhotoFile.source_id, ScanJob.state, func.count(), func.count().filter(is_movie))
+        select(PhotoFile.source_id, ScanJob.state, func.count(), func.count().filter(IS_MOVIE_FILE))
         .join(ScanJob)
         .join(Source)
         .where(in_folders, PhotoFile.missing_since.is_(None))
@@ -183,8 +180,8 @@ def folder_state(session: Session, folders: PhotoFolders) -> FolderState:
     names = [*connected, *sorted(session.scalars(old))]
     now = [sources[name] for name in connected if name in sources]
     checked = [source.checked_at for source in now]
-    movies_waiting = count_waiting_movies(session, connected)
     gone_count, gone_movies = count_photos(is_gone())
+    movies_waiting = count_waiting_movies(session, connected)
     return FolderState(
         connected=bool(connected),
         several=several,

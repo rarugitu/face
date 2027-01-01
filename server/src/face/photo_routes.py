@@ -84,11 +84,11 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         for name, source in sorted(sources.items())
         if source.problem and (name_of(name) is None or name in waiting_in)
     ]
-    # Movies are only in folders, because uploads refuse them.
-    movies_waiting = count_waiting_movies(session, connected)
     photos, movies = session.execute(
         select(func.count(), func.count().filter(IS_MOVIE)).select_from(Photo).where(IS_SHOWN)
     ).one()
+    # Movies are only in folders, because uploads refuse them.
+    movies_waiting = count_waiting_movies(session, connected)
     return Progress(
         total=sum(counts.values()),
         done=counts.get(JobState.DONE, 0),
