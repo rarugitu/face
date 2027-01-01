@@ -949,6 +949,8 @@ export const pl = {
   someoneElseHint:
     "Zacznij pisać, żeby znaleźć kogoś z listy. Imię, którego na niej nie ma, doda nową osobę.",
   someoneElseSimilar: "Najpierw znajdź podobne twarze",
+  noFaceToSee:
+    "Widać tylko tył głowy albo w ogóle nie widać twarzy? Jeśli to nie ta osoba, wybierz „Nie”, a jeśli ta – „Nie wiem”. Potwierdzenie takiego zdjęcia może prowadzić do błędnych podpowiedzi.",
   useKeys: "Odpowiadaj jednym klawiszem",
   yourAnswer: {
     yes: "Twoja ostatnia odpowiedź: tak.",

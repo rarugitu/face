@@ -697,6 +697,7 @@ Edited photos usually keep their time, so the first column counts for them. Not 
 - The most similar person counts, as in the prototype. The app asks only about people who have a name and are not hidden.
 - "Yes" fixes a face to a person. If several people have a "yes", the newest counts. "No" rules that person out for that face permanently (`P5`).
 - After "not sure", the software never adds that face to that person. It asks again only when a face confirmed later reaches the upper limit.
+- The back of a head attracts others like it once it is confirmed. So the page with the questions advises "not sure" for those, even when the person is right.
 - Two faces in one photo are almost never the same person. The software adds only the most similar one to a person, and asks about the others. A person may still say yes to both.
 
 **Movies** (`M6`)
