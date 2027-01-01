@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import shutil
 import signal
 import subprocess
@@ -577,18 +576,21 @@ def test_stopping_costs_no_attempt(library: Movies, monkeypatch: pytest.MonkeyPa
         if stop[0]:
             raise Stopping
 
-    started: list[subprocess.Popen[bytes]] = []
+    stopped: list[subprocess.Popen[bytes]] = []
     real = movie_scan.Worker.stop
-    monkeypatch.setattr(
-        *(movie_scan.Worker, "stop"), lambda self: (real(self), started.append(self.process))
-    )
+
+    def stop_worker(worker: movie_scan.Worker) -> None:
+        real(worker)
+        stopped.append(worker.process)
+
+    monkeypatch.setattr(movie_scan.Worker, "stop", stop_worker)
     movies = start(library, keep_going)
     stop[0] = True
     with pytest.raises(Stopping):
         movies.go_on()
     assert movies.stop()
     assert library.jobs() == {"one.mov": ("waiting", 0, None)}
-    assert [process.returncode for process in started] == [-signal.SIGKILL]
+    assert [process.returncode for process in stopped] == [-signal.SIGKILL]
     assert library.previews_fit()
 
 
