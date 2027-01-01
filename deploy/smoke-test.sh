@@ -58,8 +58,9 @@ curl --fail --silent "$address/" | grep -q 'id="root"' || fail "the page does no
 curl --fail --silent "$address/licences.txt" | grep -q '^## react-dom ' \
   || fail "the licences of the web interface are missing"
 compose exec -T server sh -c \
-  'cd /usr/local/share/licenses && test -s libheif/COPYING && test -s libde265/COPYING' \
-  || fail "the licence of libheif or libde265 is missing"
+  'cd /usr/local/share/licenses && test -s libheif/COPYING && test -s libde265/COPYING \
+    && test -s ffmpeg/COPYING.LGPLv2.1' \
+  || fail "the licence of libheif, libde265 or FFmpeg is missing"
 
 compose exec -T database psql --username face --tuples-only --command '\dt' | grep -q answers \
   || fail "the database has no tables"
@@ -73,6 +74,47 @@ from face.photos import read
 assert read(sys.stdin.buffer.read()).image.size == (64, 128)
 assert pillow_heif.libheif_info()['HEIF'] == '', 'contains an encoder, probably x265'
 " <../server/tests/fixtures/rotated.heic || fail "HEIC support is not as expected"
+
+compose exec -T scanner python -c "
+import av
+from av._core import library_meta
+assert av.codecs_available == {'h264', 'hevc'}, f'contains {av.codecs_available}'
+assert len(av.formats_available) == 1, f'contains {av.formats_available}'
+for name in 'h264', 'hevc':
+    try:
+        av.Codec(name, 'w')
+    except ValueError:
+        pass
+    else:
+        raise SystemExit(f'contains an encoder for {name}')
+for name, library in library_meta.items():
+    assert library['license'].startswith('LGPL version 2.1'), f'{name}: {library}'
+" || fail "FFmpeg contains more than it should"
+
+# Both movies are stored on their side. Reads one without any rights, as every movie is read, and
+# compares the colour at the top right.
+read_movie() {
+  compose exec -T scanner python -c "
+import io, sys
+from face import confined, movies
+file = io.BytesIO(sys.stdin.buffer.read())
+confined.leave_no_trace()
+confined.leave_others_alone()
+confined.limit_memory(1)
+movies.warm_up('Europe/Berlin')
+confined.open_nothing_more()
+movie, pictures = movies.read(file, 'Europe/Berlin')
+pictures = list(pictures)
+assert (movie.width, movie.height, movie.length_ms) == (64, 128, 3000), movie
+assert str(movie.taken_at) == '2023-07-01 12:30:05', movie
+assert [picture.at_ms for picture in pictures] == [0, 1000, 2000], pictures
+for picture in pictures:
+    found = picture.image.getpixel((54, 10))
+    assert all(abs(a - b) <= 8 for a, b in zip(found, ($2), strict=True)), found
+" <"../server/tests/fixtures/$1"
+}
+read_movie movie-h264.mov "255, 0, 0" || fail "a movie with H.264 is not read as expected"
+read_movie movie-hdr.mov "224, 172, 140" || fail "an HDR movie with HEVC is not read as expected"
 
 # The scanner has no way to the internet, so this also shows that the models are part of the image.
 compose exec -T scanner python -c "

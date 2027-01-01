@@ -4,6 +4,7 @@ Works on an open file, reads it in parts and never writes. Damaged movies are ex
 lead to a SkippedPhoto that says why, as in `photos.py`.
 """
 
+import io
 import math
 import re
 import struct
@@ -152,7 +153,8 @@ class Source:
     def __init__(self, file: BinaryIO) -> None:
         self.file = file
         self.error: OSError | None = None
-        self.file.seek(0)
+        self.size = file.seek(0, io.SEEK_END)
+        file.seek(0)
 
     def read(self, size: int = -1) -> bytes:
         try:
@@ -198,6 +200,9 @@ class Reader:
         self.size = square_size(codec.width, codec.height, self.stream)
         if max(math.prod(self.size), codec.width * codec.height) > MAX_PIXELS:
             raise SkippedPhoto(SkipReason.TOO_LARGE)
+        # Every picture takes some bytes. Going through a made-up table could take hours.
+        if len(self.stream.index_entries) > self.source.size:
+            raise SkippedPhoto(SkipReason.DAMAGED)
         self.turn = find_turn(codec.coded_side_data.get("display_matrix"))
         self.second = 1 / float(self.stream.time_base)  # in the units of the movie
         self.length = find_length(self.container, self.stream)
@@ -483,6 +488,15 @@ def decode_rest(stream: VideoStream) -> list[VideoFrame]:
 
 def to_image(frame: VideoFrame, size: tuple[int, int]) -> Image.Image:
     """In the normal colours of a screen, also if the movie has brighter and stronger ones."""
+    try:
+        return convert(frame, size)
+    except OSError:  # the movie names colours that do not exist
+        frame.colorspace = frame.color_trc = frame.color_primaries = UNKNOWN_COLOURS
+        frame.color_range = ColorRange.UNSPECIFIED
+        return convert(frame, size)
+
+
+def convert(frame: VideoFrame, size: tuple[int, int]) -> Image.Image:
     stored_as = None  # the picture says it
     if frame.colorspace == UNKNOWN_COLOURS:  # browsers guess the same
         is_old = min(frame.width, frame.height) < OLD_COLOURS_BELOW
