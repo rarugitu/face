@@ -1065,6 +1065,12 @@ Login, search and viewing are made for phones too (`D5`), from 320 pixels wide, 
 - There are no components of their own for phones. The end of `style.css` and of `viewer.css` changes the layout in two steps: for everything that is used with fingers, and for small screens. Neither applies to a computer with a mouse, unless its window is narrower than 480 pixels.
 - What fingers touch is at least 44 by 44 pixels, and text at least 14. Text fields have 16, because Safari on iPhone zooms in on smaller ones.
 - `index.html` does not ask for the whole screen (`viewport-fit=cover`), so phones keep the page clear of their notch by themselves.
+
+**As an app** (`D7`). `web/public/app.webmanifest` tells browsers the name, the icons and that Face gets a window of its own. Browsers offer that only over HTTPS, or on the computer itself.
+
+- There is no service worker. It would only be needed without a connection, and then photos and names would have to stay on each phone, also on a lost one or after an account was removed. Without it, nobody gets an old version after an update either.
+- An installed app on an iPhone has its own cookies, so people log in once more there.
+- After a change to `icon.svg`, `node icons.mjs` in `web/` draws the other icons again.
 - In the viewer, the buttons stay at the top. Upright, the details follow below the photo, and sideways they are beside it. In full size, the photo gets all the room.
 - The full size starts with one pixel of the photo on each pixel of the screen, which is two or three times smaller than on a computer. Zooming in stops at two page pixels for each pixel of the photo, and zooming out leads back to the whole photo.
 

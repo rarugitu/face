@@ -4,7 +4,7 @@
 - **Date:** 2027-01-01
 - **Working title:** Face (the repo name; the product name is still open)
 
-**Changed since 0.4:** version 4 finds groups of photos that look alike, so that people can pick the best one. Its requirements are `G1` to `G8`, under "Similar photos" in section 5.
+**Changed since 0.4:** version 4 finds groups of photos that look alike, so that people can pick the best one. Its requirements are `G1` to `G8`, under "Similar photos" in section 5. Face can also be installed as an app (`D7`).
 
 **Changed since 0.3:** version 3 finds people in movies too. Its requirements are `M1` to `M12`, under "Movies" in section 5.
 
@@ -14,7 +14,7 @@
 
 Face is a private website that finds people in your family's photos. It scans your photos, finds every face and groups the ones that look alike, and you name each person once. After that you can ask for "Anna and Tom, summer 2023, Kraków" and see the matching photos. You can also start from a photo of someone and find every other photo they are in.
 
-There is nothing to install for the people using it: they open a web address and log in. The app runs on hardware the family controls and sends no photos, faces or names to any outside service.
+There is nothing that the people using it have to install: they open a web address and log in. The app runs on hardware the family controls and sends no photos, faces or names to any outside service.
 
 ## 2. Problem and goals
 
@@ -187,6 +187,7 @@ With 20,000 photos there will be many strangers, so P8 becomes a Must in version
 | D4 | Move between results with the keyboard. | 1 | Should |
 | D5 | Login, search and viewing work well on a phone. Naming, corrections and setup are designed for computers. | 2 | Must |
 | D6 | When the NAS is off, searching and previews still work, and the app says that originals are unavailable. | 2 | Must |
+| D7 | Install Face as an app from the browser, with its own icon and window. It needs the connection as before, and keeps no photos on the device. | 4 | Should |
 
 ### Movies
 
