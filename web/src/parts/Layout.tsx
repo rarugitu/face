@@ -70,9 +70,12 @@ export function Layout(props: {
           <NavLink to="/search">{text.search}</NavLink>
           <NavLink to="/location">{text.location}</NavLink>
           {!isVisitor && (
-            <NavLink to="/questions">
-              {text.questionsLink(openQuestions)}
-            </NavLink>
+            <>
+              <NavLink to="/similar">{text.lookalikes.tab}</NavLink>
+              <NavLink to="/questions">
+                {text.questionsLink(openQuestions)}
+              </NavLink>
+            </>
           )}
           {isOwner && (
             <>

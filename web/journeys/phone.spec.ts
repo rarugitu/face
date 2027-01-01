@@ -459,6 +459,8 @@ test("the other pages fit on a phone", async ({ page }) => {
   for (const [address, name] of [
     ["/people", text.people],
     ["/questions", text.questions],
+    ["/similar", text.lookalikes.title],
+    ["/similar/report", text.lookalikes.reportTitle],
     ["/folder", text.folder],
     ["/storage", text.storage],
     ["/search/example", text.searchWithPhoto],

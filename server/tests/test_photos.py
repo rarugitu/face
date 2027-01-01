@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import ExifTags, Image, ImageCms
@@ -324,3 +325,11 @@ def test_previews_keep_the_color_profile():
     photo = read(save(upright_picture(), "JPEG", icc_profile=profile))
     with Image.open(io.BytesIO(make_preview(photo.image))) as preview:
         assert preview.info["icc_profile"] == profile
+
+
+@pytest.mark.parametrize("more", [{}, {"lossless": True}, {"exif": b"Exif\0\0II*\0\x08\0\0\0\0\0"}])
+def test_the_size_of_a_webp_is_known_before_it_is_opened(more: dict[str, Any]):
+    file = io.BytesIO()
+    Image.new("RGB", (301, 47), "blue").save(file, "WEBP", **more)
+    assert photos.pixels_of_webp(file.getvalue()) == 301 * 47
+    assert photos.pixels_of_webp(file.getvalue()[:20]) == 0

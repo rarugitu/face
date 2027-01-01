@@ -83,6 +83,13 @@ test("naming, merging and correcting people with only the keyboard", async ({
   const anna = page.getByRole("link", { name: /^Anna/ });
   await expect(anna).toHaveCount(1);
 
+  const find = page.getByRole("searchbox", { name: text.findPerson });
+  await find.fill("TO");
+  await expect(anna).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Tom/ })).toBeVisible();
+  await expectAccessible(page);
+  await find.fill("");
+
   // One of Anna's faces is Tom, and one is nobody we know.
   await press(anna);
   await expect(title(page)).toHaveText("Anna");

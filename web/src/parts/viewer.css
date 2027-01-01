@@ -38,6 +38,10 @@ dialog.viewer[open] {
   color: var(--on-main);
 }
 
+.viewer .tools .problem {
+  margin: 0;
+}
+
 .viewer .side {
   grid-area: side;
   padding: 1rem;
@@ -341,6 +345,21 @@ button.play:focus-visible {
   white-space: nowrap;
 }
 
+/* The face that a question is about, and the others next to it. */
+.outline.asked {
+  z-index: 1;
+  border-width: 4px;
+}
+
+.outline.asked span {
+  font-size: 1rem;
+  font-weight: bold;
+}
+
+.outline.beside {
+  border-width: 1px;
+}
+
 /* No room below. */
 .outline.low span {
   top: auto;
@@ -363,7 +382,8 @@ button.play:focus-visible {
   }
 }
 
-/* Phones, as in style.css. Upright, the buttons are in two rows of three. */
+/* Phones, as in style.css. Upright, the buttons are in rows of three: two rows, or three if the page
+   adds some. */
 @media (max-width: 30rem),
   (pointer: coarse) and (max-width: 50rem),
   (pointer: coarse) and (max-height: 30rem) {
@@ -374,8 +394,13 @@ button.play:focus-visible {
     padding: 0.25rem;
   }
 
+  dialog.viewer:has(.toggle) {
+    scroll-padding-block-start: 10rem;
+  }
+
   .viewer .tools > * {
     justify-content: center;
+    min-width: 2.75rem;
     padding: 0.25rem;
     line-height: 1.2;
     text-align: center;

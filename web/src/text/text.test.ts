@@ -291,10 +291,26 @@ const samples: Samples<Texts> = {
   facesTakenAway: numbers,
   questionsLink: numbers,
   isThis: name,
+  maybe: name,
   confirmedFaces: name,
   confirmedFace: nameAndNumber,
   yourAnswerWas: name,
   openQuestions: numbers,
+  lookalikes: {
+    show: { open: numbers, decided: numbers, kept: numbers },
+    left: numbers,
+    filesIn: ofTotal,
+    toReport: numbers,
+    photoNumber: numbers,
+    faces: numbers,
+    buttonFor: nameAndNumber,
+    chosenBy: [[NAME], [null]],
+    said: { favourite: numbers, kept: numbers, notKept: numbers },
+    totals: NUMBERS.map((count) => [count, count + 1, count, "5 MB"]),
+    uploadsAmongThem: numbers,
+    checked: name,
+    openFile: name,
+  },
 };
 
 /** Everything that the functions say, with their names. */
@@ -436,12 +452,24 @@ test("Polish counts other things", () => {
   );
 });
 
+test("the report counts groups and files", () => {
+  expect(en.lookalikes.totals(1, 2, 1, "5 MB")).toBe(
+    "1 group, 2 files. Without a tick: 1 file, 5 MB.",
+  );
+  expect(pl.lookalikes.totals(22, 112, 5, "5 MB")).toBe(
+    "22 grupy, 112 plików. Niezaznaczone: 5 plików, 5 MB.",
+  );
+});
+
 test.each([
   ["English", en],
   ["Polish", pl],
-])("no two keys for answering are the same in %s", (_, { keys }) => {
-  const letters = Object.values(keys);
-  // Letters such as Ł need Alt on a Polish keyboard, and useKeys ignores that.
-  for (const letter of letters) expect(letter).toMatch(/^[A-Z]$/);
-  expect(new Set(letters).size).toBe(letters.length);
+])("no two keys of a page are the same in %s", (_, { keys, lookalikes }) => {
+  for (const letters of [Object.values(keys), Object.values(lookalikes.keys)]) {
+    // Letters such as Ł need Alt on a Polish keyboard, and useKeys ignores that.
+    for (const letter of letters) expect(letter).toMatch(/^[A-Z]$/);
+    expect(new Set(letters).size).toBe(letters.length);
+  }
+  for (const letter of Object.values(lookalikes.keys))
+    expect(lookalikes.useKeys).toContain(`${letter} `);
 });

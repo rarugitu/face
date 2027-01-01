@@ -224,3 +224,37 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Needs: T54, T55, T56
   - Build: run the version 3 list in section 10 of the PRD on the Pi, and measure speed and memory.
   - Done when: every item passes and the owner accepts version 3.
+
+## Version 4
+
+Groups of photos that look alike. The owner approved the plan on 2027-01-01. "Similar photos" in `docs/ARCHITECTURE.md` explains it.
+
+- [x] **T58 Plan**: `G1` to `G8`
+  - Needs: T36
+  - Build: the requirements, the tables and the addresses.
+  - Done when: the owner has agreed to the plan.
+
+- [x] **T59 Finding groups**: `G1`
+  - Needs: T58
+  - Build: comparing previews in the scanner, after all other work, and joining photos into groups.
+  - Done when: tests with made-up pictures cover bursts, copies, small photos and different pictures, and a library from before gets its groups without a new scan.
+
+- [x] **T60 Choices**: `G4` `G5` `G6` `P5`
+  - Needs: T58
+  - Build: the favourite, keeping more photos, taking both back, and the states of a group.
+  - Done when: tests prove that nothing the scanner does changes a choice, and that a new photo opens a group again.
+
+- [x] **T61 The page "Similar"**: `G2` `G3` `G4` `G5` `D5`
+  - Needs: T59, T60
+  - Build: the list of groups, the page of a group, and choosing in the viewer.
+  - Done when: it works with only the keyboard and on phones, in both languages, in Chromium and WebKit.
+
+- [x] **T62 The report**: `G7` `G8`
+  - Needs: T60
+  - Build: the table with all files, and the CSV file.
+  - Done when: tests cover undecided groups, uploads, several folders, and file names that a spreadsheet would take for a formula.
+
+- [ ] **T63 Version 4 trial** (**Owner**)
+  - Needs: T59 to T62
+  - Build: look through the first 50 groups, count those with a photo that does not belong there, and say roughly how many bursts are missing. Only numbers, no pictures.
+  - Done when: the owner accepts the limits in `alike.py`, and version 4.

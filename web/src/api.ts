@@ -956,3 +956,163 @@ export async function undoAction(
   const response = await post(`${historyAddress(face)}/undo`, { answers });
   return (await response.json()) as FaceHistory;
 }
+
+/**
+ * Nobody has decided about a group that is open, or it has changed since. In a decided one, there
+ * is one favourite, and someone has seen all the others.
+ */
+export type LookalikeState = "open" | "decided" | "kept";
+
+/** Photos that look alike. Any photo in the group can stand for it in an address. */
+export interface LookalikeGroup {
+  /** The one to show for the whole group. */
+  photo_id: number;
+  /** Without those that are kept as well. */
+  files: number;
+  photos: number;
+  state: LookalikeState;
+  /** In bytes. */
+  size: number;
+  taken_at: string | null;
+}
+
+export interface LookalikePage {
+  /** How many groups there are of each state. */
+  open: number;
+  decided: number;
+  kept: number;
+  /** Photos that still have to be compared. */
+  left: number;
+  page: number;
+  pages: number;
+  groups: LookalikeGroup[];
+}
+
+export interface LookalikeFile {
+  id: number;
+  path: string;
+  uploaded: boolean;
+  size: number;
+  /** Of the files of a favourite, one does. */
+  stays: boolean;
+}
+
+export interface LookalikePhoto extends ListedPhoto {
+  width: number;
+  height: number;
+  faces: number;
+  /** `other` means that someone saw it when they chose the favourite. Null means that nobody did. */
+  choice: "favourite" | "other" | "kept" | null;
+  /** Of a favourite: it has more files than when someone chose it. */
+  new_files: boolean;
+  /** Who chose. Empty when that account was removed. */
+  by: string | null;
+  files: LookalikeFile[];
+}
+
+export interface Lookalikes {
+  photo_id: number;
+  state: LookalikeState;
+  size: number;
+  /** A photo in the group before this one, whatever its state. */
+  previous: number | null;
+  /** A photo in the next group that is open. */
+  next: number | null;
+  photos: LookalikePhoto[];
+}
+
+export interface ReportedFile {
+  id: number;
+  photo_id: number;
+  path: string;
+  uploaded: boolean;
+  size: number;
+  width: number;
+  height: number;
+  taken_at: string | null;
+  /** This file stays. The others of the same photo do not have it. */
+  favourite: boolean;
+}
+
+export interface LookalikeReport {
+  /** The numbers are those of all pages. */
+  groups: number;
+  files: number;
+  /** Files that do not stay. */
+  others: number;
+  others_size: number;
+  /** How many of those are uploads. */
+  uploads: number;
+  page: number;
+  pages: number;
+  /** When the photo folders were last checked. */
+  checked_at: string | null;
+  items: { photo_id: number; files: ReportedFile[] }[];
+}
+
+const lookalikeAddress = (photo: number) => `/api/lookalikes/${String(photo)}`;
+
+export async function getLookalikes(
+  show: LookalikeState,
+  page: number,
+): Promise<LookalikePage> {
+  const response = await request(
+    `/api/lookalikes?show=${show}&page=${String(page)}`,
+  );
+  return (await response.json()) as LookalikePage;
+}
+
+export async function getLookalikeGroup(photo: number): Promise<Lookalikes> {
+  const response = await request(lookalikeAddress(photo));
+  return (await response.json()) as Lookalikes;
+}
+
+/** `seen` are all photos on the screen. `file` is the one that stays, if the photo has several. */
+export async function chooseFavourite(
+  photo: number,
+  seen: number[],
+  file?: number,
+): Promise<void> {
+  await request(`${lookalikeAddress(photo)}/favourite`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ seen, file_id: file }),
+  });
+}
+
+/** Refused with 409 if someone has chosen another one meanwhile. */
+export async function forgetFavourite(photo: number): Promise<void> {
+  await request(`${lookalikeAddress(photo)}/favourite`, { method: "DELETE" });
+}
+
+export async function keepPhoto(photo: number, kept: boolean): Promise<void> {
+  await request(`${lookalikeAddress(photo)}/kept`, {
+    method: kept ? "PUT" : "DELETE",
+  });
+}
+
+/** Keeps all photos on the screen, or takes that back. */
+export async function keepAllPhotos(
+  photo: number,
+  seen: number[],
+  kept: boolean,
+): Promise<void> {
+  await request(`${lookalikeAddress(photo)}/all-kept`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ seen, kept }),
+  });
+}
+
+export async function getLookalikeReport(
+  page: number,
+): Promise<LookalikeReport> {
+  const response = await request(`/api/lookalikes/report?page=${String(page)}`);
+  return (await response.json()) as LookalikeReport;
+}
+
+/** The whole report as a file. Excel expects semicolons where numbers have a comma. */
+export const reportAddress = (language: string) =>
+  language === "pl"
+    ? "/api/lookalikes/report.csv?separator=semicolon"
+    : "/api/lookalikes/report.csv";

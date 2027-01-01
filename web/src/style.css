@@ -341,6 +341,163 @@ progress {
   stroke-width: 1.5;
 }
 
+/* Groups of photos that look alike. */
+.choices {
+  gap: 0.5rem;
+  margin-block: 1rem;
+}
+
+.choices [aria-current="page"] {
+  border-color: var(--main);
+  color: var(--main);
+}
+
+.still-comparing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  margin-block: 1rem;
+}
+
+.still-comparing p {
+  margin: 0;
+}
+
+.lookalikes .photo-grid {
+  gap: 1rem;
+}
+
+.lookalikes[aria-busy="true"] .photo-grid {
+  opacity: 0.5;
+}
+
+.cover {
+  position: relative;
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+.lookalikes .photo-grid small,
+.report small {
+  display: block;
+  color: var(--quiet);
+}
+
+.one-group [role="status"]:focus {
+  outline: none;
+}
+
+.one-group .photo-grid {
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1.5rem 1rem;
+}
+
+/* The whole photo, because small differences are what people look for. */
+.one-group .photo-grid img {
+  object-fit: contain;
+}
+
+.toggle[aria-pressed="true"] {
+  border-color: var(--main);
+  background: var(--main);
+  color: var(--on-main);
+}
+
+/* Otherwise the tools above or a message below could cover what has the focus. */
+.one-group .photo-grid :is(a, input, button) {
+  scroll-margin-block: 9rem 6rem;
+}
+
+.one-group > .buttons {
+  margin-block: 1.5rem 1rem;
+}
+
+.one-group .tools p {
+  margin: 0;
+}
+
+.about-photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.125rem;
+  padding-top: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.about-photo h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.about-photo fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.25rem 0.5rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.about-photo .choice input {
+  flex: none;
+}
+
+.about-photo .buttons {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* Wide tables scroll by themselves, and never the page. */
+.report {
+  position: relative;
+  overflow-x: auto;
+}
+
+.report table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.report :is(th, td) {
+  padding: 0.4rem 0.6rem;
+  text-align: start;
+}
+
+.report td:not(.path) {
+  white-space: nowrap;
+}
+
+.report tbody {
+  border-top: 3px solid var(--line);
+}
+
+.report tbody th {
+  background: var(--raised);
+}
+
+.report .path {
+  min-width: 11rem;
+  overflow-wrap: anywhere;
+}
+
+.report a:has(img) {
+  display: block;
+}
+
+.report img {
+  display: block;
+  width: 5rem;
+  height: 5rem;
+  object-fit: cover;
+  background: var(--raised);
+}
+
+.report .tick {
+  color: var(--main);
+  font-size: 1.5rem;
+  font-weight: bold;
+}
+
 .only-read {
   position: absolute;
   clip-path: inset(50%);
@@ -362,6 +519,17 @@ progress {
   min-height: 1.5rem; /* so that nothing moves when the first answer appears */
   margin: 0;
   color: var(--quiet);
+}
+
+.find-people .field {
+  max-width: 24rem;
+  margin-bottom: 0;
+}
+
+/* Its line is always there, so that nothing moves with the first letter. */
+.find-people [role="status"] {
+  min-height: 1.5rem;
+  margin-block: 0.25rem 0.5rem;
 }
 
 .compared-faces {
@@ -840,7 +1008,7 @@ select {
     position: static;
   }
 
-  .people :is(a, input, button) {
+  :is(.people, .one-group .photo-grid) :is(a, input, button) {
     scroll-margin-block: 1rem 6rem;
   }
 }
@@ -889,6 +1057,17 @@ select {
   .photo-grid {
     grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
     gap: 0.25rem;
+  }
+
+  /* Room for the words and buttons below each photo. */
+  .lookalikes .photo-grid {
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 1rem 0.5rem;
+  }
+
+  .about-photo button {
+    flex: 1 1 auto;
+    padding-inline: 0.5rem;
   }
 
   /* About a program on a Mac. */

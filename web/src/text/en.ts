@@ -434,6 +434,7 @@ export const en = {
   noneOfThem: "No result shows any of the people you choose.",
   findPerson: "Find by name",
   findPersonHint: "When only one name is left, press Enter to choose it.",
+  openPersonHint: "When only one name is left, press Enter to open it.",
   peopleFound: (count: number) =>
     count === 1 ? "1 name found." : `${numberOf(count)} names found.`,
   personChosen: (name: string) => `${name} was chosen.`,
@@ -902,7 +903,17 @@ export const en = {
   answers: { yes: "Yes", no: "No", "not sure": "Not sure" },
   undo: "Undo",
   /** Single letters that people can press. Each must be a different one. */
-  keys: { yes: "Y", no: "N", "not sure": "S", someoneElse: "E", undo: "U" },
+  keys: {
+    yes: "Y",
+    no: "N",
+    "not sure": "S",
+    someoneElse: "E",
+    wholePhoto: "P",
+    undo: "U",
+  },
+  wholePhoto: "Show the whole photo",
+  /** On the outline of the face in question. */
+  maybe: (name: string) => `${name}?`,
   someoneElse: "Someone else",
   someoneElseHint:
     "Start typing to find someone you know. A name that is not there yet adds a new person.",
@@ -922,6 +933,122 @@ export const en = {
   answersNotSaved:
     "Your last answer could not be saved. Check that the app is running, then answer again.",
   faceGone: "That face or person is no longer in your library.",
+
+  /** Groups of photos that look alike, and the report about them. */
+  lookalikes: {
+    tab: "Similar",
+    title: "Similar photos",
+    explanation:
+      "Each group holds photos that look alike, or the same photo stored several times. Choose the favourite in each, and the report lists the other files for you. Face never deletes any.",
+    whichGroups: "Which groups",
+    show: {
+      open: (groups: number) => `To decide (${numberOf(groups)})`,
+      decided: (groups: number) => `Decided (${numberOf(groups)})`,
+      kept: (groups: number) => `Everything kept (${numberOf(groups)})`,
+    },
+    left: (photos: number) =>
+      `Face is still comparing ${counted(photos, "photo")}. More groups may follow.`,
+    nothingFound: "No similar photos were found.",
+    nothing: {
+      open: "There is nothing left to decide.",
+      decided: "No group has a favourite yet.",
+      kept: "There is no group in which everything is kept.",
+    },
+    filesIn: (files: number, photos: number) =>
+      `${counted(files, "file")}, ${counted(photos, "photo")}`,
+    previousPage: "Previous page",
+    nextPage: "Next page",
+    toReport: (groups: number) => `Report (${counted(groups, "group")})`,
+
+    groupTitle: "Group of similar photos",
+    gone: "These photos are not a group any more. The group has changed, or files were moved or deleted.",
+    toGroups: "All groups",
+    previousGroup: "Previous group",
+    nextGroup: "Next group",
+    nothingNext: "There is no other group to decide.",
+    states: {
+      open: "Choose the best photo as the favourite. You can also keep others.",
+      newPhotos:
+        "Some photos joined this group or came back to it after the favourite was chosen. Look at them, then confirm the favourite or choose another one.",
+      newFiles:
+        "The favourite is now stored in more places than when it was chosen. Choose which file stays, or confirm the one that is ticked now.",
+      fileGone:
+        "The file of the favourite that was chosen to stay is gone. Choose another file, or confirm the one that is ticked now.",
+      severalFavourites:
+        "Two groups have become one, so there are several favourites. Press “Favourite” at the one that should be the only one.",
+      favouriteGone:
+        "The favourite is not in this group any more. Choose another one.",
+      decided:
+        "Decided. The report lists the files of this group, with a tick at the favourite.",
+      kept: "All photos of this group are kept.",
+      oneLeft:
+        "Only one photo is left besides those that are kept, so there is nothing to decide.",
+    },
+    openHint: "Open a photo to look closer. You can choose there too.",
+    photoNumber: (number: number) => `Photo ${String(number)}`,
+    isNew: "Not looked at yet",
+    faces: (count: number) => counted(count, "face"),
+    favourite: "Favourite",
+    keepToo: "Keep this too",
+    /** For screen readers, which also read buttons without what is around them. */
+    buttonFor: (button: string, number: number) =>
+      `${button}: photo ${String(number)}`,
+    chosenBy: (by: string | null) =>
+      `Chosen by ${by ?? "someone whose account was removed"}`,
+    whichFile: "Which file stays?",
+    keepAll: "Keep all",
+    undoKeepAll: "Undo “Keep all”",
+    lookedAtAll: "I have looked at all of them",
+    keptPhotos: "Kept as well",
+    said: {
+      favourite: (number: number) =>
+        `Photo ${String(number)} is the favourite now.`,
+      noFavourite: "There is no favourite any more.",
+      kept: (number: number) => `Photo ${String(number)} is kept too.`,
+      notKept: (number: number) =>
+        `Photo ${String(number)} is not kept any more.`,
+      allKept: "All photos are kept.",
+      noneKept: "The photos are not kept any more.",
+      file: "This file stays.",
+    },
+    /** Single letters, as for the questions. */
+    keys: { favourite: "F", keep: "K" },
+    keysHint: "F chooses the favourite, and K keeps a photo too.",
+    useKeys:
+      "While a photo is open, choose with single keys: F for the favourite, K to keep it too",
+
+    reportTitle: "Report on similar photos",
+    nothingToReport:
+      "No group has a favourite yet, so there is nothing to report.",
+    totals: (groups: number, files: number, others: number, size: string) =>
+      `${counted(groups, "group")}, ${counted(files, "file")}. Without a tick: ${counted(others, "file")}, ${size}.`,
+    uploadsAmongThem: (uploads: number) =>
+      `Uploads among them: ${numberOf(uploads)}.`,
+    checked: (time: string) => `Photo folders last checked: ${time}`,
+    neverChecked: "The photo folders have not been checked yet.",
+    download: "Download as a CSV file",
+    notesTitle: "Before you delete files",
+    notes: {
+      nothing: "Face deletes nothing and changes no file. This is only a list.",
+      uploads:
+        "Delete uploads on the page Photos. If you delete their files on the disk, Face does not notice.",
+      live: "A Live Photo also has a movie file with the same name beside it. That file is not in this list.",
+      after:
+        "After you delete files from a photo folder, Face notices at its next check of the folder. It then asks the owner about photos that are gone.",
+    },
+    table: "Files of the decided groups",
+    columns: {
+      stays: "Stays",
+      picture: "Picture",
+      file: "File",
+      pixels: "Width and height",
+      size: "File size",
+      date: "Date",
+    },
+    stays: "Yes",
+    openFile: (path: string) => `Look at ${path}`,
+    deleteInFace: "Uploaded. Delete it in Face, not on the disk.",
+  },
 
   notFoundTitle: "Page not found",
   notFound: "There is nothing at this address.",

@@ -1,8 +1,10 @@
 # Face: product requirements
 
-- **Status:** version 0.4, approved for building
+- **Status:** version 0.5, approved for building
 - **Date:** 2027-01-01
 - **Working title:** Face (the repo name; the product name is still open)
+
+**Changed since 0.4:** version 4 finds groups of photos that look alike, so that people can pick the best one. Its requirements are `G1` to `G8`, under "Similar photos" in section 5.
 
 **Changed since 0.3:** version 3 finds people in movies too. Its requirements are `M1` to `M12`, under "Movies" in section 5.
 
@@ -30,6 +32,8 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 
 **Version 3: find people in movies.** It runs on the same Pi as version 2, for the same family, and adds up to about 10 hours of phone movies from the NAS.
 
+**Version 4: tidy up similar photos.** It shows groups of photos that look alike, lets people pick a favourite in each, and lists the files. People delete files themselves, outside the app.
+
 **Not planned for any version**
 
 - Public sign-up, or several separate families on one installation
@@ -40,6 +44,12 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 - Editing photos, or changing anything in the connected photo folder
 - Running several copies of the app for high availability
 - Container images for Intel/AMD (amd64) processors
+
+**Not planned for version 4**
+
+- Deleting, moving or marking files in the connected folders. Face only lists them.
+- Groups of similar movies, or of photos of the same place on different days
+- Choosing the best photo automatically
 
 **Not planned for version 3**
 
@@ -87,6 +97,8 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 **Family use (version 2).** A family member opens the site on their phone, logs in, and finds photos of their grandmother. Later, on a computer, they add photos from a trip, and the app recognises the people it knows.
 
 **Finding someone in a movie (version 3).** The user searches for Anna and sees photos and movies together. They open a movie. Next to it are the people in it, with the moments when each can be seen. The user clicks on "0:12 – 0:40" next to Anna, and the movie plays from there. One face has the wrong name, so the user corrects it on its still picture.
+
+**Tidying up (version 4).** A family member opens "Similar" and sees the largest group first: 14 files of the same birthday cake. They look through the photos, tick the best one, and keep a second one too. Later, the owner opens the report, downloads the list, and deletes the files that nobody ticked on the NAS.
 
 ## 5. Functional requirements
 
@@ -143,12 +155,13 @@ Family photos are spread over a Mac, Apple Photos and a NAS, in folders with nam
 | P1 | Group similar faces and let the user name a group. | 1 | Must |
 | P2 | Merge two groups that are the same person. | 1 | Must |
 | P3 | Remove a wrong face from a person, or move it to another person. | 1 | Must |
-| P4 | Add clear matches automatically, and queue doubtful ones for a yes / no / not sure answer. | 1 | Must |
+| P4 | Add clear matches automatically, and queue doubtful ones for a yes / no / not sure answer. The whole photo can be opened from there. | 1 | Must |
 | P5 | Never overrule the user: once someone confirms or rejects a face, later scans keep that answer. | 1 | Must |
 | P6 | Let one person hold faces that look different, such as the same child at 2 and at 12. | 1 | Must |
 | P7 | Rename or delete a person. Deleting a person never deletes photos. | 1 | Must |
 | P8 | Hide strangers, so they do not clutter the list. | 1 | Should |
 | P9 | Let the user choose the face that represents a person. Until then, or when that face is gone, the app picks one. | 1 | Should |
+| P10 | Find a named person in the list by typing a part of the name. Accents and capitals do not matter. | 4 | Should |
 
 With 20,000 photos there will be many strangers, so P8 becomes a Must in version 2.
 
@@ -193,6 +206,21 @@ Movies follow the rules for photos wherever this table says nothing else. This c
 | M10 | Play the original in the browser, and download it. Where the browser cannot play it, say so and show the still pictures of the moments. | 3 | Must |
 | M11 | Show the still picture of each moment with its face outlined and named, and name or correct the person there. While a movie plays, nothing is drawn on it. | 3 | Must |
 | M12 | When the NAS is off, searching and still pictures work, and the app says that the movie cannot be played now. | 3 | Must |
+
+### Similar photos
+
+| ID | Requirement | Version | Priority |
+|---|---|---|---|
+| G1 | Group photos that look alike: the same file in several places, the same picture in other sizes or formats, and shots taken right after each other. In the background, after all other work, from the previews. | 4 | Must |
+| G2 | List the groups on a page of their own, those with the most files first. | 4 | Must |
+| G3 | Open a group, and look through its photos as everywhere else in the app. | 4 | Must |
+| G4 | Choose one favourite in a group. If it is stored in several places, choose which file stays. Nothing is chosen for people. | 4 | Must |
+| G5 | Keep further photos of a group, or all of them. They then leave the group. Every choice can be taken back. | 4 | Must |
+| G6 | A choice is never changed by the software (`P5`). If a photo joins a group later, people have to look at the group again. | 4 | Must |
+| G7 | Report all files of the decided groups, with their paths and the favourite ticked. Groups without a favourite are not in it. Uploads are marked, because they are deleted in the app. | 4 | Must |
+| G8 | Download the report as a CSV file. | 4 | Should |
+
+Everyone with an account can choose, and everyone sees the same choices (`U5`). Visitors do not see these pages. Face never deletes or changes a file because of a choice.
 
 ### Running the app
 
@@ -382,6 +410,12 @@ Face data is sensitive personal data in many countries. Private use within a hou
 - The accuracy targets are met on the owner's movies.
 - The Pi still meets the speed and memory targets of version 2.
 
+**Version 4**
+
+- The owner looks through the first 50 groups, and at most 5 of them hold a photo that does not belong there.
+- After the owner has deleted files from the report, Face still has every favourite.
+- Searching and scanning are as quick as before.
+
 ## 11. Order of work
 
 **Version 1**
@@ -401,6 +435,10 @@ Face data is sensitive personal data in many countries. Private use within a hou
 7. **Scan movies.** Read them, find the faces, join them into moments and recognise people.
 8. **Show movies.** Lists, search, playing and correcting.
 9. **Measure.** Accuracy, speed and memory with the owner's movies, on the Pi.
+
+**Version 4**
+
+10. **Similar photos.** Find the groups, choose favourites, and report the files.
 
 ## 12. Existing alternative
 

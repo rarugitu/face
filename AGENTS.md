@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS. Version 3 adds movies.
+Face is a private, self-hosted website that finds people in a family's photos. Version 1 runs on a MacBook with Docker Compose. Version 2 runs on a Raspberry Pi 5 with k3s and a Synology NAS. Version 3 adds movies. Version 4 groups similar photos.
 
 ## Read first
 

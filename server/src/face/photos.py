@@ -122,9 +122,13 @@ def load(path: Path) -> bytes:
 
 
 def read(data: bytes) -> Photo:
+    pixels = pixels_of_webp(data)
     try:
+        if pixels > MAX_PIXELS:
+            raise SkippedPhoto(SkipReason.TOO_LARGE)
         with Image.open(io.BytesIO(data), formats=FORMATS) as image:
-            if image.width * image.height > MAX_PIXELS:
+            pixels = image.width * image.height
+            if pixels > MAX_PIXELS:
                 raise SkippedPhoto(SkipReason.TOO_LARGE)
             image.load()
             exif = read_exif(image)
@@ -139,6 +143,9 @@ def read(data: bytes) -> Photo:
     except UnidentifiedImageError as error:
         raise SkippedPhoto(why_unidentified(data)) from error
     except Exception as error:  # decoders fail in many different ways on damaged files
+        # Not all of them say so when there was too little memory. Then there is none for this. The
+        # one for WebP keeps the whole picture twice.
+        bytes((8 if pixels_of_webp(data) else 4) * pixels)
         raise SkippedPhoto(SkipReason.DAMAGED) from error
     return Photo(
         content_hash=hashlib.sha256(data).digest(),
@@ -217,6 +224,25 @@ def make_face_picture(preview: Path, face: tuple[float, float, float, float]) ->
         file = io.BytesIO()
         square.save(file, "JPEG", quality=85, icc_profile=image.info.get("icc_profile"))
     return file.getvalue()
+
+
+def pixels_of_webp(data: bytes) -> int:
+    """From its first bytes, because without enough memory it cannot even be opened. Otherwise 0."""
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP" or len(data) < 30:
+        return 0
+    match data[12:16]:
+        case b"VP8X":
+            width, height = (1 + int.from_bytes(data[at : at + 3], "little") for at in (24, 27))
+        case b"VP8L":
+            sides = int.from_bytes(data[21:25], "little")
+            width, height = 1 + (sides & 0x3FFF), 1 + (sides >> 14 & 0x3FFF)
+        case b"VP8 ":
+            width, height = (
+                int.from_bytes(data[at : at + 2], "little") & 0x3FFF for at in (26, 28)
+            )
+        case _:
+            return 0
+    return width * height
 
 
 def why_unidentified(data: bytes) -> SkipReason:

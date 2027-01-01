@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import {
   getPeople,
   getProgress,
@@ -18,6 +24,7 @@ import { NameForm } from "../parts/NameForm";
 import { Page } from "../parts/Page";
 import { SamePerson, type SamePersonQuestion } from "../parts/SamePerson";
 import { ScanStatus } from "../parts/ScanStatus";
+import { findByName } from "../parts/suggestPeople";
 import { useChange } from "../parts/useChange";
 import { useKeepInPlace } from "../parts/useKeepInPlace";
 import { useMessage, useUndone } from "../parts/useMessage";
@@ -74,6 +81,63 @@ function PersonLink(props: { person: Person }) {
       {person.name ?? text.groupWithoutName}{" "}
       <small>{text.photoCount(person.photos, person.movies)}</small>
     </Link>
+  );
+}
+
+/** People with a name, and a field that leaves only some of them. */
+function NamedPeople(props: {
+  people: Person[];
+  field: RefObject<HTMLInputElement | null>;
+}) {
+  const { people, field } = props;
+  const navigate = useNavigate();
+  const { state } = useLocation() as { state: { typed?: string } | null };
+  const [typed, setTyped] = useState(state?.typed ?? "");
+  const found = findByName(people, typed);
+  const isFiltered = typed.trim() !== "";
+
+  return (
+    <>
+      {(people.length > 1 || isFiltered) && (
+        <div className="find-people">
+          <div className="field">
+            <label htmlFor="find-person">{text.findPerson}</label>
+            <input
+              ref={field}
+              id="find-person"
+              type="search"
+              autoComplete="off"
+              aria-describedby="find-person-hint"
+              value={typed}
+              onChange={({ target }) => {
+                setTyped(target.value);
+                // For coming back from the page of a person. Names do not belong in an address.
+                void navigate(".", {
+                  replace: true,
+                  state: { typed: target.value },
+                });
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                  return;
+                const [person, ...others] = found;
+                if (isFiltered && person && others.length === 0)
+                  void navigate(`/people/${String(person.id)}`);
+              }}
+            />
+            <small id="find-person-hint">{text.openPersonHint}</small>
+          </div>
+          <p role="status">{isFiltered && text.peopleFound(found.length)}</p>
+        </div>
+      )}
+      <ul className="people">
+        {found.map((person) => (
+          <li key={person.id}>
+            <PersonLink person={person} />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -243,7 +307,8 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
   });
 
   const groupsSection = useRef<HTMLElement>(null);
-  useKeepInPlace(groupsSection);
+  const findField = useRef<HTMLInputElement>(null);
+  useKeepInPlace(groupsSection, findField);
 
   function setGroup(id: number, group: Group) {
     setGroups((shown) =>
@@ -341,15 +406,7 @@ export function PeoplePage(props: { onLoggedOut: () => void }) {
         {progress && nobody && (
           <Nobody progress={progress} scanning={scanning} />
         )}
-        {named.length > 0 && (
-          <ul className="people">
-            {named.map((person) => (
-              <li key={person.id}>
-                <PersonLink person={person} />
-              </li>
-            ))}
-          </ul>
-        )}
+        {named.length > 0 && <NamedPeople people={named} field={findField} />}
         {progress && !nobody && (mayChange || groupCount > 0) && (
           <section ref={groupsSection}>
             <h2>

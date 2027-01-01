@@ -4,13 +4,37 @@ How Face is put together. `docs/PRD.md` says what it must do. This file describe
 
 ## Overview
 
+```mermaid
+flowchart LR
+    browser["Browser"]
+    helper["Helper on the owner's Mac<br/>only during make help-scan"]
+    iam["iam<br/>only for logging in and out"]
+
+    subgraph face["Face"]
+        server["Server<br/>API and web interface"]
+        checks["Short-lived processes<br/>open uploads, full-size photos<br/>and example photos"]
+        scanner["Scanner<br/>finds and matches faces"]
+        movie["Movie process<br/>reads one movie at a time"]
+    end
+
+    database[("Postgres + pgvector")]
+    storage[("File storage<br/>uploads, previews, stills")]
+    photos[("Connected photo folder<br/>read-only")]
+
+    browser --> server
+    helper --> server
+    server -.-> iam
+    server --> checks
+    server --> database
+    server --> storage
+    server --> photos
+    scanner --> movie
+    scanner --> database
+    scanner --> storage
+    scanner --> photos
 ```
-Browser ──> Server ──────> Postgres + pgvector <────── Scanner
-              │                                           │
-              └──────> File storage (uploads, previews) <─┤
-                                                          │
-                       Connected photo folder (read-only) <┘
-```
+
+An arrow goes from the part that asks to the part that answers. The server and the scanner never talk to each other directly: the waiting list in Postgres connects them. The processes that open photos and movies get an open file and have no rights of their own.
 
 - **Server:** the API and the built web interface, in one container.
 - **Scanner:** takes waiting photos from Postgres and processes them. It never serves web requests. Only the photo of someone who searches with an example goes past it: a short-lived process of the server looks at that one, see "Searching with an example". The server's checks of uploads and photos in full size also happen in such processes, see "Opening photos from users".
@@ -83,7 +107,200 @@ Photos, models, previews and database files are never stored in the repo. Model 
 
 ## Data model
 
-The details are in `server/src/face/tables.py`.
+The details are in `server/src/face/tables.py`. The diagrams show how the tables connect, with the most important columns only. A table that belongs to another diagram has no columns. When a table or a connection changes, change them too.
+
+**Photos, movies and their files**
+
+```mermaid
+erDiagram
+    sources ||--o{ photo_files : "holds"
+    photos |o--o{ photo_files : "was found in"
+    places |o--o{ photos : "taken in"
+    places |o--o{ places : "city of a district"
+    photos |o--o{ photos : "shown instead of a copy"
+    photos ||--o| photo_looks : "looks like"
+    photos ||--o| lookalikes : "is in a group"
+    photos ||--o| lookalike_choices : "was chosen or not"
+    users |o--o{ lookalike_choices : "chose"
+    photos ||--o{ different_pictures : "is not the same as"
+    photos ||--o{ different_pictures : "was shown instead"
+    photo_files ||--o| uploads : "came as"
+    photo_files ||--o{ uploaders : "uploaded by"
+    photo_files ||--o| scan_jobs : "waits in"
+    users |o--o{ uploaders : ""
+    users |o--o{ different_pictures : "said"
+
+    sources {
+        bigint id PK
+        varchar kind
+        text name UK
+    }
+    photo_files {
+        bigint id PK
+        bigint source_id FK
+        bigint photo_id FK "empty until the file is read"
+        text path "relative to the source"
+        timestamptz missing_since
+    }
+    photos {
+        bigint id PK
+        bytea content_hash UK
+        varchar kind "photo or movie"
+        bigint length_ms "only movies"
+        timestamp taken_at "without a time zone"
+        bigint place_id FK
+        bigint copy_of FK
+    }
+    places {
+        bigint id PK "from GeoNames"
+        text name
+        bigint city_id FK
+    }
+    photo_looks {
+        bigint photo_id PK, FK
+        vector look "192 numbers"
+    }
+    lookalikes {
+        bigint photo_id PK, FK
+        vector look "192 numbers"
+        bigint group_id "shared by a group"
+    }
+    lookalike_choices {
+        bigint photo_id PK, FK
+        varchar choice "favourite, other or kept"
+        bigint photo_file_id "only of a favourite, can be gone"
+        bigint favourite_id "only of the others, can be gone"
+        bigint files "how many there were"
+        bigint user_id FK
+    }
+    different_pictures {
+        bigint id PK
+        bigint photo_id FK
+        bigint other_id FK
+        bigint user_id FK
+    }
+    uploads {
+        bigint photo_file_id PK, FK
+        bytea content_hash UK
+        text name
+    }
+    uploaders {
+        bigint id PK
+        bigint photo_file_id FK
+        bigint user_id FK
+    }
+    scan_jobs {
+        bigint id PK
+        bigint photo_file_id FK, UK
+        varchar state
+        bigint attempts
+        text reason "why it was skipped"
+    }
+```
+
+**Faces, people and answers**
+
+```mermaid
+erDiagram
+    photos ||--o{ faces : "shows"
+    faces |o--o{ faces : "same face in a copy"
+    faces ||--o{ face_vectors : "one for each model"
+    faces ||--o| face_people : "is now"
+    people ||--o{ face_people : ""
+    faces ||--o| questions : "is doubtful"
+    people ||--o{ questions : ""
+    faces ||--o{ answers : "is asked about"
+    people ||--o{ answers : ""
+    answers ||--o| undone_answers : "undone by"
+    faces |o--o{ people : "main picture"
+    users |o--o{ answers : "gave"
+    users |o--o{ undone_answers : "undid"
+
+    faces {
+        bigint id PK
+        bigint photo_id FK
+        double left "and top, right, bottom"
+        bigint seen_at_ms "only movies, with from and to"
+        bigint copy_of FK
+    }
+    face_vectors {
+        bigint face_id PK, FK
+        text model PK
+        vector vector
+    }
+    people {
+        bigint id PK
+        text name "empty for an unnamed group"
+        boolean hidden
+        bigint main_face_id FK
+    }
+    face_people {
+        bigint face_id PK, FK
+        bigint person_id FK
+        varchar decided_by "software or a user"
+    }
+    questions {
+        bigint face_id PK, FK
+        bigint person_id FK
+        real similarity
+    }
+    answers {
+        bigint id PK
+        bigint face_id FK
+        bigint person_id FK
+        varchar answer "yes, no or not sure"
+        bigint user_id FK
+    }
+    undone_answers {
+        bigint answer_id PK, FK
+        bigint user_id FK
+    }
+```
+
+**Accounts and helpers**
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : "logged in"
+    users |o--o{ helper_attempts : "allowed"
+    users ||--o{ helper_logins : "allowed"
+    helper_logins ||--o{ leases : "works on"
+    scan_jobs ||--o| leases : "lent as"
+
+    users {
+        bigint id PK
+        text name
+        varchar role "owner or family"
+        text password_hash "only the owner"
+        text iam_id UK "only family"
+    }
+    sessions {
+        bytea token_hash PK
+        bigint user_id FK
+        timestamptz expires_at
+    }
+    helper_attempts {
+        bytea secret_hash PK
+        bytea code_hash UK
+        bigint user_id FK "empty until allowed"
+    }
+    helper_logins {
+        bigint id PK
+        bytea token_hash UK
+        bigint user_id FK
+        timestamptz expires_at
+    }
+    leases {
+        bigint job_id PK, FK
+        bigint helper_id FK
+        text key UK
+        timestamptz ends_at
+    }
+```
+
+Five tables are connected to nothing: `visitor_access`, `failed_logins`, `unfinished_deletions`, `nightly_backup` and `preview_space`.
+
+**All tables**
 
 | Table | Holds | Notes |
 |---|---|---|
@@ -94,14 +311,16 @@ The details are in `server/src/face/tables.py`.
 | `visitor_access` | Whether people may look without a login | One row at most. Without it, they may not. |
 | `failed_logins` | Hash of the name, number of failures, time of the last | Rows older than a day are removed. |
 | `sources` | A connected folder, or uploads; when it was checked, and whether someone asked for a new check | The real path comes from settings, not the database. The only folder of a computer is called `photos`, and one of several `photos/<its name>`. |
-| `photos` | One row per distinct picture: content hash, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
+| `photos` | One row per distinct picture or movie: content hash, kind, length of a movie, size, date taken, coordinates, place, and the limits its faces were matched with | The content hash is unique. The date is what the camera's clock showed, without a time zone. |
 | `photo_looks` | For finding copies: what a photo looks like in 192 numbers, and whether it was compared | Can be rebuilt from the previews. |
+| `lookalikes` | Which photos look alike, and what each looks like in 192 numbers | Can be worked out again. Not the same as `photo_looks`, see "Similar photos". |
+| `lookalike_choices` | What people decided about a photo in such a group: the favourite, another one that was there, or kept as well | No scan changes it. The user is empty once that account is removed. |
 | `different_pictures` | Two photos that a person said are not the same picture, user, time | An answer like those about faces: no scan changes it. Undoing it deletes the row. |
 | `photo_files` | Where a photo was found: source, relative path, file size, modified time, missing since | One photo can have several files. |
 | `uploads` | An uploaded file, its content hash, and the name it came with | The path in `photo_files` says where the file is now. |
 | `uploaders` | An uploaded file, and a user who uploaded it | Several people can upload the same photo. The user is empty once that account is removed. |
 | `unfinished_deletions` | A path below the uploads whose file has to go, what the file looked like, and when | Usually empty. New uploads are here for a moment too. See "Uploads". |
-| `faces` | Photo, position, eyes, nose and mouth, how sure the detector was | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
+| `faces` | Photo, position, eyes, nose and mouth, how sure the detector was, and in a movie when the face was seen | Positions are fractions of the upright photo, from 0 to 1. A new recognition model needs the eyes, nose and mouth to line up the face. |
 | `face_vectors` | Face, model name and version, the vector | Kept apart from `faces`, so a new model can be added without losing answers. |
 | `questions` | A doubtful match to ask about: face, person, similarity | Can be rebuilt, like `face_people`. |
 | `people` | Name, hidden or not, the chosen main picture | An unnamed group is a person without a name. The main picture is a user's choice, so it cannot be rebuilt. |
@@ -134,6 +353,7 @@ The details are in `server/src/face/tables.py`.
 6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` and `helper_worker.py` do.
 7. **Look for copies.** See "The same picture".
 8. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
+9. **Look for similar photos.** After everything else, also after movies. See "Similar photos".
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
 
@@ -357,6 +577,103 @@ The owner has accepted that this is wrong now and then, because the viewer shows
 
 **In the web interface,** a photo with copies has a small mark with their number in every grid. `PhotoCopies` in the viewer lists them with a small picture, size, format and file, and opens each to compare it.
 
+## Similar photos
+
+Version 4 groups photos that look alike, so that people can pick the best one and get a list of the other files (`G1` to `G8`). Face only lists them. It never deletes or changes a file because of a choice.
+
+| File | What it does |
+|---|---|
+| `alike.py` | Says whether two previews look alike |
+| `lookalikes.py` | For the scanner: puts photos into groups |
+| `favourites.py` | The groups as people see them, what they choose, and the report |
+| `favourite_routes.py` | The addresses |
+
+**Two different things.** "The same picture" hides copies everywhere, so it has to be certain. Here nothing is hidden and a person decides, so the limits are looser. Neither changes what the other does.
+
+**What a group is**
+
+- All photos with the same `group_id` in `lookalikes`. It is only a number, and a photo without one stands alone. Movies never have a group.
+- Copies of one picture (`photos.copy_of`) are always in the same group, even before the scanner has given them a number.
+- A group is listed when it has at least two files that are not missing. So one photo that is stored in two folders is a group too. A page shows the files, not only the photos, because the files are what fills the disk.
+- The web address of a group holds the number of any photo in it, such as `/similar/12`. So it still works when the groups change.
+
+**What people choose** is a row for each photo in `lookalike_choices`:
+
+- `favourite`: the best one. `photo_file_id` says which of its files stays, if it has several. Until somebody chooses another one, it is the file that was there first, in a connected folder rather than in the uploads. When the chosen file gets another name or place, the check of the folder follows it if it is certain which one it is now. Otherwise people choose again. The number stays when the file is deleted or its folder is no longer connected, so that is noticed too.
+- `other`: somebody had it on the screen when they chose the favourite. `favourite_id` says which one. Next to another favourite, it counts as not seen.
+- `kept`: it stays as well. It is no longer counted in its group, but the page of the group still shows it, for taking that back.
+
+`files` is how many files the photo had then. When it gets more, the group is open again until somebody has looked at them. Taking back a choice sends what is on the screen, or the favourite, so the choices of another group that has joined this one stay.
+
+**The state of a group** is never stored. Of its photos with files, those that are not kept decide it:
+
+| State | When |
+|---|---|
+| `kept` | At most one file is left that is not kept, and at least one photo is kept |
+| `decided` | Exactly one favourite, and every other photo is `other` next to it. None of them has more files than when it was chosen. |
+| `open` | Everything else, such as a new photo that nobody has seen, two groups that became one, or a favourite whose file is gone. If only the chosen one of its files is gone, that counts as long as several others are left. |
+
+Only decided groups are in the report. So no file is ever listed next to a favourite before somebody has seen both.
+
+| Address | Does |
+|---|---|
+| `GET /api/lookalikes?show=open&page=1` | A page of groups, those with the most files first, and how many there are of each state. `left` says how many photos still have to be compared. |
+| `GET /api/lookalikes/{photo_id}` | The group of this photo, with all files and choices, the next open group, and the one before it in the list, whatever its state |
+| `PUT /api/lookalikes/{photo_id}/favourite` | Makes this photo the favourite. The body has `seen`, the photos on the screen, and can have `file_id`. |
+| `DELETE /api/lookalikes/{photo_id}/favourite` | This photo is no favourite any more, and the photos next to it count as not seen. Kept photos stay kept. 409 if another one is the favourite now. |
+| `PUT` and `DELETE /api/lookalikes/{photo_id}/kept` | Keeps this photo as well, and takes that back |
+| `PUT /api/lookalikes/{photo_id}/all-kept` | Keeps all photos in `seen`, or takes that back with `kept: false` |
+| `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
+| `GET /api/lookalikes/report.csv` | The whole report as a file, with commas, or with semicolons for Excel in Polish (`?separator=semicolon`) |
+
+**In the web interface,** the pages are at `/similar`, `/similar/<photo>` and `/similar/report`. Visitors do not see them.
+
+- The page of a group sends the numbers of all photos it has loaded as `seen`, so a photo that came later is never taken for seen. It sends one change at a time, and then asks for the group again.
+- A photo opens in the usual viewer, which moves only within the group. The page passes two buttons to it in `extra`. Each shows its key, which comes from `lookalikes.keys` in the texts: F and K in English, U and Z in Polish. The order stays until the viewer is closed, also when someone keeps a photo and it moves on the page.
+- The setting that turns single keys off is the same as for the questions.
+- On phones, the table of the report scrolls sideways, and the page does not.
+
+**Finding groups.** The scanner does it when there is nothing else to do, for about a second at a time. Everything comes from the previews, so it needs neither the photo folder nor a new scan, also in a library from before. New photos go first.
+
+1. Each photo gets a look: the picture in 8 by 8 squares, as if all photos were equally bright. Unlike in "The same picture", small and plain photos have one too. Postgres finds the photos with a similar one.
+2. OpenCV looks for the same spots in both previews, and for the way to move, turn and enlarge one picture so that it lies on the other. A burst or a crop needs only a little of that, and more is refused.
+3. Then most of the picture has to show the same. So somebody in it may have moved.
+4. Fog, snow and white walls have no such spots. They have to be nearly the same as they are.
+
+How strict this is depends on the time between the two photos. The limits are in `alike.py`.
+
+| Taken | What is alike |
+|---|---|
+| Within a minute | The same scene, in three quarters of the picture |
+| At an unknown time | In nine tenths of it, and with a closer look |
+| Further apart | Nearly everything. That is meant for copies and edited photos, because a clock can be wrong. |
+
+**No chains.** In a long series, each photo is like the next one, but the first is nothing like the last. So a photo joins a group only if it is like more than half of the pictures in it. Of a large group, 7 are compared, spread over its time. Two groups become one when more than half of the pairs between them are alike, of up to 5 pictures each. Copies of a picture count once.
+
+**What changes later**
+
+- When two photos turn out to be copies of each other, the copy moves to the group of the photo that is shown. That photo is then compared again, in case both groups belong together.
+- A photo without a preview waits until the preview is back. So do others that should have been compared with it. `count_left` does not count photos whose files are all gone.
+- The number of a group comes from the same sequence as the numbers of photos, so it is never used for another group.
+- When `KEY` in `lookalikes.py` changes, all groups are made again. `lookalike_choices` stays as it is.
+
+**How well it works.** Measured with made-up pictures of ten kinds, such as streets, beaches, rooms, pages of text, screenshots, fog and lights at night. Three places of each kind were used to choose the limits. These are the results for five others. Real photos can be harder, and only the trial (T63) can say how much.
+
+| Pairs that were found | Within a minute | Unknown time | Further apart |
+|---|---|---|---|
+| Burst: the camera and the people moved a little | 150 of 150 | 150 of 150 | 115 of 150 |
+| Up to a minute later: about three times as much | 148 of 150 | 111 of 150 | 44 of 150 |
+| Other sizes down to 320 pixels, HEIC, WebP, with a date | 300 of 300 | 300 of 300 | 300 of 300 |
+| Brighter, more contrast, stronger colours | 150 of 150 | 146 of 150 | 132 of 150 |
+| Cropped by 4 percent or a tenth | 100 of 100 | 94 of 100 | 73 of 100 |
+| Black and white | 42 of 50 | 16 of 50 | 15 of 50 |
+| **Wrong:** another place of the same kind | 0 of 300 | 0 of 300 | 0 of 300 |
+| **Wrong:** the same place on another day, with other people and light | does not happen | 2 of 120 | 0 of 120 |
+
+Edited photos usually keep their time, so the first column counts for them. Not found: photos that were turned by 90 degrees or mirrored, and most with less than 100 pixels. After changing a limit, measure again with `uv run python tests/bursts.py --start 100` in `server/`, which takes about a minute, and change `KEY`.
+
+**Speed,** in the sandbox on a MacBook: about 60 ms for each photo in bursts of 8. Opening a preview takes 11 ms, and comparing two 10 to 14 ms. With 20,000 photos, finding similar looks takes 4 ms. Up to 40 opened previews are kept during one such second, and nothing after it. It never runs beside an unfinished movie, because on k3s there is no memory for both.
+
 ## Matching
 
 `matching.py` decides who each face is. The scanner calls it after every photo, so groups appear while a scan is still running (`S5`).
@@ -536,6 +853,7 @@ With 50,000 faces, naming a group of 6,000 takes about 1 second, and so does mer
 - A group keeps its place on the screen whatever happens to it. During a scan, new groups are added at the end, numbers change in place, and a group that is gone says so. A group that was named or hidden stays there as well. The list is sorted again only by "Update the list", or when a name could not be saved because the group is gone.
 - After a scan or a change, the page looks a few more times, because the scanner makes groups a moment later.
 - Hiding does not ask first, and can be taken back at once.
+- A field above the people with a name leaves only those whose name has the typed letters (`P10`). The page has all names anyway, so the browser does this alone. The typed text is kept with the page in the history, for coming back from a person, and never in the address.
 
 **The page of a person** (`PersonPage.tsx`, `/people/<id>`) shows all faces in pages. Confirmed ones say so in words. A group has the same page without renaming, merging and deleting.
 
@@ -562,6 +880,7 @@ How the page stays quick without mixing up answers:
 - It accepts an answer only when the picture of the face has been on the screen for a third of a second. A double click or a second key press therefore never answers the next question.
 - If an answer cannot be saved, the page says so and asks that question again.
 - Undo goes back through the answers given since the page was opened.
+- "Show the whole photo" opens the viewer on top of the question, for a movie at the right moment. The face in question stands out there. The photo is not in the address, so the question and the answers to undo stay as they are.
 - The keys are in `text/en.ts` and `text/pl.ts`, because they depend on the language. `useKeys` ignores them in text fields, while a dialog is open, and together with Ctrl, Cmd or Alt. People can turn them off, as WCAG 2.1.4 asks. The browser remembers that.
 - The menu shows the number of open questions. It asks for it once for each page someone opens, and does not announce it.
 
@@ -662,7 +981,7 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - `PhotoViewer` lies on top of the page that lists the photos. That page stays as it is, and tells the viewer which photo comes before and after.
 - `useViewer` keeps the open photo in the web address, such as `/photos/12`, together with the search behind it. The page and the photo need routes that share one element, as in `App.tsx`.
 - The page with similar faces (`SimilarFacesPage.tsx`) says who the face is, and lets people change that, also when nothing similar was found. Similar faces that they tick go to the same person in the same step, from all pages of the results.
-- `FaceLink` leads from a face to its person, and to similar faces. The page of a person leads back to the photo of each face, and to a search for all their photos.
+- `FaceLink` leads from a face to its person, and to similar faces. For a face in no group, "Who is this?" leads to the similar faces as well, because its name can be given there. The page of a person leads back to the photo of each face, and to a search for all their photos.
 - Outlines are fractions of a box with the proportions of the upright photo, so they fit at every size. The list of faces next to the photo holds the same names for screen readers. `faceActions` adds buttons and links to each face there.
 - Fingers swipe to other photos, and zoom in to the full size. `useTouch.ts` listens to them and `gestures.ts` does the calculation, without a library. A swipe that starts at the edge of the screen is left to the browser, which goes back with it. Every photo and the full size can also be reached with the buttons.
 - The photos before and after the open one lie beside it on one strip, out of sight, and come in with the finger. `strip.ts` moves the strip and lets it glide, without React and without drawing the photos again. A quarter of the width is far enough to go on, and so is a short, fast movement. When nothing follows, the photo resists and goes back. A finger can stop a glide and swipe on. If it is not known yet what follows, the swipe waits for that. Phones that ask for less movement (`prefers-reduced-motion`) change photos at once.
@@ -907,6 +1226,44 @@ With 20,000 generated photos and 50,000 faces, a backup had 33 MB. In the sandbo
 
 Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustomize puts together. `docs/PI.md` explains how to set it up.
 
+```mermaid
+flowchart LR
+    browser["Browser"]
+    iam["iam"]
+
+    subgraph pi["Raspberry Pi with k3s"]
+        traefik["Traefik"]
+        subgraph pods["Namespace face"]
+            subgraph both["Two pods, the same image"]
+                server["Server"]
+                scanner["Scanner"]
+            end
+            backup["Backup<br/>once a day"]
+            database["Postgres + pgvector"]
+        end
+        subgraph ssd["SSD"]
+            rows[("Database")]
+            previews[("Previews and stills")]
+        end
+    end
+
+    subgraph nas["Synology NAS, over SMB"]
+        photos[("Photos<br/>read-only")]
+        uploads[("Uploads")]
+        backups[("Backups")]
+    end
+
+    browser -->|HTTPS| traefik --> server
+    server -.-> iam
+    both --> database
+    backup --> database
+    database --> rows
+    both --> previews
+    both --> photos
+    both --> uploads
+    backup --> backups
+```
+
 **Parts.** The server and the scanner are separate pods, because they may reach different things. Each starts with `face-update-database`, and an advisory lock (7303) lets the second one wait and find nothing to do. There is one of each, and the old one stops before the new one starts, so an old version never works with a changed database.
 
 **The NAS** (`D6`)
@@ -935,6 +1292,8 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 - Pods get the address of the database from k3s as a number (`DATABASE_SERVICE_HOST`). So the scanner needs no name server. Through one, someone who controls the scanner could send out data, hidden in the names it asks for.
 - When iam runs in the same k3s, the server reaches it through Traefik. Then it also reaches the other websites behind that Traefik.
 - k3s says nothing when it cannot apply the rules, for example because the Linux of the Pi lacks a part. Even when it can, they count only up to a second after a pod has started. So the scanner has a step before it, `cut-off`, that waits until k3s itself can no longer be reached. Without the rules, the scanner never starts.
+
+**Memory of the server.** Face pictures are cut from previews in the server itself, four at a time. By default, Linux would keep the memory of each thread for later. After many face pictures, that was 340 MiB in the sandbox, and 820 MiB on the owner's Pi. `confined.keep_little_memory` makes large blocks go back at once, and then it is about 120 MiB in the sandbox.
 
 **Memory.** Kubernetes stops a whole container that runs out of memory (`memory.oom.group`), not only the process that took too much. So on k3s, the processes that open photos have to stay below the limit by themselves. `confined.py` reads the limit of the container, keeps 256 MiB for the server, and gives 40% of the rest to a photo to search with, and 30% each to an upload and to a photo in the viewer. These three are the most that happens at once. With the limit in `base/server.yaml`, that is enough for the 48 megapixels of an iPhone in each: measured, they need 645 of 698 MB, and 429 of 523 MB. The scanner opens photos itself and keeps 128 MiB free. A photo that needs more fails, and the container goes on. It shares the rest with the process that reads a movie, see "Movies". In Docker Compose, each process has 4 GB as before.
 

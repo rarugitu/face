@@ -2,15 +2,7 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { Link } from "react-router";
 import { faceAddress, type Person } from "../api";
 import { text } from "../text";
-
-/** Without accents and capitals, so that "lukasz" finds "Łukasz". */
-const simplify = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll("ł", "l")
-    .trim();
+import { findByName, simplify } from "./suggestPeople";
 
 /** A list of people to tick. Those who are ticked always stay in sight. */
 export function PeopleChoice(props: {
@@ -28,10 +20,11 @@ export function PeopleChoice(props: {
   const id = useId();
 
   const wanted = simplify(typed);
-  const fits = (person: Person) => simplify(person.name ?? "").includes(wanted);
   const isChosen = (person: Person) => chosen.includes(person.id);
-  const found = people.filter(fits);
-  const shown = people.filter((person) => isChosen(person) || fits(person));
+  const found = findByName(people, typed);
+  const shown = people.filter(
+    (person) => isChosen(person) || found.includes(person),
+  );
 
   function press(event: KeyboardEvent) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || !typed)

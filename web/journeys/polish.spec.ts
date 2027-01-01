@@ -174,6 +174,8 @@ test("the other pages in Polish", async ({ page }) => {
   for (const [address, name] of [
     ["/people", text.people],
     ["/questions", text.questions],
+    ["/similar", text.lookalikes.title],
+    ["/similar/report", text.lookalikes.reportTitle],
     ["/folder", text.folder],
     ["/storage", text.storage],
     ["/accounts", text.accounts],
