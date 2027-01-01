@@ -155,6 +155,7 @@ export function PhotoViewer(props: {
   }
   const playButton = useRef<HTMLButtonElement>(null);
   const lostPlayer = useRef(false);
+  const starts = useRef(0); // how often someone has started a movie
 
   const beside = (known: number | null | undefined, side: Side) =>
     known === undefined && cameFrom?.id === id && cameFrom.side === side
@@ -286,6 +287,7 @@ export function PhotoViewer(props: {
 
   /** Also tries again when something was wrong before. */
   function play(at: number) {
+    starts.current += 1;
     setStoppedAt(undefined);
     setOriginal({ id, problem: null });
     setPlaying({ at });
@@ -294,6 +296,7 @@ export function PhotoViewer(props: {
   }
 
   async function playerFailed(problem: PlayerProblem, at: number) {
+    const start = starts.current;
     lostPlayer.current =
       document.activeElement instanceof HTMLVideoElement ||
       document.activeElement === document.body;
@@ -312,6 +315,8 @@ export function PhotoViewer(props: {
       }
       reason = "off";
     }
+    // A slow disk can answer after someone has tried again.
+    if (starts.current !== start) return;
     setOriginal((shown) =>
       shown && shown.id !== id ? shown : { id, problem: reason },
     );

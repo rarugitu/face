@@ -67,6 +67,8 @@ beforeEach(() => {
   );
 });
 
+const onLoggedOut = () => undefined; // always the same one, as in the app
+
 /** A movie, and a photo after it, on a page that keeps them in the address. */
 function Page(props: { wanted: number[] }) {
   const viewer = useViewer("/search", "/search/photos");
@@ -83,7 +85,7 @@ function Page(props: { wanted: number[] }) {
           next={viewer.id === 5 ? 6 : null}
           onMove={viewer.move}
           onClose={viewer.close}
-          onLoggedOut={() => undefined}
+          onLoggedOut={onLoggedOut}
           faceActions={({ id }) => <a href="/">Actions {id}</a>}
         />
       )}
@@ -357,6 +359,29 @@ test("a movie that stops halfway can go on from there", async () => {
   click(text.playFrom("1:08"));
   playing().dispatchEvent(new Event("loadedmetadata"));
   expect(playing().currentTime).toBe(68);
+});
+
+test("a late answer about what was wrong does not disturb a movie that plays again", async () => {
+  await open();
+  click(text.play);
+  let answer: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => promise),
+  );
+  fail(playing(), 2, 68);
+  expect(fetch).toHaveBeenCalledOnce();
+  click(text.playFrom("1:08"));
+  answer(Response.json({ problem: null }));
+  await act(async () => {
+    await promise;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(player()).not.toBeNull();
+  expect(screen.queryByText(text.movieStopped)).toBeNull();
 });
 
 test("no connection is not the fault of the browser", async () => {
