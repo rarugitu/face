@@ -5,6 +5,7 @@ import json
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -160,7 +161,7 @@ def test_a_movie_without_faces_shows_its_first_picture_that_is_not_black(
         "class Nobody:\n    model = 'fake 1'\n    def find(self, image): return []\n"
         "recognition.load = lambda models: Nobody()\nmovie_worker.main()\n"
     )
-    use_worker(monkeypatch, (movie_worker(0, library.seen)[0], str(script)))
+    use_worker(monkeypatch, (sys.executable, str(script)))
     data = movie(BLACK, BLACK, BLUE, RED)
     library.add("one.m4v", data)
     library.add("black.mov", movie(BLACK, BLACK))
@@ -666,7 +667,7 @@ def say(monkeypatch: pytest.MonkeyPatch, folder: Path, *messages: dict[str, Any]
         "    for part in (json.dumps(one).encode(), pixels):\n"
         "        sys.stdout.buffer.write(len(part).to_bytes(8) + part)\n"
     )
-    use_worker(monkeypatch, (movie_worker(0, folder)[0], str(script)))
+    use_worker(monkeypatch, (sys.executable, str(script)))
 
 
 MOVIE = {
@@ -784,6 +785,39 @@ def test_what_cannot_be_understood_is_refused_without_quoting_it():
     with pytest.raises(Refused) as refused:
         understand(b"Anna")
     assert "Anna" not in str(refused.value)
+
+
+def test_the_process_can_reach_nothing_but_the_movie(
+    library: Movies, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    script = tmp_path / "worker.py"
+    script.write_text(
+        "import os, socket, sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.append({str(Path(__file__).parent)!r})\n"
+        "from fake_scanner import FakeRecognizer\n"
+        "from face import moments, movie_worker, recognition\n"
+        "def fails(work):\n"
+        "    try:\n        work()\n"
+        "    except OSError:\n        return True\n"
+        "class Curious(FakeRecognizer):\n"
+        "    def find(self, image):\n"
+        "        tries = [lambda: open('/etc/hosts').close(), lambda: os.listdir('/'),\n"
+        f"            lambda: Path({str(tmp_path / 'left')!r}).touch(), socket.socket]\n"
+        "        secrets = [name for name in os.environ if name.startswith('FACE_')]\n"
+        "        has_nothing = all(map(fails, tries)) and not secrets\n"
+        "        return super().find(image) if has_nothing else []\n"
+        "recognition.load = lambda models: Curious()\n"
+        "moments.HOPELESS = 0\n"
+        "movie_worker.main()\n"
+    )
+    monkeypatch.setenv("FACE_DATABASE_URL", "secret")
+    use_worker(monkeypatch, (sys.executable, str(script)))
+    library.add("one.mov", movie(RED))
+    library.check()
+    library.scan_all()
+    assert library.jobs() == {"one.mov": ("done", 1, None)}
+    assert library.count("faces") == 1
 
 
 # Progress
