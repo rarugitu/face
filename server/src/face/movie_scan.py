@@ -30,7 +30,7 @@ from typing import Annotated, BinaryIO, Literal, Self, cast
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime, ValidationError, model_validator
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from face import confined, matching, photos, reach
@@ -40,7 +40,7 @@ from face.helpers import FaceFound, Refused
 from face.library import times_of_stills
 from face.moments import MOST_AT_ONCE, MOST_OPEN, Best, Moment
 from face.originals import open_inside
-from face.photos import SkippedPhoto, SkipReason, live_halves
+from face.photos import LARGEST_HALF, SkippedPhoto, SkipReason, live_halves
 from face.scan import (
     MAX_ATTEMPTS,
     Job,
@@ -51,7 +51,7 @@ from face.scan import (
     store_row,
 )
 from face.storage import Storage
-from face.tables import Photo, PhotoKind
+from face.tables import Photo, PhotoFile, PhotoKind
 
 log = logging.getLogger("face.movie_scan")
 
@@ -458,7 +458,12 @@ class MovieScanner(Scanner):
         if job.attempts > MAX_ATTEMPTS:
             raise SkippedPhoto(SkipReason.FAILED)  # the scanner did not survive the attempts before
         root = self.root(job)
-        if (yield from self.read(job, root, lambda _: is_live_half(root, job.path))):
+        # One that is in the library already has only lost a picture. Whether it stays there is up to
+        # the check of the folder, and asking for that again and again would bring nothing back.
+        may_be_half = job.size <= LARGEST_HALF and not self.is_in_library(job)
+        if may_be_half and (
+            yield from self.read(job, root, lambda _: is_live_half(root, job.path))
+        ):
             self.ask_for_check(job)  # which leaves it out
             raise NotNow(Scope.FILE)
         movie = yield from self.read(job, root, lambda go_on: open_movie(root, job.path, go_on))
@@ -550,6 +555,11 @@ class MovieScanner(Scanner):
         finally:
             worker.stop()
             confined.limit_scanner()
+
+    def is_in_library(self, job: Job) -> bool:
+        with Session(self.engine) as session:
+            photo_id = session.scalar(select(PhotoFile.photo_id).where(PhotoFile.id == job.file_id))
+        return photo_id is not None
 
     def lost_pictures(self, movie: Photo) -> dict[Path, int]:
         """All that the storage should have of a known movie, and has not. Each with its time."""

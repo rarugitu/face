@@ -246,6 +246,48 @@ def test_a_photo_that_comes_after_its_movie_was_scanned(library: Movies, answere
         assert library.previews_fit()
 
 
+def test_a_long_movie_with_the_name_of_a_photo_stays(
+    library: Movies, monkeypatch: pytest.MonkeyPatch
+):
+    """Cameras start counting again, so a photo can get the name of a movie that is no half of it."""
+    library.add("IMG_1.MOV", movie(*[GREEN] * 6))
+    library.check()
+    library.scan_all()
+    faces = library.ask("SELECT * FROM faces")
+    library.add("IMG_1.png", picture(RED))
+    for _ in range(2):
+        library.check()
+        library.scan_all()
+    assert library.jobs() == {"IMG_1.MOV": ("done", 1, None), "IMG_1.png": ("done", 1, None)}
+    assert library.ask("SELECT * FROM faces WHERE seen_at_ms IS NOT NULL") == faces
+
+    # One that nobody has scanned yet is told apart by its size.
+    large = movie(*[RED] * 3, number=1)
+    for module in (folder, movie_scan):
+        monkeypatch.setattr(module, "LARGEST_HALF", len(large) - 1)
+    library.add("IMG_2.png", picture(BLUE))
+    library.add("IMG_2.MOV", large)
+    library.check()
+    library.scan_all()
+    assert library.jobs()["IMG_2.MOV"] == ("done", 1, None)
+
+
+def test_lost_stills_of_a_movie_with_the_name_of_a_photo_come_back(library: Movies):
+    """Otherwise the scanner would ask for a check of the folder again and again."""
+    library.add("IMG_1.MOV", movie(*[GREEN] * 6))
+    library.check()
+    library.scan_all()
+    library.add("IMG_1.png", picture(RED))
+    library.check()
+    library.scan_all()
+    shutil.rmtree(library.storage.previews)
+    look_through_previews(library.engine, library.storage)
+    library.scan_all()
+    assert library.count("sources WHERE check_requested_at IS NOT NULL") == 0
+    assert library.count("scan_jobs WHERE state = 'waiting'") == 0
+    assert library.previews_fit()
+
+
 def test_a_moved_movie_is_recognised_without_a_scan(library: Movies):
     library.add("one.mov", movie(RED, RED))
     library.check()

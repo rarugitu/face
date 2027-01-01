@@ -30,7 +30,7 @@ from face.library import (
     remove_gone_photos,
     save_files,
 )
-from face.photos import live_halves, sort_names
+from face.photos import LARGEST_HALF, LONGEST_HALF, live_halves, sort_names
 from face.storage import Storage
 from face.tables import (
     Answer,
@@ -148,7 +148,10 @@ def list_folder(
                 continue
             # A name that is not proper text cannot be stored, so its file cannot be found again.
             readable = supported and storable(name) == name and storable(str(place)) == str(place)
-            found[path] = Found(details.st_size, details.st_mtime_ns, readable)
+            if found is listing.halves and details.st_size > LARGEST_HALF:
+                listing.files[path] = Found(details.st_size, details.st_mtime_ns, readable)
+            else:
+                found[path] = Found(details.st_size, details.st_mtime_ns, readable)
 
 
 def storable(name: str) -> str:
@@ -289,7 +292,7 @@ def check(
                 select(PhotoFile.size).where(PhotoFile.photo_id.is_not(None)).distinct()
             )
         )
-        keep_answered_halves(session, source_id, listing)
+        keep_movies(session, source_id, listing)
     if not listing.files and not (may_be_empty and all(file.missing for file in known.values())):
         # What a folder looks like when its disk is not connected.
         raise Unavailable(FolderProblem.EMPTY)
@@ -369,22 +372,27 @@ def scanned_halves(session: Session, source_id: int, paths: Iterable[str]) -> di
     return found
 
 
-def with_answers(session: Session, photo_ids: Iterable[int]) -> set[int]:
+def movies_to_keep(session: Session, movie_ids: Iterable[int]) -> set[int]:
+    """Those that are too long for the half of a Live Photo, so they only have the name of a photo,
+    and those that somebody has said something about (P5)."""
+    answered = select(Answer.id).join(Face, Face.id == Answer.face_id)
     return set(
         session.scalars(
-            select(Face.photo_id)
-            .join(Answer, Answer.face_id == Face.id)
-            .where(Face.photo_id.in_(list(photo_ids)))
+            select(Photo.id).where(
+                Photo.id.in_(list(movie_ids)),
+                (Photo.length_ms > LONGEST_HALF)
+                | answered.where(Face.photo_id == Photo.id).exists(),
+            )
         )
     )
 
 
-def keep_answered_halves(session: Session, source_id: int, listing: Listing) -> None:
-    """The movie half of a Live Photo that somebody has said something about stays a movie."""
+def keep_movies(session: Session, source_id: int, listing: Listing) -> None:
+    """Not everything that is called like the movie half of a Live Photo goes."""
     halves = scanned_halves(session, source_id, listing.halves)
-    answered = with_answers(session, halves.values())
+    stays = movies_to_keep(session, halves.values())
     for path, movie_id in halves.items():
-        if movie_id in answered:
+        if movie_id in stays:
             listing.files[path] = listing.halves.pop(path)
 
 
@@ -398,7 +406,7 @@ def forget_halves(engine: Engine, source_id: int, paths: Collection[str]) -> Non
         wait_for_other_changes(session)
         halves = set(scanned_halves(session, source_id, paths).values())
         # Asked again, because an answer can have come since the check began.
-        remove_gone_photos(session, list(halves - with_answers(session, halves)))
+        remove_gone_photos(session, list(halves - movies_to_keep(session, halves)))
 
 
 def in_parts[T](everything: list[T]) -> Iterable[list[T]]:

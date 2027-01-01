@@ -25,6 +25,10 @@ assert MpoImagePlugin and WebPImagePlugin  # noqa: S101
 PHOTO_ENDINGS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 # The same as in movies.py, which the server cannot ask, because that would load FFmpeg into it.
 MOVIE_ENDINGS = {".mov", ".mp4", ".m4v"}
+# The movie half of a Live Photo takes about 3 seconds and a few megabytes. Anything beyond these is
+# a movie that only has the name of a photo, because cameras start counting again.
+LONGEST_HALF = 5000  # thousandths of a second
+LARGEST_HALF = 20 * 1024**2  # bytes, for movies that nobody has opened yet
 # Files that come with photos but were never meant to be looked at.
 HELPER_FILES = {"thumbs.db", "desktop.ini"}
 HELPER_ENDINGS = {".aae", ".xmp"}
@@ -98,7 +102,8 @@ def sort_names(names: Iterable[str]) -> tuple[list[str], list[str]]:
 
 
 def live_halves(names: Iterable[str]) -> set[str]:
-    """The movie halves of Apple's Live Photos in one folder. Each is called like its photo."""
+    """What can be the movie halves of Apple's Live Photos in one folder. Each is called like its
+    photo. Whoever calls this has to leave out those that are too large."""
     paths = {name: PurePath(name.lower()) for name in names if not name.startswith(".")}
     photos = {path.stem for path in paths.values() if path.suffix in PHOTO_ENDINGS}
     return {name for name, path in paths.items() if path.suffix == ".mov" and path.stem in photos}
