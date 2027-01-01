@@ -5,7 +5,7 @@ import { test } from "./offline";
 import { logIn } from "./owner";
 import { addPhotosWithPlaces, coloursOnMap } from "./places";
 
-const map = (page: Page) => page.getByRole("group", { name: text.map });
+const map = (page: Page) => page.getByRole("group", { name: text.map() });
 const circle = (page: Page, photos: number, town: string) =>
   page.getByRole("button", { name: text.photosNear(photos, town) });
 const headline = (page: Page) => page.getByRole("heading", { level: 2 });
@@ -146,7 +146,7 @@ test("moving and zooming with the mouse", async ({ page }) => {
 
   await page.getByRole("button", { name: text.showAllOnMap }).click();
   await expect(page.getByText(text.photosHere(3))).toBeVisible();
-  await page.getByRole("link", { name: text.showNotOnMap }).click();
+  await page.getByRole("link", { name: text.showNotOnMap() }).click();
   await expect(headline(page)).toHaveText(text.noTown.none(2));
 });
 

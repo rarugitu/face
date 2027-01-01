@@ -5,12 +5,11 @@ import { useMayChange } from "./mayChange";
 
 /** How far the scan is, and what it has found so far. */
 export function ScanStatus(props: { progress: ScanProgress }) {
-  const { total, waiting, skipped, photos, faces, problem, per_minute } =
+  const { total, waiting, skipped, photos, movies, faces, problem } =
     props.progress;
+  const { per_minute, movies_waiting, problem_folders: names } = props.progress;
   // Nobody knows how long a movie takes before it is open.
-  const movies = props.progress.movies_waiting;
-  const photosWaiting = waiting - movies;
-  const names = props.progress.problem_folders;
+  const photosWaiting = waiting - movies_waiting;
   const mayChange = useMayChange();
   const label = useId();
   const numbers = useId();
@@ -36,8 +35,9 @@ export function ScanStatus(props: { progress: ScanProgress }) {
         {photosWaiting > 0 && !problem && per_minute
           ? `${text.scanSpeed(per_minute, photosWaiting)} `
           : ""}
-        {movies > 0 && `${text.moviesWaiting(movies, photosWaiting > 0)} `}
-        {text.found(photos, faces)}
+        {movies_waiting > 0 &&
+          `${text.moviesWaiting(movies_waiting, photosWaiting > 0)} `}
+        {text.found(photos, faces, movies)}
         {skipped > 0 && ` ${text.skippedPhotos(skipped)}`}
       </p>
       {scanning && problem && (

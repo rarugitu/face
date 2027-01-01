@@ -100,16 +100,19 @@ export function useSearch<Found extends ResultPage>(
   return { answer, busy, again };
 }
 
-/** How many photos other searches would find. Those that are not known yet are missing. */
-export function useCounts(queries: string[]): Record<string, number> {
-  const [counts, setCounts] = useState<Record<string, number>>({});
+type Count = Pick<ResultPage, "total" | "movies">;
+
+/** How much other searches would find. Those that are not known yet are missing. */
+export function useCounts(queries: string[]): Partial<Record<string, Count>> {
+  const [counts, setCounts] = useState<Partial<Record<string, Count>>>({});
   const all = JSON.stringify(queries); // the same text for the same searches
   useEffect(() => {
     let isOld = false;
     for (const query of JSON.parse(all) as string[])
       findPhotos(query ? `${query}&limit=1` : "limit=1").then(
-        ({ total }) => {
-          if (!isOld) setCounts((known) => ({ ...known, [query]: total }));
+        ({ total, movies }) => {
+          if (!isOld)
+            setCounts((known) => ({ ...known, [query]: { total, movies } }));
         },
         () => {
           // The link still works without its number.

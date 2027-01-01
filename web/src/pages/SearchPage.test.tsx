@@ -1,17 +1,26 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Person, SearchChoices, SearchPage } from "../api";
+import type { ListedPhoto, Person, SearchChoices, SearchPage } from "../api";
 import { App } from "../App";
 import { text } from "../text";
 
 const person = (id: number, name: string | null): Person => ({
   ...{ id, name, hidden: false },
-  ...{ faces: 3, photos: 2, face_id: id * 10, face_chosen: false },
+  ...{ faces: 3, photos: 2, movies: 0 },
+  ...{ face_id: id * 10, face_chosen: false },
 });
 
 const KRAKOW = 3094802;
 const choices: SearchChoices = {
   photos: 200,
+  movies: 0,
   first_day: "2001-05-01",
   last_day: "2026-12-24",
   without_date: 12,
@@ -30,14 +39,17 @@ const choices: SearchChoices = {
   ],
 };
 
+const listed = (id: number): ListedPhoto => ({
+  ...{ id, taken_at: null, kind: "photo", length_ms: null, copies: 0 },
+});
+
 const page = (total: number, more: Partial<SearchPage> = {}): SearchPage => ({
-  photos: Array.from({ length: Math.min(total, 60) }, (_, index) => ({
-    id: total - index,
-    taken_at: null,
-    copies: 0,
-  })),
+  photos: Array.from({ length: Math.min(total, 60) }, (_, index) =>
+    listed(total - index),
+  ),
   next: null,
   total,
+  movies: 0,
   left_out: [],
   ...more,
 });
@@ -163,9 +175,9 @@ test("without conditions it shows all photos", async () => {
 
 test("people, days and a place go into the address together", async () => {
   await open();
-  tick(text.peopleInPhoto, "Anna");
-  tick(text.peopleInPhoto, "Łukasz");
-  tick(text.peopleNotInPhoto, "Tom");
+  tick(text.peopleInPhoto(), "Anna");
+  tick(text.peopleInPhoto(), "Łukasz");
+  tick(text.peopleNotInPhoto(), "Tom");
   set(text.firstDay, "2023-06-01");
   set(text.lastDay, "2023-08-31");
   set(text.country, "PL");
@@ -188,8 +200,8 @@ test("a search is opened again from its address", async () => {
     side(label)
       .getAllByRole("checkbox", { checked: true })
       .map((box) => box.closest("label")?.textContent);
-  expect(checked(text.peopleInPhoto)).toEqual(["Anna (2)"]);
-  expect(checked(text.peopleNotInPhoto)).toEqual(["Tom (2)"]);
+  expect(checked(text.peopleInPhoto())).toEqual(["Anna (2)"]);
+  expect(checked(text.peopleNotInPhoto())).toEqual(["Tom (2)"]);
   expect(screen.getByLabelText(text.firstDay)).toHaveValue("2023-06-01");
   expect(screen.getByLabelText(text.country)).toHaveValue("PL");
   expect(screen.getByLabelText(text.town)).toHaveDisplayValue("Gdynia (20)");
@@ -198,13 +210,13 @@ test("a search is opened again from its address", async () => {
 
 test("Back brings the search before this one back, also in the form", async () => {
   await open("with=1");
-  tick(text.peopleInPhoto, "Tom");
+  tick(text.peopleInPhoto(), "Tom");
   await search();
   expect(address()).toBe("with=1&with=3");
   await goBack();
   expect(address()).toBe("with=1");
   expect(server.asked).toEqual(["with=1", "with=1&with=3", "with=1"]);
-  const boxes = side(text.peopleInPhoto);
+  const boxes = side(text.peopleInPhoto());
   expect(boxes.getByRole("checkbox", { name: /Tom/ })).not.toBeChecked();
 });
 
@@ -218,11 +230,11 @@ test("searching for the same again asks again, but is no step for Back", async (
 
 test("typing finds people, and Enter chooses the only one left", async () => {
   await open();
-  const people = side(text.peopleInPhoto);
+  const people = side(text.peopleInPhoto());
   const names = () =>
     people.queryAllByRole("checkbox").map((box) => box.closest("label"));
   const field = people.getByLabelText(text.findPerson);
-  tick(text.peopleInPhoto, "Anna");
+  tick(text.peopleInPhoto(), "Anna");
 
   fireEvent.change(field, { target: { value: "x" } });
   expect(names()).toHaveLength(1); // Anna stays, because she is chosen
@@ -234,13 +246,13 @@ test("typing finds people, and Enter chooses the only one left", async () => {
   expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(false);
   expect(field).toHaveValue("");
   people.getByText(text.personChosen("Łukasz"));
-  people.getByText(text.chosenPeople(text.peopleInPhoto, ["Anna", "Łukasz"]));
+  people.getByText(text.chosenPeople(text.peopleInPhoto(), ["Anna", "Łukasz"]));
   expect(server.asked).toHaveLength(1);
 });
 
 test("nobody can be in the photo and not in it", async () => {
   await open("with=1");
-  tick(text.peopleNotInPhoto, "Anna");
+  tick(text.peopleNotInPhoto(), "Anna");
   await search();
   expect(address()).toBe("without=1");
 });
@@ -250,7 +262,7 @@ test("more people than fit on one page of the server can be chosen", async () =>
     person(index + 1, `Person ${String(index + 1)}`),
   );
   await open();
-  expect(side(text.peopleInPhoto).getAllByRole("checkbox")).toHaveLength(230);
+  expect(side(text.peopleInPhoto()).getAllByRole("checkbox")).toHaveLength(230);
 });
 
 test("photos without a date or a place can be searched", async () => {
@@ -284,9 +296,9 @@ test("says which other photos may fit, and shows them", async () => {
   server.find = () =>
     page(2, {
       left_out: [
-        { date: "none", place: null, photos: 12 },
-        { date: null, place: "no_town", photos: 1 },
-        { date: "none", place: "none", photos: 5 },
+        { date: "none", place: null, photos: 12, movies: 0 },
+        { date: null, place: "no_town", photos: 1, movies: 0 },
+        { date: "none", place: "none", photos: 5, movies: 0 },
       ],
     });
   await open("with=1&from=2023-06-01&country=PL&town=5");
@@ -307,7 +319,7 @@ test("an empty result says what removing each condition would find", async () =>
   server.find = (query) =>
     page(query.has("with") ? 0 : query.has("from") ? 14 : 20);
   await open("with=1&from=2023-06-01&to=2023-06-30&country=PL&town=5");
-  expect(headline()).toBe(text.nothingFound);
+  expect(headline()).toBe(text.nothingFound());
   screen.getByText(text.removeOne);
   link("Remove “from June 1, 2023 to June 30, 2023”: 0 photos");
   link("Remove “in Gdynia”: 0 photos");
@@ -440,9 +452,9 @@ test("people who are hidden or have no name can be in an address", async () => {
   server.others = [person(7, "Ola"), person(8, null)];
   await open("with=7&with=8");
   screen.getByText(
-    text.chosenPeople(text.peopleInPhoto, ["Ola", text.personWithoutName]),
+    text.chosenPeople(text.peopleInPhoto(), ["Ola", text.personWithoutName]),
   );
-  tick(text.peopleInPhoto, "Ola");
+  tick(text.peopleInPhoto(), "Ola");
   await search();
   expect(address()).toBe("with=8");
 });
@@ -456,13 +468,13 @@ test("a late answer never replaces a newer one", async () => {
         })
       : page(3);
   await open("with=2");
-  tick(text.peopleInPhoto, "Łukasz");
-  tick(text.peopleInPhoto, "Anna");
+  tick(text.peopleInPhoto(), "Łukasz");
+  tick(text.peopleInPhoto(), "Anna");
   await search();
   expect(screen.getByText(text.loading)).toBeInTheDocument();
   expect(headline()).toBe(text.photosFound(3)); // until the answer comes
-  tick(text.peopleInPhoto, "Anna");
-  tick(text.peopleInPhoto, "Tom");
+  tick(text.peopleInPhoto(), "Anna");
+  tick(text.peopleInPhoto(), "Tom");
   await search();
   release(Response.json(page(9)));
   await settle();
@@ -475,7 +487,7 @@ test("reads each result aloud once, also when the number is the same", async () 
   await open();
   const heading = screen.getByRole("heading", { level: 2 });
   expect(heading.closest("[role=status]")).not.toBeNull();
-  tick(text.peopleInPhoto, "Anna");
+  tick(text.peopleInPhoto(), "Anna");
   expect(screen.getByRole("heading", { level: 2 })).toBe(heading);
   button(text.searchButton).focus();
   await search();
@@ -486,13 +498,8 @@ test("reads each result aloud once, also when the number is the same", async () 
 /** 130 photos. The number of the last photo on a page is enough to find the next one. */
 function findPage(query: URLSearchParams) {
   const after = Number(query.get("after") ?? 131);
-  const photos = Array.from(
-    { length: Math.min(60, after - 1) },
-    (_, index) => ({
-      id: after - 1 - index,
-      taken_at: null,
-      copies: 0,
-    }),
+  const photos = Array.from({ length: Math.min(60, after - 1) }, (_, index) =>
+    listed(after - 1 - index),
   );
   const last = photos.at(-1)?.id ?? 1;
   return page(130, { photos, next: last > 1 ? String(last) : null });
@@ -521,7 +528,7 @@ test("results have pages, and Back works between them", async () => {
   screen.getByText(text.photoPage(3, 3));
 
   // Another search starts at its first page.
-  tick(text.peopleInPhoto, "Tom");
+  tick(text.peopleInPhoto(), "Tom");
   await search();
   expect(address()).toBe("with=1&with=3");
 });
@@ -538,8 +545,7 @@ test("a later page can be opened from its address", async () => {
 });
 
 test("photos open in the viewer, which goes on across pages and comes back", async () => {
-  const photosOf = (...ids: number[]) =>
-    ids.map((id) => ({ id, taken_at: null, copies: 0 }));
+  const photosOf = (...ids: number[]) => ids.map(listed);
   const pages: Record<string, SearchPage> = {
     "": page(100, { photos: photosOf(9, 8), next: "none_8" }),
     none_8: page(100, { photos: photosOf(7, 6) }),
@@ -610,7 +616,7 @@ test("shows results even when the choices cannot be loaded", async () => {
 test("explains that people need names first", async () => {
   server.named = [];
   await open();
-  side(text.peopleInPhoto).getByText(text.nobodyNamed);
+  side(text.peopleInPhoto()).getByText(text.nobodyNamed);
 });
 
 test("returns to the login page when the login has ended", async () => {
@@ -628,8 +634,8 @@ test("on a small screen, a search closes the form and says what was searched", a
   const change = () => button(text.changeSearch);
   expect(isClosed()).toBe(false);
   expect(screen.queryByRole("button", { name: text.changeSearch })).toBeNull();
-  tick(text.peopleInPhoto, "Anna");
-  tick(text.peopleInPhoto, "Tom");
+  tick(text.peopleInPhoto(), "Anna");
+  tick(text.peopleInPhoto(), "Tom");
   await search();
   expect(isClosed()).toBe(true);
   expect(change()).toHaveAttribute("aria-expanded", "false");
@@ -646,4 +652,81 @@ test("on a small screen, a search closes the form and says what was searched", a
   await settle();
   expect(address()).toBe("");
   expect(isClosed()).toBe(false);
+});
+
+/** A library with these many movies among its photos. */
+const withMovies = (movies: number) => () =>
+  Response.json({ ...choices, movies });
+const radio = (name: string) => screen.getByRole("radio", { name });
+
+test("M8: only photos or only movies can be searched, with other conditions", async () => {
+  server.choices = withMovies(30);
+  await open("with=1");
+  const group = screen.getByRole("group", { name: text.photosOrMovies });
+  expect(within(group).getAllByRole("radio")).toHaveLength(3);
+  expect(radio("Photos and movies")).toBeChecked();
+  fireEvent.click(radio("Only movies"));
+  screen.getByText(text.notSearchedYet);
+  await search();
+  expect(address()).toBe("with=1&kind=movie");
+  expect(server.asked.at(-1)).toBe("with=1&kind=movie");
+  screen.getByText("Movies with Anna");
+
+  fireEvent.click(radio("Only photos"));
+  await search();
+  expect(address()).toBe("with=1&kind=photo");
+  await goBack();
+  expect(radio("Only movies")).toBeChecked();
+  fireEvent.click(radio("Photos and movies"));
+  await search();
+  expect(address()).toBe("with=1");
+  screen.getByText("Photos and movies with Anna");
+});
+
+test("M8: a search for only movies is opened again from its address", async () => {
+  server.choices = withMovies(30);
+  await open("kind=movie");
+  expect(server.asked).toEqual(["kind=movie"]);
+  expect(radio("Only movies")).toBeChecked();
+  expect(screen.queryByText(text.notSearchedYet)).toBeNull();
+});
+
+test("M8: without movies, there is no choice, unless the address asks for them", async () => {
+  await open();
+  expect(screen.queryByRole("radio")).toBeNull();
+  cleanup();
+  await open("kind=movie");
+  expect(radio("Only movies")).toBeChecked();
+});
+
+test("M8: when nothing is found, only movies is one of the reasons", async () => {
+  server.choices = withMovies(30);
+  server.find = (query) => {
+    if (!query.has("kind")) return page(5);
+    return query.has("with") ? page(0) : page(30, { movies: 30 });
+  };
+  await open("with=1&kind=movie");
+  expect(headline()).toBe("No movies fit this search.");
+  link("Remove “with Anna”: 30 movies");
+  await follow("Remove “only movies”: 5 photos");
+  expect(address()).toBe("with=1");
+});
+
+test("M7: movies are counted apart from photos, and show their length", async () => {
+  const movie = { ...listed(3), kind: "movie", length_ms: 65_000 } as const;
+  server.find = () =>
+    page(12, {
+      ...{ photos: [movie, listed(2)], movies: 3 },
+      left_out: [{ date: "none", place: null, photos: 3, movies: 1 }],
+    });
+  await open("from=2023-06-01");
+  expect(headline()).toBe("9 photos and 3 movies");
+  link("Movie without a date, 1 minute and 5 seconds long");
+  screen.getByText(/3 more photos and movies fit, but have no date\./);
+  link("Show photos and movies with no date");
+});
+
+test("a moment in the address belongs to the open movie, not to the search", async () => {
+  await open("with=1&at=12000");
+  expect(server.asked).toEqual(["with=1"]);
 });

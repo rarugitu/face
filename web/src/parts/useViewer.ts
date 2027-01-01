@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { type To, useLocation, useMatch, useNavigate } from "react-router";
+import { momentIn, withMoment, withoutMoment } from "./movieTimes";
 
 /** Goes with each link to a photo, so that closing the photo can go back instead of forward. */
 export const FROM_LIST = { fromList: true };
@@ -16,7 +17,7 @@ export function focusPhoto(id: number) {
 /**
  * Keeps the open photo in the web address, on top of the page that lists the photos. `list` is the
  * address of that page, and `photos` the start of the address of each photo. What follows the `?`,
- * such as a search, stays the same.
+ * such as a search, stays the same. Only the moment at which a movie opens goes with that movie.
  */
 export function useViewer(list: string, photos: string) {
   const match = useMatch(`${photos}/:photoId`);
@@ -28,13 +29,15 @@ export function useViewer(list: string, photos: string) {
     closing.current = false;
   }, [isOpen]);
 
-  const addressOf = (id: number): To => ({
+  const addressOf = (id: number, at: number | null = null): To => ({
     pathname: `${photos}/${String(id)}`,
-    search,
+    search: withMoment(search, at),
   });
   return {
     /** Undefined when no photo is open, and not a number when the address makes no sense. */
     id: match ? Number(match.params.photoId) : undefined,
+    /** The moment at which to open a movie, in thousandths of a second, if the address has one. */
+    at: match ? momentIn(search) : undefined,
     addressOf,
     /** Shows another photo. Going back in the browser still leads to the list. */
     move: (id: number) => {
@@ -47,7 +50,11 @@ export function useViewer(list: string, photos: string) {
       const fromList =
         typeof state === "object" && state !== null && "fromList" in state;
       if (fromList) void navigate(-1);
-      else void navigate({ pathname: list, search }, { replace: true });
+      else
+        void navigate(
+          { pathname: list, search: withoutMoment(search) },
+          { replace: true },
+        );
     },
   };
 }

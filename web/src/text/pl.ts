@@ -1,3 +1,4 @@
+import { type Kinds, kindsOf } from "./kinds";
 import type { Incomplete, Nothing, Texts } from "./texts";
 
 /*
@@ -18,10 +19,33 @@ function formOf(count: number, [one, few, many]: Forms): string {
 const numberOf = (count: number) => count.toLocaleString("pl");
 const counted = (count: number, forms: Forms) =>
   `${numberOf(count)} ${formOf(count, forms)}`;
-const photosOf = (count: number) =>
-  counted(count, ["zdjęcie", "zdjęcia", "zdjęć"]);
-
 const listOf = (names: string[]) => new Intl.ListFormat("pl").format(names);
+
+const PHOTO: Forms = ["zdjęcie", "zdjęcia", "zdjęć"];
+const MOVIE: Forms = ["film", "filmy", "filmów"];
+const NAMES: Record<Kinds, string> = {
+  photos: "zdjęcia",
+  movies: "filmy",
+  both: "zdjęcia i filmy",
+};
+/** After "nie ma" and "5". */
+const OF_NAMES: Record<Kinds, string> = {
+  photos: "zdjęć",
+  movies: "filmów",
+  both: "zdjęć i filmów",
+};
+/** Such as "2 zdjęcia i 1 film". `movies` says how many of them are movies. */
+function photosOf(count: number, movies = 0, nothing: Kinds = "photos") {
+  if (count === 0) return `0 ${OF_NAMES[nothing]}`;
+  return listOf([
+    ...(count > movies ? [counted(count - movies, PHOTO)] : []),
+    ...(movies > 0 ? [counted(movies, MOVIE)] : []),
+  ]);
+}
+/** The verb in front of `photosOf` fits what follows it, such as "zniknie 5 zdjęć i 2 filmy". */
+const verbBefore = (count: number, movies: number, forms: Forms) =>
+  formOf(count > movies ? count - movies : count, forms);
+
 const eitherOf = (names: string[]) =>
   new Intl.ListFormat("pl", { type: "disjunction" }).format(names);
 const timeOf = (moment: string) =>
@@ -115,7 +139,7 @@ export const pl = {
     `Otworzy się strona ${iam}, gdzie zalogujesz się kluczem dostępu (passkey). Potem wrócisz tutaj.`,
   loginWithPassword: "Zaloguj się hasłem",
   passwordExplanation: "Hasło ma tylko pierwsze konto.",
-  lookWithoutLogin: "Oglądaj zdjęcia bez logowania",
+  lookWithoutLogin: "Oglądaj bez logowania",
   iamProblems: {
     failed: "Nie udało się zalogować. Spróbuj ponownie.",
     no_role:
@@ -128,7 +152,7 @@ export const pl = {
 
   accounts: "Konta rodziny",
   accountsExplanation:
-    "Każdy, kto ma konto, widzi te same zdjęcia i osoby. Rodzina może wyszukiwać i dodawać zdjęcia, nadawać imiona i poprawiać pomyłki. Tylko ty możesz zarządzać kontami i folderem zdjęć oraz usuwać zdjęcia dodane przez innych.",
+    "Każdy, kto ma konto, widzi te same zdjęcia, filmy i osoby. Rodzina może wyszukiwać i dodawać zdjęcia, nadawać imiona i poprawiać pomyłki. Tylko ty możesz zarządzać kontami i folderem zdjęć oraz usuwać zdjęcia dodane przez innych.",
   accountList: (count: number) => `Konta (${numberOf(count)})`,
   accountStates: { owner: "Właściciel", family: "Rodzina" },
   addAccount: "Dodaj kogoś z rodziny",
@@ -142,9 +166,9 @@ export const pl = {
   visitors: "Bez logowania",
   visitorsMayLook: "Każdy może oglądać bibliotekę bez logowania",
   visitorsExplanation:
-    "Goście widzą wszystkie zdjęcia, imiona i miejsca, mogą wyszukiwać i pobierać oryginały. Nie mogą niczego zmieniać ani dodawać.",
+    "Goście widzą wszystkie zdjęcia, filmy, imiona i miejsca, mogą wyszukiwać i pobierać oryginały. Nie mogą niczego zmieniać ani dodawać.",
   visitorsWarning:
-    "Dotyczy to każdego, kto może otworzyć ten adres, na przykład wszystkich gości w twojej sieci Wi-Fi. Zdjęcia twojej rodziny będzie można oglądać bez logowania.",
+    "Dotyczy to każdego, kto może otworzyć ten adres, na przykład wszystkich gości w twojej sieci Wi-Fi. Zdjęcia i filmy twojej rodziny będzie można oglądać bez logowania.",
   visitorsLetIn: "Teraz każdy może oglądać bibliotekę.",
   visitorsKeptOut: "Teraz bibliotekę widzą tylko zalogowane osoby.",
   accountGone: "To konto zostało już usunięte.",
@@ -155,7 +179,7 @@ export const pl = {
     `Najpierw odbierz tej osobie (${name}) rolę dla Face w usłudze logowania. Inaczej będzie mogła zalogować się ponownie i dostanie nowe konto.`,
     "Ta osoba zostanie wszędzie wylogowana. Tego nie można cofnąć.",
     `Zdjęcia, imiona i odpowiedzi dodane z tego konta pozostaną. Face zapomni, od kogo pochodzą, i pokaże tylko „${REMOVED}”.`,
-    "Zdjęcia i twarze tej osoby też pozostaną. Możesz je usunąć na stronach „Zdjęcia” i „Osoby”. Wcześniejsze kopie zapasowe nadal zawierają to konto.",
+    "Zdjęcia, filmy i twarze tej osoby też pozostaną. Możesz je usunąć na stronach „Zdjęcia” i „Osoby”. Wcześniejsze kopie zapasowe nadal zawierają to konto.",
   ],
   accountRemoved: (name: string) => `Konto „${name}” zostało usunięte.`,
   helpScan: "Pomoc w skanowaniu",
@@ -244,15 +268,17 @@ export const pl = {
     afterPhotos
       ? `Filmy w kolejce: ${numberOf(movies)}. Zostaną przeskanowane po zdjęciach.`
       : `Filmy w kolejce: ${numberOf(movies)}. Długi film może zająć wiele minut.`,
-  found: (photos: number, faces: number) =>
-    `Zdjęcia: ${numberOf(photos)}. Znalezione twarze: ${numberOf(faces)}.`,
+  found: (photos: number, faces: number, movies = 0) =>
+    `Zdjęcia: ${numberOf(photos - movies)}.` +
+    (movies > 0 ? ` Filmy: ${numberOf(movies)}.` : "") +
+    ` Znalezione twarze: ${numberOf(faces)}.`,
   skippedPhotos: (count: number) => `Pominięte pliki: ${numberOf(count)}.`,
-  scannedPhotos: "Zeskanowane zdjęcia",
-  photoPages: "Strony ze zdjęciami",
+  scannedPhotos: (kinds: Kinds = "photos") => `Zeskanowane ${NAMES[kinds]}`,
+  photoPages: "Strony",
   photoPage: (page: number, pages: number) =>
     `Strona ${numberOf(page)} z ${numberOf(pages)}`,
-  newerPhotos: "Nowsze zdjęcia",
-  olderPhotos: "Starsze zdjęcia",
+  newerPhotos: "Nowsze",
+  olderPhotos: "Starsze",
   addPhotos: "Dodaj zdjęcia",
   addPhotosHint:
     "Możesz też upuścić je w dowolnym miejscu tej strony. JPEG, PNG, WebP i HEIC, każde do 300 MB.",
@@ -294,6 +320,17 @@ export const pl = {
   deleted: (name: string) => `Usunięto: ${name}.`,
   photoFrom: (date: string) => `Zdjęcie z ${date}`,
   photoWithoutDate: "Zdjęcie bez daty",
+  movieFrom: (date: string) => `Film z ${date}`,
+  movieWithoutDate: "Film bez daty",
+  withLength: (movie: string, seconds: number) => {
+    const parts: [number, Forms][] = [
+      [Math.floor(seconds / 3600), ["godzina", "godziny", "godzin"]],
+      [Math.floor(seconds / 60) % 60, ["minuta", "minuty", "minut"]],
+      [seconds % 60, ["sekunda", "sekundy", "sekund"]],
+    ];
+    const some = parts.filter(([count]) => count > 0);
+    return `${movie}, długość: ${listOf(some.map(([count, forms]) => counted(count, forms)))}`;
+  },
 
   previousPhoto: "Poprzednie zdjęcie",
   nextPhoto: "Następne zdjęcie",
@@ -384,16 +421,27 @@ export const pl = {
   search: "Szukaj",
   searchButton: "Szukaj",
   changeSearch: "Zmień wyszukiwanie",
-  searchedFor: (conditions: string[]) => `Zdjęcia – ${conditions.join(", ")}`,
+  searchedFor: (conditions: string[], kinds: Kinds = "photos") => {
+    const what = NAMES[kinds].replace(/^./, (letter) => letter.toUpperCase());
+    return [what, conditions.join(", ")].filter(Boolean).join(" – ");
+  },
   newSearch: "Zacznij od nowa",
   choicesProblem: "Nie udało się wczytać osób, dat i miejsc do wyboru.",
-  notSearchedYet: "Naciśnij „Szukaj”, żeby zobaczyć zdjęcia po tych zmianach.",
-  peopleInPhoto: "Kto jest na zdjęciu",
-  peopleNotInPhoto: "Kogo nie ma na zdjęciu",
+  notSearchedYet: "Naciśnij „Szukaj”, żeby zobaczyć wyniki po tych zmianach.",
+  photosOrMovies: "Zdjęcia czy filmy",
+  showKinds: {
+    "": "Zdjęcia i filmy",
+    photo: "Tylko zdjęcia",
+    movie: "Tylko filmy",
+  },
+  peopleInPhoto: (kinds: Kinds = "photos") =>
+    `Kto jest na ${{ photos: "zdjęciu", movies: "filmie", both: "zdjęciu lub filmie" }[kinds]}`,
+  peopleNotInPhoto: (kinds: Kinds = "photos") =>
+    `Kogo nie ma na ${{ photos: "zdjęciu", movies: "filmie", both: "zdjęciu ani filmie" }[kinds]}`,
   chosenPeople: (label: string, names: string[]) =>
     `${label}: ${names.length > 0 ? listOf(names) : "nie wybrano"}`,
-  allOfThem: "Zdjęcia, na których są wszystkie wybrane osoby.",
-  noneOfThem: "Zdjęcia, na których nie ma żadnej z wybranych osób.",
+  allOfThem: "Każdy wynik pokazuje wszystkie wybrane osoby.",
+  noneOfThem: "Żaden wynik nie pokazuje wybranych osób.",
   findPerson: "Szukaj po imieniu",
   findPersonHint:
     "Gdy zostanie tylko jedno imię, naciśnij Enter, żeby je wybrać.",
@@ -405,34 +453,42 @@ export const pl = {
     "Nikomu nie nadano jeszcze imienia. Gdy to zrobisz, znajdziesz te osoby tutaj.",
   personWithoutName: "Osoba bez imienia",
   personNotListed: "Osoba spoza listy",
-  dateTaken: "Data zdjęcia",
+  dateTaken: "Data",
   firstDay: "Od",
   lastDay: "Do",
-  photoDates: (first: string, last: string) =>
-    `Zdjęcia w bibliotece pochodzą z okresu od ${first} do ${last}.`,
+  photoDates: (first: string, last: string, kinds: Kinds = "photos") =>
+    `${{ photos: "Zdjęcia", movies: "Filmy", both: "Zdjęcia i filmy" }[kinds]} w bibliotece pochodzą z okresu od ${first} do ${last}.`,
   noDate: (photos: number) => `Bez daty (${numberOf(photos)})`,
   placeTaken: "Miejsce",
   country: "Kraj",
   anyCountry: "Dowolny kraj",
   town: "Miejscowość",
   anyTown: "Dowolna miejscowość",
-  townNotListed: "Miejscowość bez zdjęć",
+  townNotListed: "Miejscowość spoza listy",
   noTown: {
     none: (photos: number) => `Bez lokalizacji (${numberOf(photos)})`,
     no_town: (photos: number) => `Z dala od miejscowości (${numberOf(photos)})`,
   },
-  photosFound: (count: number) => photosOf(count),
+  photosFound: (count: number, movies = 0, nothing: Kinds = "photos") =>
+    photosOf(count, movies, nothing),
   firstPage: "Pierwsza strona",
-  leftOut: (count: number, lack: Lack) =>
-    `${formOf(count, ["Może", "Mogą", "Może"])} pasować jeszcze ${photosOf(count)} ${lackOf(lack)}.`,
-  showLeftOut: (lack: Lack) => `Pokaż zdjęcia ${lackOf(lack)}`,
-  nothingFound: "Nie znaleziono takich zdjęć.",
+  leftOut: (count: number, lack: Lack, movies = 0) =>
+    `${verbBefore(count, movies, ["Może", "Mogą", "Może"])} pasować jeszcze ${photosOf(count, movies)} ${lackOf(lack)}.`,
+  showLeftOut: (lack: Lack, kinds: Kinds = "photos") =>
+    `Pokaż ${NAMES[kinds]} ${lackOf(lack)}`,
+  nothingFound: (kinds: Kinds = "photos") =>
+    `Nie znaleziono takich ${kinds === "both" ? "zdjęć ani filmów" : OF_NAMES[kinds]}.`,
   libraryEmpty: "W bibliotece nie ma jeszcze żadnych zdjęć.",
-  pageEmpty: "Na tej stronie nie ma już zdjęć.",
+  pageEmpty: "Na tej stronie nic już nie ma.",
   removeOne: "Możesz usunąć jeden z warunków:",
-  removeCondition: (condition: string, photos?: number) =>
+  removeCondition: (
+    condition: string,
+    photos?: number,
+    movies = 0,
+    nothing: Kinds = "photos",
+  ) =>
     `Usuń „${condition}”` +
-    (photos === undefined ? "" : `: ${photosOf(photos)}`),
+    (photos === undefined ? "" : `: ${photosOf(photos, movies, nothing)}`),
   removeSeveral:
     "Usunięcie jednego warunku nie wystarczy. Usuń kilka albo zacznij od nowa.",
   conditions: {
@@ -442,11 +498,12 @@ export const pl = {
     to: (day: string) => `do ${day}`,
     days: (first: string, last: string) => `od ${first} do ${last}`,
     place: (name: string) => `miejsce: ${name}`,
+    kind: { photo: "tylko zdjęcia", movie: "tylko filmy" },
     noDate: "bez daty",
     noTown: { none: "bez lokalizacji", no_town: "z dala od miejscowości" },
   },
   thisTown: "ta miejscowość",
-  townHasNoPhotos: "Z wybranej miejscowości nie ma już żadnych zdjęć.",
+  townHasNoPhotos: "W bibliotece nie ma już nic z wybranej miejscowości.",
   peopleGone: (count: number) =>
     count === 1
       ? "Jednej z szukanych osób nie ma już w bibliotece. Mogła zostać usunięta albo połączona z inną."
@@ -456,21 +513,20 @@ export const pl = {
   searchWithoutTown: "Szukaj bez tej miejscowości",
   withAndWithout: (names: string[]) =>
     names.length === 1
-      ? `Ta sama osoba ma być na zdjęciu i zarazem ma jej na nim nie być: ${listOf(names)}. Takich zdjęć nie ma.`
-      : `Te same osoby mają być na zdjęciu i zarazem ma ich na nim nie być: ${listOf(names)}. Takich zdjęć nie ma.`,
-  onlyWith: (names: string[]) => `Szukaj zdjęć z ${personOrPeople(names)}`,
+      ? `Szukasz z tą samą osobą i zarazem bez niej: ${listOf(names)}. To niemożliwe.`
+      : `Szukasz z tymi samymi osobami i zarazem bez nich: ${listOf(names)}. To niemożliwe.`,
+  onlyWith: (names: string[]) => `Szukaj z ${personOrPeople(names)}`,
   onlyWithout: (names: string[]) =>
-    `Szukaj zdjęć bez ${names.length === 1 ? "osoby" : "osób"}: ${listOf(names)}`,
+    `Szukaj bez ${names.length === 1 ? "osoby" : "osób"}: ${listOf(names)}`,
   datesReversed: "Pierwszy dzień jest późniejszy niż ostatni.",
   swapDates: "Zamień te dni miejscami",
-  dateAndNoDate:
-    "Szukasz zdjęć z określonych dni i zarazem zdjęć bez daty. Takich zdjęć nie ma.",
+  dateAndNoDate: "Szukasz według dni i zarazem bez daty. To niemożliwe.",
   onlyDates: "Szukaj według dni",
-  onlyNoDate: "Szukaj zdjęć bez daty",
+  onlyNoDate: "Szukaj bez daty",
   placeAndNoPlace:
-    "Szukasz zdjęć z określonego miejsca i zarazem zdjęć bez miejsca. Takich zdjęć nie ma.",
+    "Szukasz według miejsca i zarazem bez miejsca. To niemożliwe.",
   onlyPlace: "Szukaj według miejsca",
-  onlyNoPlace: "Szukaj zdjęć bez miejsca",
+  onlyNoPlace: "Szukaj bez miejsca",
   wrongPage: "Nie ma takiej strony wyników.",
   tooManyPeople: "Za dużo osób naraz. Wybierz najwyżej 50.",
   notUnderstood: (parts: string[]) =>
@@ -478,29 +534,38 @@ export const pl = {
   searchWithoutPart: "Szukaj bez tego",
 
   location: "Mapa",
-  map: "Mapa ze zdjęciami",
+  map: (kinds: Kinds = "photos") =>
+    `Mapa ${{ photos: "ze zdjęciami", movies: "z filmami", both: "ze zdjęciami i filmami" }[kinds]}`,
   mapKeys:
     "Przeciągaj mapę, żeby ją przesuwać, a kółkiem myszy zmieniaj powiększenie. Na klawiaturze przejdź do mapy, a potem używaj strzałek oraz klawiszy + i −.",
   mapFingers:
-    "Przesuwaj mapę jednym palcem, a dwoma zmieniaj powiększenie. Dotknij kółka, żeby zobaczyć jego zdjęcia.",
+    "Przesuwaj mapę jednym palcem, a dwoma zmieniaj powiększenie. Dotknij kółka, żeby zobaczyć, co się w nim kryje.",
   zoomIn: "Przybliż",
   zoomOut: "Oddal",
-  showAllOnMap: "Pokaż wszystkie zdjęcia",
+  showAllOnMap: "Pokaż wszystko",
   skipMap: "Pomiń mapę",
   numberOnMap: (photos: number) => numberOf(photos),
-  photosHere: (photos: number) => `${photosOf(photos)} na tej części mapy`,
-  photosNear: (photos: number, town: string | null) =>
+  photosHere: (photos: number, movies = 0) =>
+    `${photosOf(photos, movies)} na tej części mapy`,
+  photosNear: (photos: number, town: string | null, movies = 0) =>
     town
-      ? `${photosOf(photos)} w pobliżu: ${town}`
-      : `${photosOf(photos)} z dala od miejscowości`,
-  photosIn: (photos: number, place: string) =>
-    place ? `${place}: ${photosOf(photos)}` : photosOf(photos),
-  placeIsEmpty: "Nie ma tu już żadnych zdjęć.",
-  noPhotosOnMap:
-    "Żadne zdjęcie nie ma zapisanego miejsca, więc mapa jest pusta. Wiele telefonów zapisuje miejsce razem ze zdjęciem, jeśli się im na to pozwoli.",
-  notOnMap: (photos: number) =>
-    `${photosOf(photos)} nie ${formOf(photos, ["ma", "mają", "ma"])} lokalizacji, więc nie widać ${photos === 1 ? "go" : "ich"} na mapie.`,
-  showNotOnMap: "Pokaż zdjęcia bez lokalizacji",
+      ? `${photosOf(photos, movies)} w pobliżu: ${town}`
+      : `${photosOf(photos, movies)} z dala od miejscowości`,
+  photosIn: (photos: number, place: string, movies = 0) =>
+    place ? `${place}: ${photosOf(photos, movies)}` : photosOf(photos, movies),
+  placeIsEmpty: "Nic już tu nie ma.",
+  noPhotosOnMap: (kinds: Kinds = "photos") =>
+    `${{ photos: "Żadne zdjęcie", movies: "Żaden film", both: "Żadne zdjęcie ani film" }[kinds]} nie ma zapisanego miejsca, więc mapa jest pusta. Wiele telefonów zapisuje miejsce, jeśli się im na to pozwoli.`,
+  notOnMap: (photos: number, movies = 0) => {
+    // After "5 zdjęć i 1 film", the verb is about both.
+    const have =
+      kindsOf(photos, movies) === "both"
+        ? "mają"
+        : formOf(photos, ["ma", "mają", "ma"]);
+    return `${photosOf(photos, movies)} nie ${have} lokalizacji, więc nie widać ${photos === 1 ? "go" : "ich"} na mapie.`;
+  },
+  showNotOnMap: (kinds: Kinds = "photos") =>
+    `Pokaż ${NAMES[kinds]} bez lokalizacji`,
   countriesAndTowns: "Kraje i miejscowości",
   townsIn: (country: string, towns: number) =>
     `Miejscowości: ${country} (${numberOf(towns)})`,
@@ -511,17 +576,18 @@ export const pl = {
   similarFaces: "Podobne twarze",
   exampleFace: "Szukana twarz",
   photoOfExample: "Zdjęcie z tą twarzą",
-  similarFound: (count: number) =>
+  movieOfExample: (time: string) => `Film z tą twarzą, od ${time}`,
+  similarFound: (count: number, movies = 0) =>
     count === 0
-      ? "Brak zdjęć z podobnymi twarzami"
-      : `${photosOf(count)} z podobnymi twarzami`,
+      ? "Nie znaleziono podobnych twarzy"
+      : `${photosOf(count, movies)} z podobnymi twarzami`,
   similarFoundFor: (face: string, found: string) => `${face}: ${found}`,
   onlySimilar:
     "Najbardziej podobne twarze są na początku. Są podobne, ale to nie zawsze ta sama osoba. Im dalej, tym mniejsza pewność.",
   nothingSimilar:
     "W bibliotece nie ma wystarczająco podobnej twarzy. Spróbuj użyć zdjęcia, na którym twarz jest większa, ostrzejsza albo widoczna z przodu.",
-  ruledOut: (count: number) =>
-    `Pominięto ${photosOf(count)}, bo ktoś już zaznaczył, że to inna osoba.`,
+  ruledOut: (count: number, movies = 0) =>
+    `Pominięto ${photosOf(count, movies)}, bo ktoś już zaznaczył, że to inna osoba.`,
   whoIsExample: (name: string | null | undefined, confirmed: boolean) => {
     if (!name) return "Ta twarz nie ma jeszcze imienia.";
     return confirmed ? `To ${name}.` : `Według Face to ${name}.`;
@@ -536,7 +602,7 @@ export const pl = {
     name ? `${name}, ${lowerFirst(photo)}` : photo,
   similarProblems: {
     unknown_face:
-      "Tej twarzy nie ma już w bibliotece. Być może jej zdjęcie zostało usunięte.",
+      "Tej twarzy nie ma już w bibliotece. Być może jej zdjęcie lub film usunięto.",
     face_not_ready:
       "To zdjęcie nie jest jeszcze gotowe. Spróbuj ponownie po zakończeniu skanowania.",
     other_model:
@@ -546,7 +612,7 @@ export const pl = {
   similarRefused: "Face nie może szukać tej twarzy.",
   searchWithPhoto: "Szukaj według zdjęcia",
   exampleIntroduction:
-    "Wybierz czyjeś zdjęcie, żeby znaleźć inne zdjęcia z podobną twarzą. Posłuży ono tylko do tego wyszukiwania. Face zapomni je, gdy opuścisz lub odświeżysz tę stronę, chyba że dodasz je do biblioteki.",
+    "Wybierz czyjeś zdjęcie, żeby znaleźć zdjęcia i filmy z podobną twarzą. Posłuży ono tylko do tego wyszukiwania. Face zapomni je, gdy opuścisz lub odświeżysz tę stronę, chyba że dodasz je do biblioteki.",
   chooseExample: "Wybierz zdjęcie",
   chooseExampleHint:
     "Możesz też upuścić je w dowolnym miejscu tej strony. JPEG, PNG, WebP lub HEIC, do 300 MB.",
@@ -584,7 +650,7 @@ export const pl = {
   noNightlyBackup:
     "Ta instalacja nie robi codziennych kopii zapasowych. Plik README wyjaśnia, jak zrobić kopię samodzielnie.",
   backupExplanation:
-    "Face codziennie zapisuje na serwerze NAS swoją bazę danych: imiona, odpowiedzi, twarze i konta. Zdjęć w niej nie ma.",
+    "Face codziennie zapisuje na serwerze NAS swoją bazę danych: imiona, odpowiedzi, twarze i konta. Zdjęć ani filmów w niej nie ma.",
   backupWarnings: {
     failed: "Ostatnia codzienna kopia zapasowa się nie udała.",
     old: "Od ponad doby nie powstała żadna kopia zapasowa.",
@@ -632,60 +698,65 @@ export const pl = {
     unavailable:
       "Folder jest niedostępny. Sprawdź, czy jego dysk lub NAS jest podłączony i włączony. W bibliotece nic się nie zmieniło.",
     empty:
-      "Folder wydaje się pusty, choć wcześniej były w nim zdjęcia. Sprawdź, czy jego dysk lub NAS jest podłączony. W bibliotece nic się nie zmieniło.",
+      "Folder wydaje się pusty, choć wcześniej coś w nim było. Sprawdź, czy jego dysk lub NAS jest podłączony. W bibliotece nic się nie zmieniło.",
   },
   oneFolderProblems: {
     unavailable:
-      "Niedostępny. Sprawdź, czy NAS jest włączony i czy Face nadal może czytać ten folder. Jego zdjęcia pozostają w bibliotece.",
+      "Niedostępny. Sprawdź, czy NAS jest włączony i czy Face nadal może czytać ten folder. W bibliotece nic się nie zmieniło.",
     empty:
-      "Ten folder wydaje się teraz pusty, choć wcześniej były w nim zdjęcia. Sprawdź go na serwerze NAS. Jego zdjęcia pozostają w bibliotece.",
+      "Ten folder wydaje się teraz pusty, choć wcześniej coś w nim było. Sprawdź go na serwerze NAS. W bibliotece nic się nie zmieniło.",
     alwaysEmpty:
-      "Nie ma tu jeszcze zdjęć. Jeśli powinny być, sprawdź, czy folder jest podłączony.",
+      "Nic tu jeszcze nie ma. Jeśli coś powinno tu być, sprawdź, czy folder jest podłączony.",
   },
   problemFolders: (names: string[]) =>
     names.length === 1
-      ? `Część zdjęć musi poczekać, bo ten folder jest niedostępny: ${names.join("")}. Pozostałe są w tym czasie skanowane.`
-      : `Część zdjęć musi poczekać, bo te foldery są niedostępne: ${names.join(", ")}. Pozostałe są w tym czasie skanowane.`,
+      ? `Część plików musi poczekać, bo ten folder jest niedostępny: ${names.join("")}. Pozostałe są w tym czasie skanowane.`
+      : `Część plików musi poczekać, bo te foldery są niedostępne: ${names.join(", ")}. Pozostałe są w tym czasie skanowane.`,
   oneFolderChecking: "Trwa przeglądanie…",
-  oneFolderFiles: (files: number, waiting: number) =>
-    `Zdjęcia: ${numberOf(files)}.` +
+  oneFolderFiles: (files: number, waiting: number, movies = 0) =>
+    `Zdjęcia: ${numberOf(files - movies)}.` +
+    (movies ? ` Filmy: ${numberOf(movies)}.` : "") +
     (waiting ? ` Czekają na skanowanie: ${numberOf(waiting)}.` : ""),
   allFolders: "Twoje foldery zdjęć",
   oldFolders: "Odłączone",
   oldFoldersExplanation:
-    "Te foldery zostały odłączone. Ich zdjęcia pozostaną w bibliotece, dopóki ich tu nie usuniesz. Jeśli podłączysz folder ponownie pod tą samą nazwą, Face będzie go dalej używać.",
-  onlyHere: (photos: number) =>
+    "Te foldery zostały odłączone. Ich zdjęcia i filmy pozostaną w bibliotece, dopóki ich tu nie usuniesz. Jeśli podłączysz folder ponownie pod tą samą nazwą, Face będzie go dalej używać.",
+  onlyHere: (photos: number, movies = 0) =>
     photos === 0
-      ? "Wszystkie jego zdjęcia są w bibliotece także z innych miejsc."
-      : `Zdjęcia, które są tylko w tym folderze: ${numberOf(photos)}.`,
+      ? "Cała jego zawartość jest w bibliotece także z innych miejsc."
+      : `Tylko w tym folderze: ${photosOf(photos, movies)}.`,
   removeFolder: (name: string) => `Usuń: ${name}`,
   removeFolderTitle: (name: string) => `Usunąć „${name}” z biblioteki?`,
-  removeFolderExplanation: (photos: number) =>
+  removeFolderExplanation: (photos: number, movies = 0) =>
     photos === 0
-      ? "Z biblioteki nie zniknie żadne zdjęcie, bo wszystkie są w niej także z innych miejsc. Pliki nie zostaną usunięte."
-      : `Z biblioteki ${formOf(photos, ["zniknie", "znikną", "zniknie"])} ${photosOf(photos)} razem z twarzami i nadanymi im imionami. Tego nie można cofnąć. Pliki nie zostaną usunięte.` +
+      ? "Z biblioteki nic nie zniknie, bo wszystko jest w niej także z innych miejsc. Pliki nie zostaną usunięte."
+      : `Z biblioteki ${verbBefore(photos, movies, ["zniknie", "znikną", "zniknie"])} ${photosOf(photos, movies)} razem z twarzami i nadanymi im imionami. Tego nie można cofnąć. Pliki nie zostaną usunięte.` +
         (photos === 1 ? "" : " Może to potrwać kilka minut."),
   folderIsBack:
     "Ten folder jest znów podłączony, więc nic nie zostało usunięte.",
-  folderFiles: (files: number, waiting: number) =>
-    `Zdjęcia w folderze: ${numberOf(files)}.` +
+  folderFiles: (files: number, waiting: number, movies = 0) =>
+    `W folderze: ${photosOf(files, movies)}.` +
     (waiting ? ` Czekają na skanowanie: ${numberOf(waiting)}.` : ""),
-  checkFolder: "Poszukaj nowych zdjęć",
-  gonePhotos: (count: number) => `Brakujące zdjęcia (${numberOf(count)})`,
+  checkFolder: "Poszukaj nowych zdjęć i filmów",
+  gonePhotos: (count: number, movies = 0) =>
+    `Brakujące ${NAMES[kindsOf(count, movies)]} (${numberOf(count)})`,
   goneExplanation:
-    "Tych zdjęć nie ma już w folderze. Pozostaną w bibliotece, dopóki ich nie usuniesz. Jeśli zdjęcie wróci do folderu, Face je rozpozna.",
+    "Nie ma ich już w folderze, ale pozostaną w bibliotece, dopóki ich nie usuniesz. Jeśli plik wróci do folderu, Face go rozpozna.",
   goneWait:
-    "Face nadal przegląda foldery. Zdjęcie mogło trafić do jednego z następnych, więc usuwanie będzie możliwe dopiero potem.",
+    "Face nadal przegląda foldery. Plik mógł trafić do jednego z następnych, więc usuwanie będzie możliwe dopiero potem.",
   goneMaybeMoved:
-    "Nie wszystkie foldery są teraz dostępne. Jeśli przeniesiono zdjęcia do któregoś z nich, poczekaj, aż wróci. Inaczej przepadną nadane im imiona.",
-  goneReplaced: "Zdjęcie, które zastąpiono innym",
+    "Nie wszystkie foldery są teraz dostępne. Jeśli przeniesiono pliki do któregoś z nich, poczekaj, aż wróci. Inaczej przepadną imiona nadane osobom, które na nich są.",
+  goneReplaced: "Plik, który zastąpiono innym",
   remove: "Usuń",
   removePhoto: (path: string) => `Usuń: ${path}`,
   removeAll: "Usuń wszystkie z tej listy",
   removeTitle: "Usunąć z biblioteki?",
-  removeExplanation: (count: number) =>
-    `Z biblioteki ${formOf(count, ["zniknie", "znikną", "zniknie"])} ${photosOf(count)} razem z twarzami i nadanymi im imionami. Tego nie można cofnąć. Pliki nie zostaną usunięte.`,
-  removed: (count: number) => `Usunięto ${photosOf(count)}.`,
+  removeExplanation: (count: number, movies = 0) =>
+    `Z biblioteki ${verbBefore(count, movies, ["zniknie", "znikną", "zniknie"])} ${photosOf(count, movies)} razem z twarzami i nadanymi im imionami. Tego nie można cofnąć. Pliki nie zostaną usunięte.`,
+  removed: (count: number, kinds: Kinds = "photos") =>
+    kinds === "both"
+      ? `Usunięto z biblioteki: ${numberOf(count)}.`
+      : `Usunięto ${photosOf(count, kinds === "movies" ? count : 0, kinds)}.`,
   skippedFiles: (count: number) => `Pominięte pliki (${numberOf(count)})`,
   onlyFirst: (count: number) =>
     `Lista pokazuje tylko początek (${numberOf(count)}).`,
@@ -699,13 +770,13 @@ export const pl = {
   skippedForUnknownReason: "Nie udało się odczytać pliku",
 
   people: "Osoby",
-  photoCount: (count: number) => photosOf(count),
+  photoCount: (count: number, movies = 0) => photosOf(count, movies),
   peopleBeforePhotos:
     "Nie ma jeszcze żadnych zdjęć. Gdy je dodasz, Face poszuka na nich osób.",
   peopleDuringScan:
-    "Face nadal przegląda zdjęcia. Osoby będą pojawiać się tu automatycznie.",
+    "Face nadal szuka osób. Będą pojawiać się tu automatycznie.",
   noPeople:
-    "Nie ma jeszcze kogo pokazać. Osoby pojawią się tutaj, gdy Face znajdzie tę samą twarz na co najmniej dwóch zdjęciach.",
+    "Nie ma jeszcze kogo pokazać. Osoby pojawią się tutaj, gdy Face znajdzie tę samą twarz co najmniej dwa razy.",
   groups: (count: number) => `Kto to jest? (${numberOf(count)})`,
   groupsHint:
     "W każdej grupie są podobne do siebie twarze. Wpisz imię i naciśnij Enter, żeby przejść do następnej grupy. Jeśli ktoś ma kilka grup, nadaj im wszystkim to samo imię.",
@@ -751,7 +822,7 @@ export const pl = {
   person: "Osoba",
   personGone: "Tej osoby już tu nie ma",
   personGoneExplanation:
-    "Ta osoba została usunięta lub połączona z inną albo zmieniła się jej grupa. Żadne zdjęcia nie zostały usunięte.",
+    "Ta osoba została usunięta lub połączona z inną albo zmieniła się jej grupa. Żadne zdjęcia ani filmy nie zostały usunięte.",
   toPeople: "Przejdź do wszystkich osób",
   personHidden: "Osoba ukryta na liście.",
   whoIsThis: "Kto to jest?",
@@ -774,17 +845,23 @@ export const pl = {
   deletePerson: "Usuń osobę",
   deletePersonTitle: (name: string) => `Usunąć osobę: ${name}?`,
   deletePersonExplanation: (name: string) =>
-    `Face zapomni tę osobę (${name}) i wszystkie odpowiedzi, które jej dotyczą. Zdjęcia pozostaną, a twarze mogą znów pojawić się w grupie bez imienia. Tego nie można cofnąć.`,
+    `Face zapomni tę osobę (${name}) i wszystkie odpowiedzi, które jej dotyczą. Zdjęcia i filmy pozostaną, a twarze mogą znów pojawić się w grupie bez imienia. Tego nie można cofnąć.`,
   personDeleted: (name: string) =>
-    `Usunięto osobę: ${name}. Wszystkie zdjęcia pozostały.`,
+    `Usunięto osobę: ${name}. Wszystkie zdjęcia i filmy pozostały.`,
   facesHint:
     "Zaznacz twarze, które tu nie pasują, albo potwierdź właściwe. Żeby zmienić główne zdjęcie, zaznacz jedną twarz.",
   noFacesOfPerson: "Do tej osoby nie należy teraz żadna twarz.",
   faceNumber: (number: number) => `Twarz ${String(number)}`,
   photoOfFace: (number: number) => `Zdjęcie z twarzą ${String(number)}`,
   photoOf: "Zdjęcie",
-  allPhotosOf: (name: string) => `Wszystkie zdjęcia: ${name}`,
-  allPhotosOfGroup: "Wszystkie zdjęcia tej grupy",
+  movieAt: (time: string) => `Film, od ${time}`,
+  movieOfFace: (number: number, time: string) =>
+    `Film, od ${time}, z twarzą ${String(number)}`,
+  fromTime: (time: string) => `od ${time}`,
+  allPhotosOf: (name: string, kinds: Kinds = "photos") =>
+    `Wszystkie ${NAMES[kinds]}: ${name}`,
+  allPhotosOfGroup: (kinds: Kinds = "photos") =>
+    `Wszystkie ${NAMES[kinds]} tej grupy`,
   confirmed: "✓ Potwierdzona",
   chosenFaces: (count: number) => `Zaznaczone: ${numberOf(count)}`,
   chooseAllFaces: "Zaznacz wszystkie na tej stronie",

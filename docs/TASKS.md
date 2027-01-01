@@ -204,7 +204,7 @@ People in movies. The owner decided on 2027-01-01 to start with this while T31 a
   - Build: the three changes under "Matching" in the plan.
   - Done when: tests prove that one person can be in many moments, that there is one question at a time for each person and movie, and that no rescan changes an answer.
 
-- [ ] **T54 Movies in lists and search**: `M7` `M8`
+- [x] **T54 Movies in lists and search**: `M7` `M8`
   - Needs: T52
   - Build: the mark and the length in every grid, on the pages of people and on the map, and the choice between photos and movies in the search. All texts that count photos.
   - Done when: a movie appears once everywhere, and a search can be reopened from its web address.

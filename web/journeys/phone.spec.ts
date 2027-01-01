@@ -130,9 +130,9 @@ test("finding a photo of two people on a phone", async ({ page }) => {
 
   await test.step("searching for both", async () => {
     await page.getByRole("link", { name: text.search, exact: true }).tap();
-    const people = page.getByRole("group", { name: text.peopleInPhoto });
+    const people = page.getByRole("group", { name: text.peopleInPhoto() });
     await expect(people).toBeVisible();
-    await page.getByText(text.chosenPeople(text.peopleNotInPhoto, [])).tap();
+    await page.getByText(text.chosenPeople(text.peopleNotInPhoto(), [])).tap();
     await page
       .getByLabel(text.country, { exact: true })
       .selectOption({ index: 0 });
@@ -149,7 +149,7 @@ test("finding a photo of two people on a phone", async ({ page }) => {
 
   await test.step("the form comes back with the same choices", async () => {
     await button(page, text.changeSearch).tap();
-    const chosen = text.chosenPeople(text.peopleInPhoto, NAMES);
+    const chosen = text.chosenPeople(text.peopleInPhoto(), NAMES);
     await expect(page.getByText(chosen)).toBeVisible();
     await expectGoodOnPhones(page);
     await button(page, text.changeSearch).tap();
@@ -320,7 +320,7 @@ test("the map on a phone", async ({ page }) => {
   await expect(poland).toBeVisible();
   await expectGoodOnPhones(page);
 
-  const map = page.getByRole("group", { name: text.map });
+  const map = page.getByRole("group", { name: text.map() });
   const middleOf = async (element: typeof map) => {
     const box = await element.boundingBox();
     if (!box) throw new Error("It is hidden");

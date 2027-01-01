@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const ONLY_PHONES = "phone.spec.ts";
-const ON_PHONES = [ONLY_PHONES, "polish.spec.ts"];
+const ON_PHONES = [ONLY_PHONES, "movies.spec.ts", "polish.spec.ts"];
 
 /** Whole journeys in real browsers. deploy/smoke-test.sh starts an empty app for them. */
 export default defineConfig({

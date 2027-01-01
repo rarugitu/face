@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { FolderState, OneFolder } from "../api";
+import type { FolderState, GonePhoto, OneFolder } from "../api";
 import { Messages } from "../parts/Messages";
 import { text } from "../text";
 import { FolderPage } from "./FolderPage";
@@ -13,15 +13,20 @@ const quiet: FolderState = {
   checked_at: "2026-01-01T10:00:00Z",
   problem: null,
   files: 2,
+  movies: 0,
   waiting: 0,
   movies_waiting: 0,
   per_minute: null,
   gone_count: 0,
+  gone_movies: 0,
   gone: [],
   skipped_count: 0,
   skipped: [],
 };
 const onLoggedOut = vi.fn();
+const missing = (id: number, path: string | null): GonePhoto => ({
+  ...{ id, path, kind: "photo", missing_since: null },
+});
 
 /** Shows the page. Each look at the folder gives the next state, and the last one repeats. */
 function open(...states: FolderState[]) {
@@ -56,8 +61,10 @@ const one: OneFolder = {
   checked_at: "2026-01-01T10:00:00Z",
   problem: null,
   files: 312,
+  movies: 0,
   waiting: 0,
   only_here: null,
+  only_here_movies: null,
 };
 const off: OneFolder = { ...one, id: 2, name: "Zdjęcia Anny", files: 40 };
 const several: FolderState = { ...quiet, several: true, folders: [one, off] };
@@ -83,6 +90,17 @@ test("says of each folder how many photos it has and what is wrong", async () =>
   expect(
     screen.queryByText(text.folderProblems.unavailable),
   ).not.toBeInTheDocument();
+});
+
+test("says how many movies a folder has", async () => {
+  const both = { ...one, movies: 12, waiting: 5 };
+  const old = { ...off, connected: false, only_here: 3, only_here_movies: 1 };
+  open({ ...several, folders: [both, old] });
+  const [family, anna] = await screen.findAllByRole("listitem");
+  expect(family).toHaveTextContent(
+    "FamilyPhotos: 300. Movies: 12. Waiting to be scanned: 5.",
+  );
+  expect(anna).toHaveTextContent("Only in this folder: 2 photos and 1 movie.");
 });
 
 test("without any folder of the NAS, says where to read on", async () => {
@@ -117,7 +135,7 @@ test("a folder is not removed while others are being checked", async () => {
 });
 
 test("a missing photo may have moved to a folder that is not checked yet", async () => {
-  const gone = [{ id: 7, path: "Family/one.jpg", missing_since: null }];
+  const gone = [missing(7, "Family/one.jpg")];
   open({ ...several, checking: true, gone, gone_count: 1 });
   await screen.findByText(text.goneWait);
   expect(
@@ -126,7 +144,7 @@ test("a missing photo may have moved to a folder that is not checked yet", async
 });
 
 test("a missing photo may have moved to a folder that is off", async () => {
-  const gone = [{ id: 7, path: "Family/one.jpg", missing_since: null }];
+  const gone = [missing(7, "Family/one.jpg")];
   open({ ...several, problem: "unavailable", gone, gone_count: 1 });
   await screen.findByText(text.goneMaybeMoved);
 });
@@ -168,7 +186,7 @@ test("follows the scan until nothing is waiting", async () => {
 test("says how fast the scan is and how long it takes", async () => {
   open({ ...quiet, files: 1200, waiting: 21, per_minute: 9.6 });
   await screen.findByText(
-    "Photos in the folder: 1200. Waiting to be scanned: 21. About 10 photos a minute, about 2 minutes left.",
+    "In the folder: 1,200 photos. Waiting to be scanned: 21. About 10 photos a minute, about 2 minutes left.",
   );
 });
 
@@ -195,8 +213,8 @@ test.each([
 
 test("removes a missing photo only after asking", async () => {
   const gone = [
-    { id: 7, path: "summer/one.jpg", missing_since: "2026-01-01T10:00:00Z" },
-    { id: 8, path: null, missing_since: null },
+    { ...missing(7, "summer/one.jpg"), missing_since: "2026-01-01T10:00:00Z" },
+    missing(8, null),
   ];
   const server = open({ ...quiet, gone, gone_count: 2 }, quiet);
   const button = { name: text.removePhoto("summer/one.jpg") };
@@ -218,6 +236,21 @@ test("removes a missing photo only after asking", async () => {
     expect.objectContaining({ body: JSON.stringify({ ids: [7] }) }),
   );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("counts missing movies, and the removed ones, as movies", async () => {
+  const movie: GonePhoto = { ...missing(7, "summer/one.mp4"), kind: "movie" };
+  const gone = [movie, missing(8, "summer/two.jpg")];
+  open({ ...quiet, movies: 1, gone, gone_count: 2, gone_movies: 1 }, quiet);
+  await screen.findByText("In the folder: 1 photo and 1 movie.");
+  screen.getByRole("heading", { name: "Missing photos and movies (2)" });
+  fireEvent.click(
+    screen.getByRole("button", { name: text.removePhoto("summer/one.mp4") }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  dialog.getByText(/^This removes 1 movie from your library/);
+  fireEvent.click(dialog.getByRole("button", { name: text.remove }));
+  await screen.findByText("1 movie was removed.");
 });
 
 test("lists skipped files with the reason", async () => {

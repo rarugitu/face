@@ -218,6 +218,7 @@ def test_a_circle_is_found_again_after_the_library_has_changed(library: Library)
         "photos": [],
         "next": None,
         "total": 0,
+        "movies": 0,
         "town": None,
         "column": None,
         "row": None,
@@ -284,8 +285,10 @@ def test_a_library_without_locations(library: Library):
     library.photo(None)
     assert library.get("/api/map/places") == {
         "photos": 0,
+        "movies": 0,
         "area": None,
         "without_location": 1,
+        "movies_without_location": 0,
         "without_town": 0,
         "without_town_area": None,
         "countries": [],

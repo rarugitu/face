@@ -49,7 +49,8 @@ class Summary(NamedTuple):
     name: str | None
     hidden: bool
     faces: int
-    photos: int
+    photos: int  # with movies
+    movies: int
     face_id: int | None  # the main picture
     face_chosen: bool  # by a user, and not by the software
 
@@ -58,6 +59,9 @@ class FaceOfPerson(NamedTuple):
     id: int
     photo_id: int
     confirmed: bool
+    seen_from_ms: int | None  # these are only for movies
+    seen_at_ms: int | None
+    seen_to_ms: int | None
 
 
 class NameTaken(Exception):  # noqa: N818  # a question for the user
@@ -110,7 +114,8 @@ def summaries(session: Session, people: Sequence[int]) -> list[Summary]:
     """
     rows = session.execute(
         text("""
-            SELECT p.id, p.name, p.hidden, count(f.id), count(DISTINCT f.photo_id), (array_agg(
+            SELECT p.id, p.name, p.hidden, count(f.id), count(DISTINCT f.photo_id),
+                count(DISTINCT f.photo_id) FILTER (WHERE ph.kind = 'movie'), (array_agg(
                 f.id ORDER BY f.id IS NOT DISTINCT FROM p.main_face_id DESC,
                 fp.decided_by = 'user' DESC,
                 (f."right" - f."left") * ph.width * (f.bottom - f.top) * ph.height DESC, f.id
@@ -141,7 +146,8 @@ def list_faces(
     find(session, [person_id])
     rows = session.execute(
         text("""
-            SELECT f.id, f.photo_id, fp.decided_by = 'user'
+            SELECT f.id, f.photo_id, fp.decided_by = 'user',
+                f.seen_from_ms, f.seen_at_ms, f.seen_to_ms
             FROM face_people fp JOIN faces f ON f.id = fp.face_id
             WHERE fp.person_id = :person AND (CAST(:before AS bigint) IS NULL OR f.id < :before)
             ORDER BY f.id DESC LIMIT :limit
