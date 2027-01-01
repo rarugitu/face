@@ -116,6 +116,18 @@ for picture in pictures:
 read_movie movie-h264.mov "255, 0, 0" || fail "a movie with H.264 is not read as expected"
 read_movie movie-hdr.mov "224, 172, 140" || fail "an HDR movie with HEVC is not read as expected"
 
+# The whole process that reads a movie for the scanner, with the face models. It ends with a preview.
+compose exec -T scanner python -c "
+import json, os, subprocess, sys, tempfile
+from face import movie_scan
+task = {'models': os.environ['FACE_MODELS_DIR'], 'time_zone': None, 'times': None}
+with tempfile.TemporaryFile() as movie:  # because it has to be a file, and not a pipe
+    movie.write(sys.stdin.buffer.read())
+    movie.seek(0)
+    worker = subprocess.run([*movie_scan.WORKER, json.dumps(task)], stdin=movie, capture_output=True)
+assert b'\"what\": \"preview\"' in worker.stdout, (worker.stdout[:200], worker.stderr[-500:])
+" <../server/tests/fixtures/movie-hdr.mov || fail "the scanner cannot read a movie"
+
 # The scanner has no way to the internet, so this also shows that the models are part of the image.
 compose exec -T scanner python -c "
 import sys
