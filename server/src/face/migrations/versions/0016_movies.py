@@ -38,10 +38,13 @@ def upgrade() -> None:
         " AND 0 <= seen_from_ms AND seen_from_ms <= seen_at_ms AND seen_at_ms <= seen_to_ms",
     )
     # Movies were unsupported until now. A folder check leaves unchanged files alone, so they
-    # would never be looked at. The movie halves of Live Photos were never on this list.
+    # would never be looked at. The movie halves of Live Photos were never on this list. A name that
+    # is not proper text was stored with a sign in place of what was wrong, so its file cannot be
+    # opened, and would wait for ever.
     op.execute(
         "UPDATE scan_jobs SET state = 'waiting', reason = NULL, attempts = 0"
         " FROM photo_files WHERE photo_files.id = scan_jobs.photo_file_id"
         " AND scan_jobs.state = 'skipped' AND scan_jobs.reason = 'unsupported'"
         " AND lower(photo_files.path) ~ '\\.(mov|mp4|m4v)$'"
+        " AND strpos(photo_files.path, U&'\\FFFD') = 0"
     )
