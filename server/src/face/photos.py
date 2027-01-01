@@ -23,6 +23,8 @@ register_heif_opener()
 assert MpoImagePlugin and WebPImagePlugin  # noqa: S101
 
 PHOTO_ENDINGS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+# The same as in movies.py, which the server cannot ask, because that would load FFmpeg into it.
+MOVIE_ENDINGS = {".mov", ".mp4", ".m4v"}
 # Files that come with photos but were never meant to be looked at.
 HELPER_FILES = {"thumbs.db", "desktop.ini"}
 HELPER_ENDINGS = {".aae", ".xmp"}

@@ -16,7 +16,7 @@ from face import folder
 from face.folders import PhotoFolders, find_folders, name_of, shown_path
 from face.ids import Id
 from face.library import delete_needless_previews, is_gone, photos_per_minute, remove_gone_photos
-from face.movies import MOVIE_ENDINGS
+from face.photos import MOVIE_ENDINGS
 from face.settings import Settings
 from face.shown import IS_MOVIE
 from face.storage import Storage
