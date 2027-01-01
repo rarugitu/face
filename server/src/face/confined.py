@@ -15,6 +15,7 @@ import sys
 import warnings
 from contextlib import suppress
 from pathlib import Path
+from typing import TextIO
 
 # In bytes. A photo with 200 megapixels, the largest that the app takes, needs less.
 MOST_MEMORY = 4 * 1024**3
@@ -34,6 +35,7 @@ PART_FOR_MOVIE = 0.75
 MOST_FOR_MOVIE = 1536 * 1024**2  # where nothing has to share
 
 may_use = MOST_MEMORY  # by this process, see `allow`
+own_status: TextIO | None = None  # what Linux says about it, kept open for `open_nothing_more`
 
 PR_SET_DUMPABLE = 4
 PR_SET_NO_NEW_PRIVS = 38
@@ -166,9 +168,12 @@ def limit_movie() -> None:
 def allow(most: int, *, for_good: bool) -> None:
     """Linux also counts what a process has reserved and never used. OpenCV and NumPy reserve
     hundreds of megabytes, more with every processor core. That takes no memory, so it is added."""
-    status = Path("/proc/self/status").read_text()
+    global may_use, own_status
+    if own_status:
+        own_status.close()
+    own_status = Path("/proc/self/status").open()  # noqa: SIM115
+    status = own_status.read()
     sizes = {name: int(size) * 1024 for name, size in re.findall(r"(\w+):\s+(\d+) kB", status)}
-    global may_use
     may_use = most
     limit = most + max(0, sizes["VmData"] - sizes["RssAnon"])
     _, most_ever = resource.getrlimit(resource.RLIMIT_DATA)
@@ -178,10 +183,14 @@ def allow(most: int, *, for_good: bool) -> None:
 def used_much_memory(part: float = 0.5) -> bool:
     """Whether a photo that seems damaged probably needs more memory than there is.
 
-    Not every decoder says so when it runs out of memory.
+    Not every decoder says so when it runs out of memory. Linux has two numbers for the most that a
+    process used. `ru_maxrss` is not for this: it starts with that of the process that started it.
     """
-    used = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-    return sys.platform == "linux" and used > may_use * part
+    if own_status is None:  # no limit, so nothing has failed because of it
+        return False
+    own_status.seek(0)
+    most_ever = re.search(r"VmHWM:\s+(\d+) kB", own_status.read())
+    return most_ever is not None and int(most_ever[1]) * 1024 > may_use * part
 
 
 def open_nothing_more() -> None:

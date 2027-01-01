@@ -359,6 +359,27 @@ def test_the_scanner_has_enough_memory_during_a_movie(tmp_path: Path):
 
 
 @linux_only
+def test_only_its_own_memory_counts():
+    """Linux also tells a process what the one that started it has used."""
+    code = (
+        "import subprocess, sys\n"
+        "if len(sys.argv) == 1:\n"
+        "    large = b'1' * (300 * 1024**2)\n"
+        "    subprocess.run([sys.executable, '-c', sys.orig_argv[2], 'child'], check=True)\n"
+        "else:\n"
+        "    from face import confined\n"
+        "    confined.allow(400 * 1024**2, for_good=True)\n"
+        "    confined.open_nothing_more()\n"
+        "    print(confined.used_much_memory())\n"
+        "    own = b'1' * (250 * 1024**2)\n"
+        "    del own\n"
+        "    print(confined.used_much_memory())\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, check=True)
+    assert result.stdout.split() == [b"False", b"True"]
+
+
+@linux_only
 def test_the_scanner_stays_below_the_limit_of_its_container(tmp_path: Path):
     (tmp_path / "memory.max").write_text(f"{400 * 1024**2}\n")
     (tmp_path / "memory.oom.group").write_text("1\n")
