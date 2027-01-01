@@ -864,6 +864,7 @@ def test_progress_counts_the_folder_and_uploads(library: Library):
         "total": 3,
         "done": 0,
         "waiting": 3,
+        "movies_waiting": 0,
         "skipped": 0,
         "per_minute": None,
         "checking": False,

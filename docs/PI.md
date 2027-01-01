@@ -234,7 +234,7 @@ make restore-pi PI=anna@raspberrypi.local FILE=face-nightly-2027-01-31-023000-ut
 | Part | At most | Enough for |
 |---|---|---|
 | Server | 1920 MiB | An upload or a photo in the viewer with about 50 megapixels, and one to search with of the same size, all at the same time |
-| Scanner | 1344 MiB | A photo with about 100 megapixels |
+| Scanner | 1344 MiB | A photo with about 100 megapixels, or a movie and a photo with about 50 at the same time |
 | Database | 512 MiB | The whole library |
 
 Together that is 3.96 GB. For a few minutes each morning, the backup takes up to 384 MiB more. A larger photo is skipped or refused, and nothing else stops. On a Pi with 16 GB you can allow more. Add this to the `patches` in `mine/kustomization.yaml`:

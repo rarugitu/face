@@ -28,6 +28,12 @@ FACE_PHOTO_FOLDER=/Users/anna/Pictures/Family
 
 Face only reads this folder and never changes it. The "Photo folder" page shows what it found. The folder must exist when the app starts, so connect its disk first.
 
+Face also finds people in the movies of phones there: MOV and MP4. Many Android phones store only when a movie was taken in UTC. So add your time zone too, or those movies have no date:
+
+```sh
+FACE_TIME_ZONE=Europe/Warsaw
+```
+
 ## Add single photos
 
 The "Photos" page takes photos from the file picker, or dropped anywhere on the page. Face keeps its own copy of these, in a Docker volume.

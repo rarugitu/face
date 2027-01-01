@@ -138,7 +138,7 @@ The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is s
 
 `scanner.py` is the loop, and `scan.py` handles one photo. How they stay reliable:
 
-- **Order.** Uploads come first, and photos that failed before come last. Between two photos, the scanner looks for a request to check the folder.
+- **Order.** Uploads come first, and photos that failed before come last. Movies come after all photos, see "Movies". Between two photos, the scanner looks for a request to check the folder.
 - **Attempts.** An attempt is counted and stored before the work starts. A photo that fails 3 times is skipped, even if it kills the scanner each time by using up the memory. Being stopped politely does not count.
 - **Not the photo's fault.** When the folder is off, a file has vanished or the disk is full, the attempt does not count, and the scanner tries again after 5 minutes. It goes on with other photos. For the first two it also asks for a folder check, which forgets vanished files and tells the owner about the folder. A check that a person asks for ends the wait.
 - **Locks.** During the slow work it holds only an advisory lock on the job, which keeps other scanners away and disappears when the scanner dies. It is given back at once when the work ends, because Postgres notices a closed connection only a moment later. The transaction that saves a photo calls `wait_for_other_changes` before anything else, as deleting does. Then it checks that the file is still the same one, and otherwise throws the result away.
@@ -674,11 +674,15 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - **HDR** has to be turned into normal colours before anyone looks for faces. Otherwise the pictures are pale.
 - **The date** is what the clock showed, as for photos. iPhones store that. Most Android phones store only the time in UTC, so `FACE_TIME_ZONE` turns it into local time. Without that setting, the movie has no date.
 
-**From pictures to moments**
+**From pictures to moments** (built: `M4` `M5`)
 
-1. Find and describe the faces in each picture, with the same models and steps as for photos.
-2. Join faces in pictures that follow each other when their place and their vectors fit. A short gap, such as a turned head, does not end a moment.
-3. Keep the best picture of each moment: a large, sharp face that looks into the camera. Its position and vector become the row in `faces`. The picture itself is saved like a preview, because faces are cut from previews and the viewer shows it.
+1. `movie_worker.py` finds and describes the faces in each picture, with the same models and steps as for photos.
+2. `moments.py` joins faces in pictures that follow each other when their place and their vectors fit. Up to about 3 seconds without the face, such as a turned head, do not end a moment. Another scene does, because then the place or the vector is different. Two faces in one picture are never joined.
+3. Each moment keeps its best picture: a large, sharp face that looks into the camera. Its position and vector become the row in `faces`. The picture itself, a still, is saved like a preview in `previews/<2 characters>/<hash>/<time>.jpg`. Faces are cut from it, and moments that are best in the same picture share it.
+4. The preview is the picture with the best face. Without any face, it is the first picture that is not nearly black.
+
+- **Left out** is only a face that was seen once and is hopeless: tiny, blurred and in profile. Of a crowd, the 30 largest faces in a picture count, and a movie keeps its 500 best moments.
+- The limits in `moments.py` are first guesses that work with made-up movies. T56 measures them.
 
 **Matching** stays the same, with three changes:
 
@@ -686,7 +690,20 @@ iam is a login service that the owner runs. It speaks OpenID Connect: a code tha
 - For each person and movie, only the most similar doubtful moment becomes a question. A "yes" makes it a confirmed face, and that often settles the other moments, which have the same light and clothes.
 - Movies can get their own limits. They start with those for photos, until T56 has measured them.
 
-**Scanning.** Movies wait until no photo does. A movie may take longer than the 10 minutes after which a photo counts as stuck, so what counts is whether it still moves on. After a restart, a movie starts again from its beginning, because phone movies are short. Helpers get no movies, because the Pi should manage 10 hours alone.
+**Scanning** (built: `M1` `M3`)
+
+`movie_scan.py` handles one movie at a time. It uses the waiting list, the locks and the attempts of `scan.py`.
+
+- **Photos first.** `MovieScanner.go_on` works for about a second and then returns to the loop in `scanner.py`. So photos that arrive during a long movie, folder checks and matching all go on, and a photo waits for about a second at most. The process that reads the movie goes on in the meantime, with a lower priority.
+- **What the process says** comes through a pipe, and is checked like the words of a helper: sizes, times, numbers and the model. The scanner makes the JPEGs itself, from plain pixels. Stills go to a folder in `incoming/` at once, so they do not fill the memory. They get their names just before the transaction ends that stores the movie, as for previews.
+- **Stuck** means 10 minutes without any progress, however long the movie is. Then the process is stopped, and the attempt counts, as after a crash. The scanner itself goes on.
+- **Not the movie's fault** is a folder that does not answer, an error while reading, and a file that changes meanwhile. The attempt does not count.
+- **After a restart,** a movie starts again from its beginning, because phone movies are short.
+- **Memory.** On k3s, the process gets 45% of what the scanner may use, and the scanner the rest while there is a movie. That is enough for a photo with 48 megapixels. For a larger one, or one that fails, the scanner stops the movie, and starts it again later. So no photo fails because of a movie. With Docker Compose, the process has 1.5 GB.
+- **Live Photos.** The movie half has the name of its photo, and is left out. If the photo arrives later, the scanner notices it before it reads the movie. If the movie was scanned already, the next folder check removes it from the library, unless somebody has said something about a face in it. Then it stays a movie (`P5`).
+- **Lost stills** come back like lost previews: only those pictures are made, and nobody looks for faces again.
+- **Helpers** get no movies, because the Pi should manage 10 hours alone.
+- **Progress.** `movies_waiting` in `GET /api/scan` and `GET /api/folder` says how many of the waiting files are movies. The speed and the time that is left are only about photos.
 
 **Copies.** Only exact copies are recognised, by their content. `copies.py` leaves movies out, so that a movie is never hidden behind a photo that looks like its first picture.
 
@@ -737,7 +754,7 @@ The scanner needs longer for a photo than an upload does, so uploads stay ahead 
 **What still happens elsewhere**
 
 - **Pictures of faces** are cut in the server, from previews. Those are not files from users: the scanner made them from pixels, as new JPEGs, and only a JPEG decoder opens them. Cutting one takes 2 milliseconds, and a page shows 60. A process for each would take 40 times as much work.
-- **The scanner** decodes photos in its own process, which knows the password of the database but has no access to the internet. It can also write previews.
+- **The scanner** has movies opened by a process like these, and decodes photos in its own process, which knows the password of the database but has no access to the internet. It can also write previews.
 
 ## Backup
 
@@ -889,7 +906,7 @@ Version 2 runs the same image, from plain manifests in `deploy/k3s/` that Kustom
 - When iam runs in the same k3s, the server reaches it through Traefik. Then it also reaches the other websites behind that Traefik.
 - k3s says nothing when it cannot apply the rules, for example because the Linux of the Pi lacks a part. Even when it can, they count only up to a second after a pod has started. So the scanner has a step before it, `cut-off`, that waits until k3s itself can no longer be reached. Without the rules, the scanner never starts.
 
-**Memory.** Kubernetes stops a whole container that runs out of memory (`memory.oom.group`), not only the process that took too much. So on k3s, the processes that open photos have to stay below the limit by themselves. `confined.py` reads the limit of the container, keeps 256 MiB for the server, and gives 40% of the rest to a photo to search with, and 30% each to an upload and to a photo in the viewer. These three are the most that happens at once. With the limit in `base/server.yaml`, that is enough for the 48 megapixels of an iPhone in each: measured, they need 645 of 698 MB, and 429 of 523 MB. The scanner opens photos itself and keeps 128 MiB free. A photo that needs more fails, and the container goes on. In Docker Compose, each process has 4 GB as before.
+**Memory.** Kubernetes stops a whole container that runs out of memory (`memory.oom.group`), not only the process that took too much. So on k3s, the processes that open photos have to stay below the limit by themselves. `confined.py` reads the limit of the container, keeps 256 MiB for the server, and gives 40% of the rest to a photo to search with, and 30% each to an upload and to a photo in the viewer. These three are the most that happens at once. With the limit in `base/server.yaml`, that is enough for the 48 megapixels of an iPhone in each: measured, they need 645 of 698 MB, and 429 of 523 MB. The scanner opens photos itself and keeps 128 MiB free. A photo that needs more fails, and the container goes on. It shares the rest with the process that reads a movie, see "Movies". In Docker Compose, each process has 4 GB as before.
 
 **Versions.** The image is copied to the Pi over ssh, and k3s never downloads it. Its name holds the commit and a number that depends on its content, so newer base images also start a new version. Postgres gets there the same way.
 
