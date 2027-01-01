@@ -63,6 +63,7 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
     await look();
   }
 
+  const photosWaiting = folder ? folder.waiting - folder.movies_waiting : 0;
   // A photo that has moved to another folder looks gone until that one was checked, too.
   const mayHaveMoved = !!folder?.several && folder.checking;
 
@@ -87,9 +88,11 @@ export function FolderPage(props: { onLoggedOut: () => void }) {
           )}
           <p>
             {text.folderFiles(folder.files, folder.waiting)}
-            {folder.waiting > 0 && !folder.problem && folder.per_minute
-              ? ` ${text.scanSpeed(folder.per_minute, folder.waiting)}`
+            {photosWaiting > 0 && !folder.problem && folder.per_minute
+              ? ` ${text.scanSpeed(folder.per_minute, photosWaiting)}`
               : ""}
+            {folder.movies_waiting > 0 &&
+              ` ${text.moviesWaiting(folder.movies_waiting, photosWaiting > 0)}`}
           </p>
           <button
             type="button"
