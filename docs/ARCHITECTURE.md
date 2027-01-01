@@ -352,6 +352,7 @@ Five tables are connected to nothing: `visitor_access`, `failed_logins`, `unfini
 6. **Describe faces.** Align each face and calculate its vector. SFace scales its own input. `recognition.py` says what the scanner gets, and `opencv_faces.py` does the work for this step and the one before. The server process never loads OpenCV. Besides the scanner, only `example_worker.py` and `helper_worker.py` do.
 7. **Look for copies.** See "The same picture".
 8. **Match.** Compare the faces with those people have confirmed, using the two limits below, and group the rest. This has its own short transaction after the photo is saved. The newest photos come first.
+9. **Look for similar photos.** After everything else, also after movies. See "Similar photos".
 
 The scanner takes jobs with `SELECT … FOR UPDATE SKIP LOCKED`. Each photo is saved in one transaction, so a restart never leaves half a photo behind (`S3`). A photo that keeps failing is marked as skipped, with a reason (`A5`).
 
@@ -621,6 +622,47 @@ Only decided groups are in the report. So no file is ever listed next to a favou
 | `PUT` and `DELETE /api/lookalikes/{photo_id}/all-kept` | The same for the whole group. The body of `PUT` has `seen`. |
 | `GET /api/lookalikes/report?page=1` | The files of all decided groups, and the totals |
 | `GET /api/lookalikes/report.csv` | The whole report as a file |
+
+**Finding groups.** The scanner does it when there is nothing else to do, for about a second at a time. Everything comes from the previews, so it needs neither the photo folder nor a new scan, also in a library from before. New photos go first.
+
+1. Each photo gets a look: the picture in 8 by 8 squares, as if all photos were equally bright. Unlike in "The same picture", small and plain photos have one too. Postgres finds the photos with a similar one.
+2. OpenCV looks for the same spots in both previews, and for the way to move, turn and enlarge one picture so that it lies on the other. A burst or a crop needs only a little of that, and more is refused.
+3. Then most of the picture has to show the same. So somebody in it may have moved.
+4. Fog, snow and white walls have no such spots. They have to be nearly the same as they are.
+
+How strict this is depends on the time between the two photos. The limits are in `alike.py`.
+
+| Taken | What is alike |
+|---|---|
+| Within a minute | The same scene, in three quarters of the picture |
+| At an unknown time | In nine tenths of it, and with a closer look |
+| Further apart | Nearly everything. That is meant for copies and edited photos, because a clock can be wrong. |
+
+**No chains.** In a long series, each photo is like the next one, but the first is nothing like the last. So a photo joins a group only if it is like more than half of the pictures in it. Of a large group, 7 are compared, spread over its time. Two groups become one when more than half of the pairs between them are alike, of up to 5 pictures each. Copies of a picture count once.
+
+**What changes later**
+
+- When two photos turn out to be copies of each other, the copy moves to the group of the photo that is shown. That photo is then compared again, in case both groups belong together.
+- A photo without a preview waits until the preview is back. So do others that should have been compared with it. `count_left` does not count photos whose files are all gone.
+- The number of a group comes from the same sequence as the numbers of photos, so it is never used for another group.
+- When `KEY` in `lookalikes.py` changes, all groups are made again. `lookalike_choices` stays as it is.
+
+**How well it works.** Measured with made-up pictures of ten kinds, such as streets, beaches, rooms, pages of text, screenshots, fog and lights at night. Three places of each kind were used to choose the limits. These are the results for five others. Real photos can be harder, and only the trial (T63) can say how much.
+
+| Pairs that were found | Within a minute | Unknown time | Further apart |
+|---|---|---|---|
+| Burst: the camera and the people moved a little | 150 of 150 | 150 of 150 | 115 of 150 |
+| Up to a minute later: about three times as much | 148 of 150 | 111 of 150 | 44 of 150 |
+| Other sizes down to 320 pixels, HEIC, WebP, with a date | 300 of 300 | 300 of 300 | 300 of 300 |
+| Brighter, more contrast, stronger colours | 150 of 150 | 146 of 150 | 132 of 150 |
+| Cropped by 4 percent or a tenth | 100 of 100 | 94 of 100 | 73 of 100 |
+| Black and white | 42 of 50 | 16 of 50 | 15 of 50 |
+| **Wrong:** another place of the same kind | 0 of 300 | 0 of 300 | 0 of 300 |
+| **Wrong:** the same place on another day, with other people and light | does not happen | 2 of 120 | 0 of 120 |
+
+Edited photos usually keep their time, so the first column counts for them. Not found: photos that were turned by 90 degrees or mirrored, and most with less than 100 pixels. After changing a limit, measure again with `uv run python tests/bursts.py --start 100` in `server/`, which takes about a minute, and change `KEY`.
+
+**Speed,** in the sandbox on a MacBook: about 60 ms for each photo in bursts of 8. Opening a preview takes 11 ms, and comparing two 10 to 14 ms. With 20,000 photos, finding similar looks takes 4 ms. Up to 40 opened previews are kept during one such second, and nothing after it. It never runs beside an unfinished movie, because on k3s there is no memory for both.
 
 ## Matching
 
