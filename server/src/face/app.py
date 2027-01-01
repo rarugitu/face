@@ -12,6 +12,7 @@ from starlette.types import Scope
 
 from face import confined, database, logs
 from face.accounts import account_routes
+from face.favourite_routes import favourite_routes
 from face.folder_routes import folder_routes
 from face.gate import protect
 from face.helper_routes import helper_routes
@@ -81,6 +82,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(search_routes(engine))
     app.include_router(map_routes(engine))
     app.include_router(similar_routes(engine, settings.models_dir))
+    app.include_router(favourite_routes(engine))
     app.include_router(people_routes(engine, storage))
     app.include_router(question_routes(engine))
     app.include_router(history_routes(engine))
