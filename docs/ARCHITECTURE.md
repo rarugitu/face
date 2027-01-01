@@ -75,7 +75,7 @@ deploy/
     cleanup.sh   takes Face out of k3s again, for "make cleanup"
     restore.sh   restores a daily backup on the Pi, for "make restore-pi"
     test.sh      deploys to a k3s in Docker and tries it out, for "make check-k3s"
-prototype/       model comparison for T01 to T03, removed once version 1 ships
+prototype/       measures accuracy in photos (T01 to T03) and movies (T56), not part of the app
 docs/
 ```
 
