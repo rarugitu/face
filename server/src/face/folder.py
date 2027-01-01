@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from face import reach
 from face.database import wait_for_other_changes
+from face.favourites import follow_moved_files
 from face.folders import FOLDER, PhotoFolders
 from face.library import (
     OTHER,
@@ -36,6 +37,7 @@ from face.tables import (
     Answer,
     Face,
     FolderProblem,
+    LookalikeChoice,
     Photo,
     PhotoFile,
     PhotoKind,
@@ -350,6 +352,7 @@ def check(
                 session.execute(
                     update(PhotoFile).where(PhotoFile.id.in_(some)).values(missing_since=since)
                 )
+        follow_moved_files(session, source_id, missing, new)
         forget_needless_files(session)
     forget_halves(engine, source_id, listing.halves.keys())
     log.info(
@@ -438,21 +441,27 @@ def read_all(
         raise Unavailable(FolderProblem.UNAVAILABLE) from error
 
 
-def forget_needless_files(session: Session) -> None:
+def forget_needless_files(session: Session, even_chosen: bool = False) -> None:
     """Forgets missing files that lose nothing: the photo is elsewhere, or was never read.
 
-    In all folders, because a photo can have moved from one to another.
+    In all folders, because a photo can have moved from one to another. A file that somebody chose
+    to keep stays known, so that the software does not quietly choose another one (P5).
     """
     elsewhere = (
         select(OTHER.id)
         .where(OTHER.photo_id == PhotoFile.photo_id, OTHER.missing_since.is_(None))
         .exists()
     )
-    session.execute(
-        delete(PhotoFile).where(
-            PhotoFile.missing_since.is_not(None), PhotoFile.photo_id.is_(None) | elsewhere
-        )
+    needless = delete(PhotoFile).where(
+        PhotoFile.missing_since.is_not(None), PhotoFile.photo_id.is_(None) | elsewhere
     )
+    if not even_chosen:
+        chosen = select(LookalikeChoice.photo_id).where(
+            LookalikeChoice.photo_file_id == PhotoFile.id,
+            LookalikeChoice.photo_id == PhotoFile.photo_id,
+        )
+        needless = needless.where(~chosen.exists())
+    session.execute(needless)
 
 
 def only_here(source_id: int):
@@ -488,7 +497,7 @@ def forget(engine: Engine, storage: Storage | None, source_id: int, folders: Pho
             .where(PhotoFile.source_id == source_id, PhotoFile.missing_since.is_(None))
             .values(missing_since=func.now())
         )
-        forget_needless_files(session)
+        forget_needless_files(session, even_chosen=True)
     count = 0
     while True:
         # In small steps, so that others can change something in between.
