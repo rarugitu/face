@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from face.copies import are_left
 from face.folders import PhotoFolders, find_folders, name_of
 from face.ids import Id
-from face.library import photos_per_minute
+from face.library import count_waiting_movies, photos_per_minute
 from face.photos import SkipReason
 from face.settings import Settings
 from face.shown import IS_SHOWN, count_copies
@@ -30,7 +30,8 @@ class Progress(BaseModel):
     done: int
     waiting: int
     skipped: int
-    per_minute: float | None  # how fast the scan is, while there is one
+    movies_waiting: int  # of those waiting. They come after all photos.
+    per_minute: float | None  # how fast the scan of photos is, while there is one
     checking: bool  # the folder is being checked, so more photos may follow
     comparing: bool  # some photos may still turn out to be copies, which lists then hide
     problem: FolderProblem | None  # why waiting photos of a folder may have to wait longer
@@ -78,12 +79,15 @@ def progress(session: Session, folders: PhotoFolders) -> Progress:
         for name, source in sorted(sources.items())
         if source.problem and (name_of(name) is None or name in waiting_in)
     ]
+    # Movies are only in folders, because uploads refuse them.
+    movies = count_waiting_movies(session, connected)
     return Progress(
         total=sum(counts.values()),
         done=counts.get(JobState.DONE, 0),
         waiting=counts.get(JobState.WAITING, 0),
         skipped=counts.get(JobState.SKIPPED, 0),
-        per_minute=photos_per_minute(session) if counts.get(JobState.WAITING) else None,
+        movies_waiting=movies,
+        per_minute=photos_per_minute(session) if counts[JobState.WAITING] > movies else None,
         # Before the scanner has started for the first time, there is no source yet.
         checking=any(
             name not in sources or sources[name].check_requested_at is not None
